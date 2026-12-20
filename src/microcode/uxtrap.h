@@ -805,6 +805,63 @@ typedef struct
 } while (0)
 
 #endif /* __APPLE__ */
+
+#if defined(__CYGWIN__) && defined(__x86_64__)
+
+/* Cygwin's x86-64 mcontext_t has the layout of the Win32 CONTEXT
+   record; rax..r15 are contiguous.  */
+
+#  include <sys/ucontext.h>
+#  define HAVE_SIGCONTEXT
+#  define SIGCONTEXT_NREGS 16
+#  define SIGCONTEXT_FIRST_REG(scp) (& (((scp) -> uc_mcontext) . rax))
+#  define SIGCONTEXT_SP(scp) (((scp) -> uc_mcontext) . rsp)
+#  define SIGCONTEXT_PC(scp) (((scp) -> uc_mcontext) . rip)
+#  define SIGCONTEXT_RFREE(scp) (((scp) -> uc_mcontext) . rdi)
+
+   extern char __image_base__;
+   extern char etext;
+#  define ADDRESS_UCODE_P(addr)						\
+     ((((char *) (addr)) >= (&__image_base__))				\
+      && (((char *) (addr)) <= (&etext)))
+
+   /* See uxtrap.c: faults on the Scheme stack bypass Windows'
+      frame-based exception dispatch, so Cygwin never sees them.  */
+   extern void cygwin_install_scheme_trap_handler (void);
+
+#  define INITIALIZE_UX_SIGNAL_CODES()					\
+{									\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_INTDIV, "integer divide by 0 trap");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_INTOVF, "integer overflow trap");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTDIV, "floating-point divide by 0 trap");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTOVF, "floating-point overflow trap");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTUND, "floating-point underflow trap");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTRES, "floating-point inexact result");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTSUB, "subscript-range trap");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGFPE, (~ 0L), FPE_FLTINV, "invalid floating-point operation");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGILL, (~ 0L), ILL_ILLOPC, "illegal opcode trap");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGILL, (~ 0L), ILL_PRVOPC, "privileged opcode trap");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGSEGV, (~ 0L), SEGV_MAPERR, "address not mapped to object");	\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGSEGV, (~ 0L), SEGV_ACCERR, "invalid permissions for mapped object"); \
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGBUS, (~ 0L), BUS_ADRALN, "invalid address alignment");		\
+  DECLARE_UX_SIGNAL_CODE						\
+    (SIGBUS, (~ 0L), BUS_OBJERR, "object-specific hardware error");	\
+}
+
+#endif /* __CYGWIN__ && __x86_64__ */
 
 #if !(defined (HAVE_SIGACTION_SIGINFO_SIGNALS)) && (defined (_POSIX_REALTIME_SIGNALS))
 #  define HAVE_SIGACTION_SIGINFO_SIGNALS 1

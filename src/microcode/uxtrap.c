@@ -137,6 +137,9 @@ UX_initialize_trap_recovery (void)
   trap_state = trap_state_recover;
   user_trap_state = trap_state_recover;
   initialize_ux_signal_codes ();
+#if defined(__CYGWIN__) && defined(__x86_64__)
+  cygwin_install_scheme_trap_handler ();
+#endif
 }
 
 enum trap_state
@@ -803,3 +806,283 @@ trap_recover (void)
   reset_interruptable_extent ();
   continue_from_trap (saved_signo, saved_info, saved_scp);
 }
+
+#if defined(__CYGWIN__) && defined(__x86_64__)
+
+/* Hardware faults on Cygwin/Windows x64.
+
+   Windows dispatches a fault by walking the faulting thread's stack
+   looking for a frame-based handler, and gives up -- killing the
+   process -- when rsp is not inside the thread's stack.  Compiled
+   Scheme code runs with rsp in the Scheme stack, so Cygwin never gets
+   to turn such a fault into a POSIX signal.  The walk is also unsafe
+   through the assembly interface's frames, which have no unwind data.
+
+   So we install a vectored exception handler, which Windows calls
+   before any stack walk.  For a fault in compiled code (rsp off the
+   thread stack) or in the microcode itself, it does what a Unix kernel
+   does: it builds a siginfo_t and ucontext_t on the faulting stack and
+   resumes the thread in a trampoline that calls the installed signal
+   handler.  All other exceptions, including Cygwin's own internal
+   ones, are passed on untouched.
+
+   <windows.h> clashes with microcode names, so the few Win32
+   declarations needed are spelled out here.  On x86-64, Cygwin's
+   mcontext_t begins with exactly the Win32 CONTEXT record.  */
+
+#include <stddef.h>
+#include <string.h>
+#include <ucontext.h>
+
+typedef struct
+{
+  unsigned int code;
+  unsigned int flags;
+  void * next;
+  void * address;
+  unsigned int nparams;
+  unsigned long info [15];
+} cygwin_exception_record_t;
+
+typedef struct
+{
+  cygwin_exception_record_t * record;
+  mcontext_t * context;
+} cygwin_exception_pointers_t;
+
+extern void * AddVectoredExceptionHandler
+  (unsigned long, long (*) (cygwin_exception_pointers_t *));
+
+#define CYG_EXCEPTION_CONTINUE_EXECUTION (-1L)
+#define CYG_EXCEPTION_CONTINUE_SEARCH 0L
+#define CYG_EXCEPTION_NONCONTINUABLE 1U
+#define CYG_STATUS_ACCESS_VIOLATION 0xC0000005U
+#define CYG_CONTEXT_SIZE (offsetof (mcontext_t, oldmask))
+
+extern void * GetModuleHandleA (const char *);
+
+/* MITSCHEME_TRAP_DEBUG=1 in the environment: describe every exception
+   the vectored handler sees, on stderr (async-signal-safe output).  */
+static int cygwin_trap_debug = 0;
+static unsigned long cygwin_dll_base = 0;
+
+static void
+cygwin_trap_debug_hex (const char * label, unsigned long v)
+{
+  char buf [40];
+  int i = 0;
+  int shift;
+  while ((label [i] != '\0') && (i < 20)) { (buf [i]) = (label [i]); i += 1; }
+  (buf [i++]) = '=';
+  for (shift = 60; shift >= 0; shift -= 4)
+    (buf [i++]) = ("0123456789abcdef" [(v >> shift) & 15]);
+  (buf [i++]) = ' ';
+  (void) write (2, buf, i);
+}
+
+static void
+cygwin_trap_debug_report (unsigned int code, unsigned long pc,
+			  unsigned long sp, unsigned long base,
+			  unsigned long bottom, int action)
+{
+  (void) write (2, "\n[veh ", 6);
+  cygwin_trap_debug_hex ("code", code);
+  cygwin_trap_debug_hex ("pc", pc);
+  cygwin_trap_debug_hex ("sp", sp);
+  cygwin_trap_debug_hex ("stk", bottom);
+  cygwin_trap_debug_hex ("..", base);
+  cygwin_trap_debug_hex ("img", ((unsigned long) (&__image_base__)));
+  cygwin_trap_debug_hex ("etext", ((unsigned long) (&etext)));
+  cygwin_trap_debug_hex ("cygdll", cygwin_dll_base);
+  if ((pc >= ((unsigned long) (&__image_base__)))
+      && (pc < ((unsigned long) (&etext))))
+    {
+      int i;
+      (void) write (2, "bytes:", 6);
+      for (i = -8; i < 8; i += 1)
+	{
+	  unsigned char b = (((unsigned char *) pc) [i]);
+	  char h [3];
+	  (h [0]) = ("0123456789abcdef" [b >> 4]);
+	  (h [1]) = ("0123456789abcdef" [b & 15]);
+	  (h [2]) = ((i == -1) ? '|' : ' ');
+	  (void) write (2, h, 3);
+	}
+    }
+  (void) write (2, (action ? "DELIVER]\n" : "pass]\n"), (action ? 9 : 6));
+}
+
+static void __attribute__ ((noreturn, used))
+cygwin_scheme_trap_trampoline (int signo, siginfo_t * info, ucontext_t * uc)
+{
+  struct sigaction sa;
+  sigset_t old;
+  sigset_t block;
+
+  sigprocmask (SIG_BLOCK, 0, (&old));
+  (uc -> uc_sigmask) = old;
+  sigaction (signo, 0, (&sa));
+  if ((sigismember ((&old), signo))
+      || ((sa . sa_handler) == SIG_DFL)
+      || ((sa . sa_handler) == SIG_IGN))
+    {
+      /* A Unix kernel kills the process for a fault that is blocked
+	 or not handled.  */
+      signal (signo, SIG_DFL);
+      sigemptyset (&block);
+      sigaddset ((&block), signo);
+      sigprocmask (SIG_UNBLOCK, (&block), 0);
+      raise (signo);
+      _exit (128 + signo);
+    }
+  block = (sa . sa_mask);
+  if (((sa . sa_flags) & SA_NODEFER) == 0)
+    sigaddset ((&block), signo);
+  sigprocmask (SIG_BLOCK, (&block), 0);
+  if (((sa . sa_flags) & SA_SIGINFO) != 0)
+    (* (sa . sa_sigaction)) (signo, info, uc);
+  else
+    (* (sa . sa_handler)) (signo);
+  /* The handler returned: resume the faulting context.  */
+  setcontext (uc);
+  abort ();
+}
+
+static long
+cygwin_scheme_trap_veh (cygwin_exception_pointers_t * ep)
+{
+  cygwin_exception_record_t * er = (ep -> record);
+  mcontext_t * cx = (ep -> context);
+  unsigned long sp = (cx -> rsp);
+  unsigned long pc = (cx -> rip);
+  unsigned long stack_base;
+  unsigned long stack_bottom;
+  unsigned long fault_addr;
+  int signo;
+  int code;
+
+  /* NT_TIB StackBase, and TEB DeallocationStack (reservation base).  */
+  __asm__ ("movq %%gs:0x08, %0" : "=r" (stack_base));
+  __asm__ ("movq %%gs:0x1478, %0" : "=r" (stack_bottom));
+  if ((sp >= stack_bottom) && (sp < stack_base) && (! (ADDRESS_UCODE_P (pc))))
+    return (CYG_EXCEPTION_CONTINUE_SEARCH);
+  if (((er -> flags) & CYG_EXCEPTION_NONCONTINUABLE) != 0)
+    return (CYG_EXCEPTION_CONTINUE_SEARCH);
+
+  fault_addr = pc;
+  switch (er -> code)
+    {
+    case 0xC0000005U:		/* ACCESS_VIOLATION */
+      signo = SIGSEGV;
+      code = SEGV_ACCERR;
+      if ((er -> nparams) >= 2)
+	{
+	  fault_addr = (er -> info [1]);
+	  if (fault_addr < 0x10000)
+	    code = SEGV_MAPERR;
+	}
+      break;
+    case 0x80000002U:		/* DATATYPE_MISALIGNMENT */
+      signo = SIGBUS; code = BUS_ADRALN; break;
+    case 0xC0000006U:		/* IN_PAGE_ERROR */
+      signo = SIGBUS; code = BUS_OBJERR; break;
+    case 0xC000001DU:		/* ILLEGAL_INSTRUCTION */
+      signo = SIGILL; code = ILL_ILLOPC; break;
+    case 0xC0000096U:		/* PRIV_INSTRUCTION */
+      signo = SIGILL; code = ILL_PRVOPC; break;
+    case 0xC0000094U:		/* INTEGER_DIVIDE_BY_ZERO */
+      signo = SIGFPE; code = FPE_INTDIV; break;
+    case 0xC0000095U:		/* INTEGER_OVERFLOW */
+      signo = SIGFPE; code = FPE_INTOVF; break;
+    case 0xC000008EU:		/* FLOAT_DIVIDE_BY_ZERO */
+      signo = SIGFPE; code = FPE_FLTDIV; break;
+    case 0xC0000091U:		/* FLOAT_OVERFLOW */
+      signo = SIGFPE; code = FPE_FLTOVF; break;
+    case 0xC0000093U:		/* FLOAT_UNDERFLOW */
+      signo = SIGFPE; code = FPE_FLTUND; break;
+    case 0xC000008FU:		/* FLOAT_INEXACT_RESULT */
+      signo = SIGFPE; code = FPE_FLTRES; break;
+    case 0xC000008DU:		/* FLOAT_DENORMAL_OPERAND */
+    case 0xC0000090U:		/* FLOAT_INVALID_OPERATION */
+    case 0xC0000092U:		/* FLOAT_STACK_CHECK */
+    case 0xC00002B4U:		/* FLOAT_MULTIPLE_FAULTS */
+    case 0xC00002B5U:		/* FLOAT_MULTIPLE_TRAPS */
+      signo = SIGFPE; code = FPE_FLTINV; break;
+      /* Not BREAKPOINT or SINGLE_STEP.  To interrupt a thread for an
+	 asynchronous signal, Cygwin 3.6 sets the trap flag and catches
+	 the single-step exception in a temporary vectored handler,
+	 waiting only about 10 ms for it.  So pass anything else on at
+	 once, without calling into Cygwin.  */
+    default:
+      return (CYG_EXCEPTION_CONTINUE_SEARCH);
+    }
+  if (cygwin_trap_debug)
+    cygwin_trap_debug_report ((er -> code), pc, sp, stack_base, stack_bottom,
+			      1);
+
+  {
+    /* Build the signal frame below everything the exception dispatcher
+       is using (we are running below it, on the same stack).  */
+    char here;
+    unsigned long p = ((unsigned long) (&here)) - 2048;
+    unsigned long a;
+    ucontext_t * uc;
+    siginfo_t * si;
+
+    p -= (sizeof (ucontext_t));
+    p &= (~ 63UL);
+    uc = ((ucontext_t *) p);
+    p -= (sizeof (siginfo_t));
+    p &= (~ 15UL);
+    si = ((siginfo_t *) p);
+    p -= 64;			/* callee's shadow space, and slack */
+    p &= (~ 15UL);
+    p -= 8;			/* "return address": rsp = 8 mod 16 */
+
+    /* Touch each page in order, so a thread stack's guard page grows
+       it rather than being skipped.  */
+    for (a = (((unsigned long) (&here)) & (~ 4095UL)); (a > p); (a -= 4096))
+      (void) (* ((volatile char *) a));
+    (void) (* ((volatile char *) p));
+
+    memset (uc, 0, (sizeof (ucontext_t)));
+    memcpy ((& (uc -> uc_mcontext)), cx, CYG_CONTEXT_SIZE);
+    ((uc -> uc_mcontext) . cr2)
+      = (((er -> code) == CYG_STATUS_ACCESS_VIOLATION) ? fault_addr : 0);
+    memset (si, 0, (sizeof (siginfo_t)));
+    (si -> si_signo) = signo;
+    (si -> si_code) = code;
+    (si -> si_addr) = ((void *) fault_addr);
+    (* ((unsigned long *) p)) = pc;	/* for backtraces */
+
+    (cx -> rsp) = p;
+    (cx -> rip) = ((unsigned long) cygwin_scheme_trap_trampoline);
+    (cx -> rcx) = signo;
+    (cx -> rdx) = ((unsigned long) si);
+    (cx -> r8) = ((unsigned long) uc);
+    /* Clear DF, as the ABI requires, and TF, which Cygwin may have set
+       to interrupt this thread (see SINGLE_STEP above).  */
+    (cx -> eflags) &= (~ (0x400U | 0x100U));
+  }
+  return (CYG_EXCEPTION_CONTINUE_EXECUTION);
+}
+
+void
+cygwin_install_scheme_trap_handler (void)
+{
+  static bool installed = false;
+  if (!installed)
+    {
+      installed = true;
+      {
+	const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
+	cygwin_trap_debug = ((d != 0) && ((d [0]) != '\0'));
+      }
+      cygwin_dll_base = ((unsigned long) (GetModuleHandleA ("cygwin1.dll")));
+      /* Last in line, after any handler Cygwin itself has.  */
+      if ((AddVectoredExceptionHandler (0, cygwin_scheme_trap_veh)) == 0)
+	outf_error ("\nunable to install trap handler\n");
+    }
+}
+
+#endif /* __CYGWIN__ && __x86_64__ */

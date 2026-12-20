@@ -121,6 +121,21 @@ ifdef(`WIN32',
 
 IF_WIN32(`define(DASM,1)')
 
+### WIN64_ABI (Cygwin x86-64): C code uses the Microsoft x64 calling
+### convention -- arguments in rcx, rdx, r8, r9 and then the stack,
+### 32 bytes of shadow space reserved by the caller, and rsi, rdi and
+### xmm6-xmm15 preserved by the callee.  Only the few places where
+### this file meets C differ; Scheme-side register usage is unchanged.
+
+ifdef(`WIN64_ABI',
+      `define(IF_WIN64,`$1')define(IFN_WIN64,`')',
+      `define(IF_WIN64,`')define(IFN_WIN64,`$1')')
+
+# First integer argument of a C-callable procedure, by width.
+define(ARG1_Q, ifdef(`WIN64_ABI', `rcx', `rdi'))
+define(ARG1_L, ifdef(`WIN64_ABI', `ecx', `edi'))
+define(ARG1_W, ifdef(`WIN64_ABI', `cx', `di'))
+
 ifdef(`DASM',
       `define(IFDASM,`$1')',
       `define(IFDASM,`')')
@@ -379,9 +394,18 @@ define_c_label(within_c_stack)
 	OP(mov,q)	TW(IMM(0),ABS(EVR(C_Stack_Pointer)))
 	OP(push,q)	IMM(0)				# Align sp to 16 bytes
 	OP(push,q)	REG(rbp)			# Save stack pointer
+IFN_WIN64(`
 	OP(mov,q)	TW(REG(rdi),REG(rax))		# arg1 (fn) -> rax
 	OP(mov,q)	TW(REG(rsi),REG(rdi))		# arg2 (arg) -> arg1
 	call		IJMP(REG(rax))			# call fn(arg)
+')
+IF_WIN64(`
+	OP(sub,q)	TW(IMM(32),REG(rsp))		# Shadow space
+	OP(mov,q)	TW(REG(rcx),REG(rax))		# arg1 (fn) -> rax
+	OP(mov,q)	TW(REG(rdx),REG(rcx))		# arg2 (arg) -> arg1
+	call		IJMP(REG(rax))			# call fn(arg)
+	OP(add,q)	TW(IMM(32),REG(rsp))
+')
 
 define_debugging_label(within_c_stack_restore)
 	OP(mov,q)	TW(REG(rsp),REG(rax))		# Restore C stack ptr
@@ -394,8 +418,14 @@ define_debugging_label(within_c_stack_restore)
 	ret
 
 define_debugging_label(within_c_stack_from_c)
+IFN_WIN64(`
 	OP(mov,q)	TW(REG(rdi),REG(rax))		# arg1 (fn) -> rax
 	OP(mov,q)	TW(REG(rsi),REG(rdi))		# arg2 (arg) -> arg1
+')
+IF_WIN64(`
+	OP(mov,q)	TW(REG(rcx),REG(rax))		# arg1 (fn) -> rax
+	OP(mov,q)	TW(REG(rdx),REG(rcx))		# arg2 (arg) -> arg1
+')
 	jmp		IJMP(REG(rax))			# tail-call fn(arg)
 
 # C_to_interface passes control from C into Scheme.
@@ -423,9 +453,29 @@ define_c_label(C_to_interface)
 	OP(push,q)	REG(r13)
 	OP(push,q)	REG(r14)
 	OP(push,q)	REG(r15)
+IFN_WIN64(`
 	OP(push,q)	IMM(0)				# Align stack
 	OP(mov,q)	TW(REG(rdi),REG(rcx))		# rcx := entry ptr
 	OP(mov,q)	TW(REG(rsi),REG(rdx))		# rdx := entry pc
+')
+IF_WIN64(`
+	# Entry ptr and pc already arrive in rcx and rdx.  Also save the
+	# registers that only the Microsoft convention makes callee-saves:
+	# rsi, rdi and xmm6-xmm15.  168 = 10 * 16 + 8 keeps rsp aligned.
+	OP(push,q)	REG(rsi)
+	OP(push,q)	REG(rdi)
+	OP(sub,q)	TW(IMM(168),REG(rsp))
+	movaps		TW(REG(xmm6),QOF(0,REG(rsp)))
+	movaps		TW(REG(xmm7),QOF(16,REG(rsp)))
+	movaps		TW(REG(xmm8),QOF(32,REG(rsp)))
+	movaps		TW(REG(xmm9),QOF(48,REG(rsp)))
+	movaps		TW(REG(xmm10),QOF(64,REG(rsp)))
+	movaps		TW(REG(xmm11),QOF(80,REG(rsp)))
+	movaps		TW(REG(xmm12),QOF(96,REG(rsp)))
+	movaps		TW(REG(xmm13),QOF(112,REG(rsp)))
+	movaps		TW(REG(xmm14),QOF(128,REG(rsp)))
+	movaps		TW(REG(xmm15),QOF(144,REG(rsp)))
+')
 							# Preserve frame ptr
 	OP(mov,q)	TW(REG(rbp),ABS(EVR(C_Frame_Pointer)))
 							# Preserve stack ptr
@@ -480,6 +530,24 @@ define_debugging_label(scheme_to_interface)
 
 	OP(sub,q)	TW(IMM(32),REG(rsp))	# alloc struct return;
 						# preserve 16-byte alignment
+IF_WIN64(`
+	# Microsoft x64 call: utility (struct=rcx, rbx->rdx, rdx->r8,
+	# rcx->r9, r8->[rsp+32]), with 32 bytes of shadow space.  Load
+	# the utility before r9 (the utility number) is overwritten.
+	OP(mov,q)	TW(REG(rsp),REG(r10))		# struct address
+	OP(lea,q)	TW(ABS(EVR(utility_table)),REG(r11))
+	OP(and,q)	TW(IMM(HEX(ff)),REG(r9))
+	OP(mov,q)	TW(SDX(,REG(r11),REG(r9),8),REG(rax))
+	OP(sub,q)	TW(IMM(48),REG(rsp))		# shadow + arg 5 + pad
+	OP(mov,q)	TW(REG(r8),QOF(32,REG(rsp)))	# fourth arg -> arg 5
+	OP(mov,q)	TW(REG(rcx),REG(r9))		# third arg -> arg 4
+	OP(mov,q)	TW(REG(rdx),REG(r8))		# second arg -> arg 3
+	OP(mov,q)	TW(REG(rbx),REG(rdx))		# first arg -> arg 2
+	OP(mov,q)	TW(REG(r10),REG(rcx))		# struct -> arg 1
+	call		IJMP(REG(rax))
+	OP(add,q)	TW(IMM(48),REG(rsp))
+')
+IFN_WIN64(`
 	OP(mov,q)	TW(REG(rsp),REG(rdi))	# Structure is first argument.
 	OP(mov,q)	TW(REG(rbx),REG(rsi))	# rbx -> second argument.
 
@@ -493,6 +561,7 @@ define_debugging_label(scheme_to_interface)
 	OP(mov,q)	TW(SDX(,REG(rbx),REG(r9),8),REG(rax))
 
 	call		IJMP(REG(rax))
+')
 
 define_debugging_label(scheme_to_interface_return)
 	# pop utility_result_t contents
@@ -541,10 +610,27 @@ define_c_label(interface_to_C)
 	# rcx = interpreter code
 	# rdx = garbage
 	OP(mov,q)	TW(REG(rcx),REG(rax))		# Set up result
+IF_WIN64(`
+	movaps		TW(QOF(0,REG(rsp)),REG(xmm6))
+	movaps		TW(QOF(16,REG(rsp)),REG(xmm7))
+	movaps		TW(QOF(32,REG(rsp)),REG(xmm8))
+	movaps		TW(QOF(48,REG(rsp)),REG(xmm9))
+	movaps		TW(QOF(64,REG(rsp)),REG(xmm10))
+	movaps		TW(QOF(80,REG(rsp)),REG(xmm11))
+	movaps		TW(QOF(96,REG(rsp)),REG(xmm12))
+	movaps		TW(QOF(112,REG(rsp)),REG(xmm13))
+	movaps		TW(QOF(128,REG(rsp)),REG(xmm14))
+	movaps		TW(QOF(144,REG(rsp)),REG(xmm15))
+	OP(add,q)	TW(IMM(168),REG(rsp))
+	OP(pop,q)	REG(rdi)
+	OP(pop,q)	REG(rsi)
+')
 	# We need a dummy register for the POP (which is three bytes
-	# shorter than ADD $8,RSP); since we're about to pop into r15
+	# shorter than ADD $8,RSP); since we are about to pop into r15
 	# anyway, we may as well use that.
+IFN_WIN64(`
 	OP(pop,q)	REG(r15)			# Undo stack alignment
+')
 	OP(pop,q)	REG(r15)			# Restore callee-saves
 	OP(pop,q)	REG(r14)			#  registers
 	OP(pop,q)	REG(r13)
@@ -1129,7 +1215,7 @@ define_c_label(sse_read_mxcsr)
 
 define_c_label(sse_write_mxcsr)
 	enter		IMM(8),IMM(0)
-	OP(mov,l)	TW(REG(edi),IND(REG(rsp)))
+	OP(mov,l)	TW(REG(ARG1_L),IND(REG(rsp)))
 	ldmxcsr		IND(REG(rsp))
 	leave
 	ret
@@ -1151,7 +1237,7 @@ define_c_label(x87_read_control_word)
 
 define_c_label(x87_write_control_word)
 	enter		IMM(4),IMM(0)
-	OP(mov,w)	TW(REG(di),IND(REG(rsp)))
+	OP(mov,w)	TW(REG(ARG1_W),IND(REG(rsp)))
 	fldcw		IND(REG(rsp))
 	leave
 	ret
@@ -1164,14 +1250,14 @@ define_c_label(x87_read_status_word)
 	ret
 
 define_c_label(x87_read_environment)
-	fnstenv		IND(REG(rdi))
+	fnstenv		IND(REG(ARG1_Q))
 	# fnstenv masks all exceptions (go figure), so we must load
 	# the control word back in order to undo that.
-	fldcw		IND(REG(rdi))
+	fldcw		IND(REG(ARG1_Q))
 	ret
 
 define_c_label(x87_write_environment)
-	fldenv		IND(REG(rdi))
+	fldenv		IND(REG(ARG1_Q))
 	ret
 
 IFDASM(`end')
