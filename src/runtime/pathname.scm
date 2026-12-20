@@ -31,6 +31,7 @@ USA.
 (declare (usual-integrations))
 
 (add-boot-deps! '(runtime pathname unix)
+		'(runtime pathname dos)
 		'(runtime reader)
 		'(runtime working-directory))
 
@@ -675,7 +676,8 @@ these rules:
        (vector->list ((ucode-primitive microcode-library-path 0)))))
 
 (define known-host-types
-  '((0 unix)))
+  '((0 unix)
+    (1 dos nt)))
 
 (define (host-name->index name)
   (let loop ((entries known-host-types))
