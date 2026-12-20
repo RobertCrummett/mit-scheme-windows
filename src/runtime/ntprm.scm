@@ -32,11 +32,11 @@ USA.
 
 (define (file-modes filename)
   ((ucode-primitive file-modes 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (->namestring (merge-pathnames filename))))
 
 (define (set-file-modes! filename modes)
   ((ucode-primitive set-file-modes! 2)
-   (string-for-primitive (->namestring (merge-pathnames filename)))
+   (->namestring (merge-pathnames filename))
    modes))
 
 (define-integrable nt-file-mode/read-only  #x001)
@@ -50,7 +50,7 @@ USA.
 
 (define (file-attributes filename)
   ((ucode-primitive file-attributes 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (->namestring (merge-pathnames filename))))
 (define file-attributes-direct file-attributes)
 (define file-attributes-indirect file-attributes)
 
@@ -76,12 +76,12 @@ USA.
 
 (define (copy-file from to)
   ((ucode-primitive nt-copy-file 2)
-   (string-for-primitive (->namestring (merge-pathnames from)))
-   (string-for-primitive (->namestring (merge-pathnames to)))))
+   (->namestring (merge-pathnames from))
+   (->namestring (merge-pathnames to))))
 
 (define (file-modification-time filename)
   ((ucode-primitive file-mod-time 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (->namestring (merge-pathnames filename))))
 (define file-modification-time-direct file-modification-time)
 (define file-modification-time-indirect file-modification-time)
 
@@ -94,7 +94,7 @@ USA.
 
 (define (set-file-times! filename access-time modification-time)
   (let ((filename
-	 (string-for-primitive (->namestring (merge-pathnames filename)))))
+	 (->namestring (merge-pathnames filename))))
     ((ucode-primitive set-file-times! 3)
      filename
      (or access-time (file-access-time filename))
@@ -313,7 +313,7 @@ USA.
 	  '(absolute))))
     (let ((info
 	   ((ucode-primitive nt-get-volume-information 1)
-	    (string-for-primitive (->namestring root)))))
+	    (->namestring root))))
       (if (not info)
 	  (error "Error reading volume information:" root))
       info)))
@@ -423,7 +423,7 @@ USA.
   (if ctty
       (error "Can't manipulate controlling terminal of subprocess:" ctty))
   ((ucode-primitive nt-make-subprocess 8)
-   (string-for-primitive filename)
+   filename
    (rewrite-args filename (vector->list arguments))
    (and environment
 	(rewrite-env (vector->list environment)))

@@ -404,7 +404,7 @@ USA.
 		    (let ((pathname*
 			   (pathname-new-directory pathname directory*)))
 		      (and ((ucode-primitive file-eq? 2)
-			    (string-for-primitive (->namestring pathname))
-			    (string-for-primitive (->namestring pathname*)))
+			    (->namestring pathname)
+			    (->namestring pathname*))
 			   pathname*)))))
 	pathname)))
