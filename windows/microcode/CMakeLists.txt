@@ -80,7 +80,19 @@ endif()
 
 # ---- The microcode ----
 
-add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}")
+# The manifest (true Windows version, UTF-8 "ANSI" code page) and version
+# information.
+enable_language(RC)
+set(RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
+set_property(SOURCE "${RESOURCES}" APPEND PROPERTY OBJECT_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.manifest")
+
+add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}"
+  "${RESOURCES}")
+if(MSVC)
+  # The manifest comes from mit-scheme.rc, not from the linker.
+  target_link_options(mit-scheme PRIVATE /MANIFEST:NO)
+endif()
 target_include_directories(mit-scheme PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}" "${MC}/ntutl")
 target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)

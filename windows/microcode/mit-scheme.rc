@@ -1,0 +1,29 @@
+/* Resources of mit-scheme.exe: the manifest and version information. */
+
+#include <winver.h>
+
+1 24 "mit-scheme.manifest"	/* CREATEPROCESS_MANIFEST_RESOURCE_ID, RT_MANIFEST */
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 12,1,0,0
+PRODUCTVERSION 12,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "MIT/GNU Scheme"
+      VALUE "FileVersion", "12.1"
+      VALUE "ProductName", "MIT/GNU Scheme"
+      VALUE "ProductVersion", "12.1"
+      VALUE "LegalCopyright", "Copyright (C) 2022 Massachusetts Institute of Technology; GNU GPL v2 or later"
+      VALUE "OriginalFilename", "mit-scheme.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
