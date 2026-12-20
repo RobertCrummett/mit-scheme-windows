@@ -22,7 +22,10 @@ Rules, applied outside comments, string and character literals and
 INTPTR_C and UINTPTR_C are defined in confshared.h: the L/UL suffix where
 long is pointer-sized, LL/ULL on LLP64.  PRIdPTR is "ld" on LP64.
 
-  python llp64.py [--report] FILE...
+  python llp64.py [--report] [--no-formats] FILE...
+
+--no-formats leaves printf formats alone (for the nt* files, where %lu
+often prints a DWORD, which stays 32 bits on Windows).
 """
 
 import re
@@ -110,7 +113,7 @@ def rewrite_format(lit):
         lambda m: '%' + m.group(1) + '" PRI' + m.group(2) + 'PTR "', lit)
 
 
-def rewrite(text):
+def rewrite(text, formats=True):
     spans = []
     masked = mask(text, spans)
     edits = []
@@ -131,7 +134,7 @@ def rewrite(text):
             continue
         macro = 'INTPTR_C' if m.group(2) in ('l', 'L') else 'UINTPTR_C'
         edits.append((m.start(), m.end(), '%s (%s)' % (macro, m.group(1))))
-    for s, e in spans:
+    for s, e in (spans if formats else []):
         lit = text[s:e]
         new = rewrite_format(lit)
         if new != lit:
@@ -152,12 +155,13 @@ def line_of(text, pos):
 
 def main(argv):
     report = '--report' in argv
-    files = [a for a in argv if a != '--report']
+    formats = '--no-formats' not in argv
+    files = [a for a in argv if a not in ('--report', '--no-formats')]
     total = 0
     for f in files:
         with open(f, encoding='latin-1', newline='') as fh:
             text = fh.read()
-        new, n, masked = rewrite(text)
+        new, n, masked = rewrite(text, formats)
         total += n
         if report:
             for m in LITERAL_RE.finditer(masked):
