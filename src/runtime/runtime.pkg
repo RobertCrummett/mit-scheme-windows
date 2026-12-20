@@ -6527,7 +6527,12 @@ USA.
 	    win32-registry/subkey
 	    win32-registry/subkeys
 	    win32-registry/value-names
-	    win32/expand-environment-strings))))
+	    win32/expand-environment-strings))
+  (define-package (runtime win32-graphics)
+    (files "ntgraph")
+    (parent (runtime))
+    (export ()
+	    win32-graphics-device-type))))
 
 (define-package (runtime swank)
   (files "swank")

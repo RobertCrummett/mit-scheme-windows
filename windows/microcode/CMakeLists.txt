@@ -38,7 +38,7 @@ set(OS_PRIM
 # termcap database.
 # The Windows operating-system layer (takes the place of files-unix).
 set(NT
-  intext ntconsole ntentropy ntenv ntfile ntfs ntgui ntio ntproc ntscreen ntsig
+  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntgui ntio ntproc ntscreen ntsig
   ntsock ntsys nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)

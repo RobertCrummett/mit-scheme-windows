@@ -1,0 +1,855 @@
+/* -*-C-*-
+
+Copyright (C) 1986, 1987, 1988, 1989, 1990, 1991, 1992, 1993, 1994,
+    1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005,
+    2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016,
+    2017, 2018, 2019, 2020, 2021, 2022 Massachusetts Institute of
+    Technology
+
+This file is part of MIT/GNU Scheme.
+
+MIT/GNU Scheme is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or (at
+your option) any later version.
+
+MIT/GNU Scheme is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with MIT/GNU Scheme; if not, write to the Free Software
+Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301,
+USA.
+
+*/
+
+/* Graphics windows for the 'win32 graphics device (runtime/ntgraph.scm).
+
+   Scheme draws into an off-screen bitmap per window, in device
+   coordinates (pixels, y down).  The windows belong to a thread of
+   their own, which copies the bitmaps to the screen, scaled to the
+   window's size, so a window shows its picture when uncovered or
+   resized even while Scheme is busy.  Windows open without taking the
+   keyboard focus from the console, and closing one only hides it (the
+   next clear shows it again).
+
+   Locking: the bitmaps and the window table are under graphics_lock.
+   The window thread takes it to paint; Scheme's thread takes it to
+   draw and never calls a window function (which would wait for the
+   window thread) while holding it.  */
+
+#include "scheme.h"
+#include "prims.h"
+#include "nt.h"
+
+#define MAX_WINDOWS 64
+#define REFRESH_MSEC 30
+/* A window position of DEFAULT_POSITION lets the system choose.  */
+#define DEFAULT_POSITION (-1000000)
+
+#define WM_GRAPHICS_OPEN (WM_APP + 1)
+#define WM_GRAPHICS_CLOSE (WM_APP + 2)
+#define WM_GRAPHICS_SHOW (WM_APP + 3)
+#define WM_GRAPHICS_FRAME (WM_APP + 4)
+#define WM_GRAPHICS_TITLE (WM_APP + 5)
+
+struct graphics_window
+{
+  int in_use;
+  HWND hwnd;
+  HDC dc;			/* memory DC with the bitmap selected */
+  HBITMAP bitmap;
+  HBITMAP initial_bitmap;
+  int width;
+  int height;
+  COLORREF foreground;
+  COLORREF background;
+  int line_style;
+  int line_width;
+  int drawing_mode;
+  HPEN pen;
+  HBRUSH brush;
+  volatile LONG dirty;
+  int hidden;			/* closed by the user */
+  /* Requests to the window thread.  */
+  int frame_x;
+  int frame_y;
+  WCHAR title [256];
+};
+
+static struct graphics_window windows [MAX_WINDOWS];
+static CRITICAL_SECTION graphics_lock;
+static int graphics_initialized = 0;
+static HANDLE window_thread = 0;
+static HWND control_window = 0;	/* the window thread's own, invisible */
+static HANDLE window_thread_ready = 0;
+static const WCHAR window_class [] = L"MITSchemeGraphics";
+static const WCHAR control_class [] = L"MITSchemeGraphicsControl";
+
+/* The window thread */
+
+static struct graphics_window *
+window_of (HWND hwnd)
+{
+  return ((struct graphics_window *) (GetWindowLongPtrW (hwnd, GWLP_USERDATA)));
+}
+
+static LRESULT CALLBACK
+graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
+			   LPARAM lparam)
+{
+  struct graphics_window * w = (window_of (hwnd));
+  switch (message)
+    {
+    case WM_ERASEBKGND:
+      return (1);
+
+    case WM_PAINT:
+      {
+	PAINTSTRUCT ps;
+	HDC dc = (BeginPaint (hwnd, (&ps)));
+	RECT client;
+	GetClientRect (hwnd, (&client));
+	EnterCriticalSection (&graphics_lock);
+	if ((w != 0) && (w -> in_use) && ((w -> dc) != 0))
+	  {
+	    int cw = (client . right);
+	    int ch = (client . bottom);
+	    if ((cw == (w -> width)) && (ch == (w -> height)))
+	      BitBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0, SRCCOPY);
+	    else
+	      {
+		SetStretchBltMode (dc, HALFTONE);
+		SetBrushOrgEx (dc, 0, 0, 0);
+		StretchBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0,
+			    (w -> width), (w -> height), SRCCOPY);
+	      }
+	  }
+	else
+	  FillRect (dc, (&client), ((HBRUSH) (GetStockObject (WHITE_BRUSH))));
+	LeaveCriticalSection (&graphics_lock);
+	EndPaint (hwnd, (&ps));
+	return (0);
+      }
+
+    case WM_SIZE:
+      InvalidateRect (hwnd, 0, FALSE);
+      return (0);
+
+    case WM_CLOSE:
+      if (w != 0)
+	(w -> hidden) = 1;
+      ShowWindow (hwnd, SW_HIDE);
+      return (0);
+
+    case WM_MOUSEACTIVATE:
+      /* A click on the picture need not take the focus.  */
+      return (MA_NOACTIVATE);
+
+    default:
+      return (DefWindowProcW (hwnd, message, wparam, lparam));
+    }
+}
+
+static void
+frame_size (int width, int height, int * frame_width, int * frame_height)
+{
+  RECT r = { 0, 0, width, height };
+  AdjustWindowRectEx ((&r), WS_OVERLAPPEDWINDOW, FALSE, WS_EX_NOACTIVATE);
+  (*frame_width) = ((r . right) - (r . left));
+  (*frame_height) = ((r . bottom) - (r . top));
+}
+
+/* Where the frame goes: as with X geometry, a negative coordinate
+   counts from the right or bottom edge of the screen's work area.  */
+static void
+frame_position (struct graphics_window * w, int fw, int fh, int * x, int * y)
+{
+  RECT work;
+  if (!SystemParametersInfoW (SPI_GETWORKAREA, 0, (&work), 0))
+    {
+      (work . left) = 0;
+      (work . top) = 0;
+      (work . right) = (GetSystemMetrics (SM_CXSCREEN));
+      (work . bottom) = (GetSystemMetrics (SM_CYSCREEN));
+    }
+  (*x) = (((w -> frame_x) >= 0)
+	  ? ((work . left) + (w -> frame_x))
+	  : ((work . right) - fw + (w -> frame_x)));
+  (*y) = (((w -> frame_y) >= 0)
+	  ? ((work . top) + (w -> frame_y))
+	  : ((work . bottom) - fh + (w -> frame_y)));
+}
+
+static LRESULT CALLBACK
+control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
+			  LPARAM lparam)
+{
+  switch (message)
+    {
+    case WM_TIMER:
+      {
+	int i;
+	for (i = 0; (i < MAX_WINDOWS); i += 1)
+	  {
+	    struct graphics_window * w = (&windows[i]);
+	    if ((w -> in_use) && ((w -> hwnd) != 0)
+		&& (InterlockedExchange ((&w -> dirty), 0)))
+	      InvalidateRect ((w -> hwnd), 0, FALSE);
+	  }
+	return (0);
+      }
+
+    case WM_GRAPHICS_OPEN:
+      {
+	struct graphics_window * w = (&windows[wparam]);
+	int fw, fh, x, y;
+	HWND window;
+	frame_size ((w -> width), (w -> height), (&fw), (&fh));
+	if (((w -> frame_x) == DEFAULT_POSITION)
+	    || ((w -> frame_y) == DEFAULT_POSITION))
+	  {
+	    x = CW_USEDEFAULT;
+	    y = CW_USEDEFAULT;
+	  }
+	else
+	  frame_position (w, fw, fh, (&x), (&y));
+	window
+	  = (CreateWindowExW (WS_EX_NOACTIVATE, window_class, (w -> title),
+			      WS_OVERLAPPEDWINDOW, x, y, fw, fh, 0, 0,
+			      (GetModuleHandleW (0)), 0));
+	if (window != 0)
+	  {
+	    SetWindowLongPtrW (window, GWLP_USERDATA, ((LONG_PTR) w));
+	    ShowWindow (window, SW_SHOWNOACTIVATE);
+	  }
+	(w -> hwnd) = window;
+	return (window != 0);
+      }
+
+    case WM_GRAPHICS_CLOSE:
+      DestroyWindow ((HWND) lparam);
+      return (0);
+
+    case WM_GRAPHICS_SHOW:
+      ShowWindow ((HWND) lparam, SW_SHOWNOACTIVATE);
+      return (0);
+
+    case WM_GRAPHICS_FRAME:
+      {
+	/* Move (wparam 0) or resize (wparam 1) the window's frame.  */
+	struct graphics_window * w = (window_of ((HWND) lparam));
+	if (w == 0)
+	  return (0);
+	if (wparam == 0)
+	  {
+	    RECT r;
+	    int x, y;
+	    GetWindowRect ((HWND) lparam, (&r));
+	    frame_position (w, ((r . right) - (r . left)),
+			    ((r . bottom) - (r . top)), (&x), (&y));
+	    SetWindowPos ((HWND) lparam, 0, x, y, 0, 0,
+			  (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE));
+	  }
+	else
+	  {
+	    int fw, fh;
+	    frame_size ((w -> width), (w -> height), (&fw), (&fh));
+	    SetWindowPos ((HWND) lparam, 0, 0, 0, fw, fh,
+			  (SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+	  }
+	return (0);
+      }
+
+    case WM_GRAPHICS_TITLE:
+      {
+	struct graphics_window * w = (window_of ((HWND) lparam));
+	if (w != 0)
+	  SetWindowTextW ((HWND) lparam, (w -> title));
+	return (0);
+      }
+
+    default:
+      return (DefWindowProcW (hwnd, message, wparam, lparam));
+    }
+}
+
+static DWORD WINAPI
+window_thread_procedure (LPVOID arg)
+{
+  MSG msg;
+  WNDCLASSEXW wc;
+  (void) arg;
+
+  ZeroMemory ((&wc), (sizeof (wc)));
+  (wc . cbSize) = (sizeof (wc));
+  (wc . style) = (CS_HREDRAW | CS_VREDRAW);
+  (wc . lpfnWndProc) = graphics_window_procedure;
+  (wc . hInstance) = (GetModuleHandleW (0));
+  (wc . hCursor) = (LoadCursor (0, IDC_CROSS));
+  (wc . hIcon) = (LoadIcon (0, IDI_APPLICATION));
+  (wc . lpszClassName) = window_class;
+  RegisterClassExW (&wc);
+
+  ZeroMemory ((&wc), (sizeof (wc)));
+  (wc . cbSize) = (sizeof (wc));
+  (wc . lpfnWndProc) = control_window_procedure;
+  (wc . hInstance) = (GetModuleHandleW (0));
+  (wc . lpszClassName) = control_class;
+  RegisterClassExW (&wc);
+
+  control_window
+    = (CreateWindowExW (0, control_class, L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
+			0, (GetModuleHandleW (0)), 0));
+  if (control_window != 0)
+    SetTimer (control_window, 1, REFRESH_MSEC, 0);
+  SetEvent (window_thread_ready);
+  if (control_window == 0)
+    return (1);
+  while ((GetMessageW ((&msg), 0, 0, 0)) > 0)
+    {
+      TranslateMessage (&msg);
+      DispatchMessageW (&msg);
+    }
+  return (0);
+}
+
+static void
+initialize_graphics (void)
+{
+  if (graphics_initialized)
+    return;
+  InitializeCriticalSection (&graphics_lock);
+  window_thread_ready = (CreateEvent (0, TRUE, FALSE, 0));
+  window_thread
+    = (CreateThread (0, 0, window_thread_procedure, 0, 0, 0));
+  if (window_thread != 0)
+    WaitForSingleObject (window_thread_ready, INFINITE);
+  graphics_initialized = 1;
+}
+
+/* Drawing, on Scheme's thread */
+
+static struct graphics_window *
+arg_window (int n)
+{
+  uintptr_t i = (arg_ulong_index_integer (n, MAX_WINDOWS));
+  if (!graphics_initialized || !((windows[i]) . in_use))
+    error_bad_range_arg (n);
+  return (&windows[i]);
+}
+
+static int
+arg_coordinate (int n)
+{
+  intptr_t v = (arg_integer (n));
+  if (v < -1000000) return (-1000000);
+  if (v > 1000000) return (1000000);
+  return ((int) v);
+}
+
+static COLORREF
+arg_color (int n)
+{
+  uintptr_t rgb = (arg_ulong_integer (n));
+  return (RGB (((rgb >> 16) & 0xFF), ((rgb >> 8) & 0xFF), (rgb & 0xFF)));
+}
+
+/* Make the pen and brush for the current colours, style and mode.  */
+static void
+update_pen (struct graphics_window * w)
+{
+  static const int styles [] =
+    { PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT, PS_DASH,
+      PS_DASHDOT, PS_DASHDOTDOT };
+  int style = (((w -> line_style) >= 0) && ((w -> line_style) < 8)
+	       ? (styles [w -> line_style])
+	       : PS_SOLID);
+  /* drawing-mode: 0 erase, 1 non-dominant, 2 complement, 3 dominant.  */
+  COLORREF color
+    = (((w -> drawing_mode) == 0) ? (w -> background) : (w -> foreground));
+  static const int rops [] = { R2_COPYPEN, R2_MERGEPEN, R2_NOT, R2_COPYPEN };
+  HPEN pen = (CreatePen (style, (w -> line_width), color));
+  HBRUSH brush = (CreateSolidBrush (color));
+  SelectObject ((w -> dc), pen);
+  SelectObject ((w -> dc), brush);
+  if ((w -> pen) != 0)
+    DeleteObject (w -> pen);
+  if ((w -> brush) != 0)
+    DeleteObject (w -> brush);
+  (w -> pen) = pen;
+  (w -> brush) = brush;
+  SetROP2 ((w -> dc),
+	   ((((w -> drawing_mode) >= 0) && ((w -> drawing_mode) < 4))
+	    ? (rops [w -> drawing_mode])
+	    : R2_COPYPEN));
+  SetTextColor ((w -> dc), color);
+}
+
+static void
+fill_background (struct graphics_window * w)
+{
+  RECT r = { 0, 0, (w -> width), (w -> height) };
+  HBRUSH brush = (CreateSolidBrush (w -> background));
+  int saved = (SaveDC (w -> dc));
+  SelectClipRgn ((w -> dc), 0);
+  FillRect ((w -> dc), (&r), brush);
+  RestoreDC ((w -> dc), saved);
+  DeleteObject (brush);
+}
+
+/* Make a bitmap of the window's size, keeping what it can of the old.  */
+static int
+make_bitmap (struct graphics_window * w, int width, int height)
+{
+  HDC screen = (GetDC (0));
+  HBITMAP bitmap = (CreateCompatibleBitmap (screen, width, height));
+  HDC dc = (((w -> dc) == 0) ? (CreateCompatibleDC (screen)) : 0);
+  ReleaseDC (0, screen);
+  if (bitmap == 0)
+    {
+      if (dc != 0)
+	DeleteDC (dc);
+      return (0);
+    }
+  if (dc != 0)
+    {
+      (w -> dc) = dc;
+      (w -> initial_bitmap) = (SelectObject (dc, bitmap));
+      (w -> bitmap) = bitmap;
+      (w -> width) = width;
+      (w -> height) = height;
+      SetBkMode (dc, TRANSPARENT);
+      SetTextAlign (dc, (TA_BASELINE | TA_LEFT | TA_NOUPDATECP));
+      SelectObject (dc, (GetStockObject (DEFAULT_GUI_FONT)));
+      fill_background (w);
+    }
+  else
+    {
+      HDC old_dc = (CreateCompatibleDC (w -> dc));
+      HBITMAP old = (w -> bitmap);
+      RECT r = { 0, 0, width, height };
+      HBRUSH brush = (CreateSolidBrush (w -> background));
+      SelectObject (old_dc, old);
+      SelectObject ((w -> dc), bitmap);
+      SelectClipRgn ((w -> dc), 0);
+      FillRect ((w -> dc), (&r), brush);
+      DeleteObject (brush);
+      BitBlt ((w -> dc), 0, 0, (w -> width), (w -> height), old_dc, 0, 0,
+	      SRCCOPY);
+      DeleteDC (old_dc);
+      DeleteObject (old);
+      (w -> bitmap) = bitmap;
+      (w -> width) = width;
+      (w -> height) = height;
+    }
+  return (1);
+}
+
+/* Text arguments are UTF-8 bytevectors (string->utf8).  */
+
+static WCHAR *
+arg_utf8_text (int n, int * length_r)
+{
+  uintptr_t length;
+  const char * utf8 = ((const char *) (arg_bytevector (n, (&length))));
+  int wide_length
+    = ((length == 0)
+       ? 0
+       : (MultiByteToWideChar (CP_UTF8, 0, utf8, ((int) length), 0, 0)));
+  WCHAR * wide = (OS_malloc ((wide_length + 1) * (sizeof (WCHAR))));
+  if (wide_length > 0)
+    MultiByteToWideChar (CP_UTF8, 0, utf8, ((int) length), wide, wide_length);
+  (wide [wide_length]) = 0;
+  (*length_r) = wide_length;
+  return (wide);
+}
+
+static void
+copy_title (struct graphics_window * w, int n)
+{
+  int length;
+  WCHAR * wide = (arg_utf8_text (n, (&length)));
+  size_t limit = (((sizeof (w -> title)) / (sizeof (WCHAR))) - 1);
+  if (((size_t) length) > limit)
+    length = ((int) limit);
+  memcpy ((w -> title), wide, (length * (sizeof (WCHAR))));
+  ((w -> title) [length]) = 0;
+  OS_free (wide);
+}
+
+#define DRAW(w, body) do						\
+{									\
+  EnterCriticalSection (&graphics_lock);				\
+  body;									\
+  (w -> dirty) = 1;							\
+  LeaveCriticalSection (&graphics_lock);				\
+} while (0)
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-AVAILABLE?", Prim_win32_graphics_available_p, 0, 0,
+  "True if graphics windows can be opened.")
+{
+  PRIMITIVE_HEADER (0);
+  PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT ((GetSystemMetrics (SM_CXSCREEN)) > 0));
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-OPEN", Prim_win32_graphics_open, 5, 5,
+  "(WIDTH HEIGHT TITLE X Y)\n\
+Open a graphics window with a WIDTH by HEIGHT picture, at screen\n\
+position X, Y (as with X geometry, negative counts from the right or\n\
+bottom; -1000000 lets the system choose), titled TITLE (a UTF-8\n\
+bytevector).  Return its index.")
+{
+  PRIMITIVE_HEADER (5);
+  {
+    int width = (arg_index_integer (1, 16385));
+    int height = (arg_index_integer (2, 16385));
+    int x = (arg_coordinate (4));
+    int y = (arg_coordinate (5));
+    int i;
+    struct graphics_window * w = 0;
+    if ((width == 0) || (height == 0))
+      error_bad_range_arg ((width == 0) ? 1 : 2);
+    initialize_graphics ();
+    if (control_window == 0)
+      error_external_return ();
+    EnterCriticalSection (&graphics_lock);
+    for (i = 0; (i < MAX_WINDOWS); i += 1)
+      if (! ((windows[i]) . in_use))
+	{
+	  w = (&windows[i]);
+	  ZeroMemory (w, (sizeof (*w)));
+	  (w -> in_use) = 1;
+	  break;
+	}
+    LeaveCriticalSection (&graphics_lock);
+    if (w == 0)
+      error_external_return ();
+    (w -> foreground) = (RGB (0, 0, 0));
+    (w -> background) = (RGB (255, 255, 255));
+    (w -> line_width) = 1;
+    (w -> drawing_mode) = 3;
+    (w -> frame_x) = x;
+    (w -> frame_y) = y;
+    copy_title (w, 3);
+    EnterCriticalSection (&graphics_lock);
+    if (make_bitmap (w, width, height))
+      update_pen (w);
+    else
+      (w -> in_use) = 0;
+    LeaveCriticalSection (&graphics_lock);
+    if (! (w -> in_use))
+      error_external_return ();
+    if (! (SendMessageW (control_window, WM_GRAPHICS_OPEN, i, 0)))
+      {
+	EnterCriticalSection (&graphics_lock);
+	(w -> in_use) = 0;
+	LeaveCriticalSection (&graphics_lock);
+	error_external_return ();
+      }
+    PRIMITIVE_RETURN (ULONG_TO_FIXNUM (i));
+  }
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLOSE", Prim_win32_graphics_close, 1, 1,
+  "(WINDOW)\nClose WINDOW.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    HWND hwnd = (w -> hwnd);
+    SendMessageW (control_window, WM_GRAPHICS_CLOSE, 0, ((LPARAM) hwnd));
+    EnterCriticalSection (&graphics_lock);
+    SelectObject ((w -> dc), (w -> initial_bitmap));
+    SelectObject ((w -> dc), (GetStockObject (BLACK_PEN)));
+    SelectObject ((w -> dc), (GetStockObject (WHITE_BRUSH)));
+    DeleteObject (w -> bitmap);
+    if ((w -> pen) != 0) DeleteObject (w -> pen);
+    if ((w -> brush) != 0) DeleteObject (w -> brush);
+    DeleteDC (w -> dc);
+    (w -> in_use) = 0;
+    (w -> hwnd) = 0;
+    (w -> dc) = 0;
+    LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SIZE", Prim_win32_graphics_size, 1, 1,
+  "(WINDOW)\nReturn the size of WINDOW's picture, as (WIDTH . HEIGHT).")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    PRIMITIVE_RETURN
+      (cons ((ULONG_TO_FIXNUM (w -> width)), (ULONG_TO_FIXNUM (w -> height))));
+  }
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLEAR", Prim_win32_graphics_clear, 1, 1,
+  "(WINDOW)\nFill WINDOW with its background colour, and show it.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int show = (w -> hidden);
+    DRAW (w, fill_background (w));
+    if (show)
+      {
+	(w -> hidden) = 0;
+	SendMessageW (control_window, WM_GRAPHICS_SHOW, 0, ((LPARAM) (w -> hwnd)));
+      }
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-LINE", Prim_win32_graphics_draw_line, 5, 5,
+  "(WINDOW X0 Y0 X1 Y1)\nDraw a line, in pixels.")
+{
+  PRIMITIVE_HEADER (5);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int x0 = (arg_coordinate (2));
+    int y0 = (arg_coordinate (3));
+    int x1 = (arg_coordinate (4));
+    int y1 = (arg_coordinate (5));
+    DRAW (w, {
+	MoveToEx ((w -> dc), x0, y0, 0);
+	LineTo ((w -> dc), x1, y1);
+	/* LineTo leaves out the last point.  */
+	LineTo ((w -> dc), (x1 + 1), y1);
+      });
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-POINT", Prim_win32_graphics_draw_point, 3, 3,
+  "(WINDOW X Y)\nDraw a point, in pixels.")
+{
+  PRIMITIVE_HEADER (3);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int x = (arg_coordinate (2));
+    int y = (arg_coordinate (3));
+    DRAW (w, {
+	MoveToEx ((w -> dc), x, y, 0);
+	LineTo ((w -> dc), (x + 1), y);
+      });
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-TEXT", Prim_win32_graphics_draw_text, 4, 4,
+  "(WINDOW X Y TEXT)\nDraw TEXT (a UTF-8 bytevector) with its baseline\n\
+starting at X, Y.")
+{
+  PRIMITIVE_HEADER (4);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int x = (arg_coordinate (2));
+    int y = (arg_coordinate (3));
+    int length;
+    WCHAR * wide = (arg_utf8_text (4, (&length)));
+    if (length > 0)
+      DRAW (w, TextOutW ((w -> dc), x, y, wide, length));
+    OS_free (wide);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-FILL-POLYGON", Prim_win32_graphics_fill_polygon, 2, 2,
+  "(WINDOW POINTS)\nFill the polygon whose corners are the vector\n\
+POINTS: X0 Y0 X1 Y1 ..., in pixels.")
+{
+  PRIMITIVE_HEADER (2);
+  {
+    struct graphics_window * w = (arg_window (1));
+    SCHEME_OBJECT v = (VECTOR_ARG (2));
+    uintptr_t n = ((VECTOR_LENGTH (v)) / 2);
+    uintptr_t i;
+    POINT * points;
+    if (n < 3)
+      error_bad_range_arg (2);
+    for (i = 0; (i < (2 * n)); i += 1)
+      if (! (FIXNUM_P (VECTOR_REF (v, i))))
+	error_wrong_type_arg (2);
+    points = (OS_malloc (n * (sizeof (POINT))));
+    for (i = 0; (i < n); i += 1)
+      {
+	((points[i]) . x) = (FIXNUM_TO_LONG (VECTOR_REF (v, (2 * i))));
+	((points[i]) . y) = (FIXNUM_TO_LONG (VECTOR_REF (v, ((2 * i) + 1))));
+      }
+    DRAW (w, Polygon ((w -> dc), points, ((int) n)));
+    OS_free (points);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-COLORS", Prim_win32_graphics_set_colors, 3, 3,
+  "(WINDOW FOREGROUND BACKGROUND)\nSet the colours, as #xRRGGBB.")
+{
+  PRIMITIVE_HEADER (3);
+  {
+    struct graphics_window * w = (arg_window (1));
+    COLORREF fg = (arg_color (2));
+    COLORREF bg = (arg_color (3));
+    EnterCriticalSection (&graphics_lock);
+    (w -> foreground) = fg;
+    (w -> background) = bg;
+    update_pen (w);
+    LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-LINE", Prim_win32_graphics_set_line, 4, 4,
+  "(WINDOW STYLE WIDTH MODE)\nSet the line style (0-7), the line width\n\
+in pixels, and the drawing mode (0-3).")
+{
+  PRIMITIVE_HEADER (4);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int style = (arg_index_integer (2, 8));
+    int width = (arg_index_integer (3, 100));
+    int mode = (arg_index_integer (4, 4));
+    EnterCriticalSection (&graphics_lock);
+    (w -> line_style) = style;
+    (w -> line_width) = width;
+    (w -> drawing_mode) = mode;
+    update_pen (w);
+    LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-CLIP", Prim_win32_graphics_set_clip, 5, 5,
+  "(WINDOW LEFT TOP RIGHT BOTTOM)\nClip drawing to a rectangle of pixels;\n\
+#F for LEFT clips to the whole picture.")
+{
+  PRIMITIVE_HEADER (5);
+  {
+    struct graphics_window * w = (arg_window (1));
+    if ((ARG_REF (2)) == SHARP_F)
+      {
+	EnterCriticalSection (&graphics_lock);
+	SelectClipRgn ((w -> dc), 0);
+	LeaveCriticalSection (&graphics_lock);
+      }
+    else
+      {
+	int left = (arg_coordinate (2));
+	int top = (arg_coordinate (3));
+	int right = (arg_coordinate (4));
+	int bottom = (arg_coordinate (5));
+	HRGN region = (CreateRectRgn (left, top, (right + 1), (bottom + 1)));
+	EnterCriticalSection (&graphics_lock);
+	SelectClipRgn ((w -> dc), region);
+	LeaveCriticalSection (&graphics_lock);
+	DeleteObject (region);
+      }
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-RESIZE", Prim_win32_graphics_resize, 3, 3,
+  "(WINDOW WIDTH HEIGHT)\nChange the size of WINDOW's picture (keeping\n\
+what fits) and of the window.")
+{
+  PRIMITIVE_HEADER (3);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int width = (arg_index_integer (2, 16385));
+    int height = (arg_index_integer (3, 16385));
+    int ok;
+    if ((width == 0) || (height == 0))
+      error_bad_range_arg ((width == 0) ? 2 : 3);
+    EnterCriticalSection (&graphics_lock);
+    ok = (make_bitmap (w, width, height));
+    (w -> dirty) = 1;
+    LeaveCriticalSection (&graphics_lock);
+    if (!ok)
+      error_external_return ();
+    SendMessageW (control_window, WM_GRAPHICS_FRAME, 1, ((LPARAM) (w -> hwnd)));
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-MOVE", Prim_win32_graphics_move, 3, 3,
+  "(WINDOW X Y)\nMove WINDOW to X, Y on the screen (negative: from the\n\
+right or bottom, as with X geometry).")
+{
+  PRIMITIVE_HEADER (3);
+  {
+    struct graphics_window * w = (arg_window (1));
+    (w -> frame_x) = (arg_coordinate (2));
+    (w -> frame_y) = (arg_coordinate (3));
+    SendMessageW (control_window, WM_GRAPHICS_FRAME, 0, ((LPARAM) (w -> hwnd)));
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-TITLE", Prim_win32_graphics_set_title, 2, 2,
+  "(WINDOW TEXT)\nSet WINDOW's title to TEXT (a UTF-8 bytevector).")
+{
+  PRIMITIVE_HEADER (2);
+  {
+    struct graphics_window * w = (arg_window (1));
+    copy_title (w, 2);
+    SendMessageW (control_window, WM_GRAPHICS_TITLE, 0, ((LPARAM) (w -> hwnd)));
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SAVE-BITMAP", Prim_win32_graphics_save_bitmap, 2, 2,
+  "(WINDOW FILENAME)\nWrite WINDOW's picture to FILENAME as a BMP file.")
+{
+  PRIMITIVE_HEADER (2);
+  {
+    struct graphics_window * w = (arg_window (1));
+    const char * filename = (STRING_ARG (2));
+    BITMAPFILEHEADER fh;
+    BITMAPINFOHEADER ih;
+    int stride;
+    DWORD image_size;
+    unsigned char * pixels;
+    int ok = 0;
+    ZeroMemory ((&ih), (sizeof (ih)));
+    (ih . biSize) = (sizeof (ih));
+    (ih . biPlanes) = 1;
+    (ih . biBitCount) = 24;
+    (ih . biCompression) = BI_RGB;
+    EnterCriticalSection (&graphics_lock);
+    (ih . biWidth) = (w -> width);
+    (ih . biHeight) = (w -> height);
+    stride = ((((w -> width) * 3) + 3) & ~3);
+    image_size = (stride * (w -> height));
+    pixels = (malloc (image_size));
+    if (pixels != 0)
+      ok = ((GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height), pixels,
+			((BITMAPINFO *) (&ih)), DIB_RGB_COLORS))
+	    == (w -> height));
+    LeaveCriticalSection (&graphics_lock);
+    if (ok)
+      {
+	FILE * f = (fopen (filename, "wb"));
+	ok = 0;
+	if (f != 0)
+	  {
+	    ZeroMemory ((&fh), (sizeof (fh)));
+	    (fh . bfType) = 0x4D42;	/* "BM" */
+	    (fh . bfOffBits) = ((sizeof (fh)) + (sizeof (ih)));
+	    (fh . bfSize) = ((fh . bfOffBits) + image_size);
+	    ok = (((fwrite ((&fh), (sizeof (fh)), 1, f)) == 1)
+		  && ((fwrite ((&ih), (sizeof (ih)), 1, f)) == 1)
+		  && ((fwrite (pixels, image_size, 1, f)) == 1));
+	    ok = ((fclose (f) == 0) && ok);
+	  }
+      }
+    free (pixels);
+    if (!ok)
+      error_external_return ();
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
