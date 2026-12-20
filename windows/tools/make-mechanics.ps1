@@ -13,7 +13,8 @@
 #   - the files in windows\scmutils replace their originals;
 #   - scmutils is compiled with its own compile.scm;
 #   - and loaded as its load.scm does, but without the Edwin and X11
-#     options, which this build does not have, and saved.
+#     options, which this build does not have, then windows\scmutils\
+#     windows.scm (settings for Windows), and saved.
 param(
   [Parameter(Mandatory = $true)] [string] $Scmutils,
   [string] $Exe = "$PSScriptRoot\..\..\build\mingw\mit-scheme.exe",
@@ -79,6 +80,7 @@ Invoke-Step 'mechanics-band' @"
 	       (load-option name no-error?))))))
   (fluid-let ((load-option load-option*))
     (load "load")))
+(load "windows" user-generic-environment)
 (disk-save "$band")
 "@
-Get-Item (Join-Path $Lib 'mechanics.com') | Format-Table Name, Length
+Get-Item (Join-Path $Lib 'mechanics.com') | ForEach-Object { '{0,-14} {1,12:N0} bytes' -f $_.Name, $_.Length }

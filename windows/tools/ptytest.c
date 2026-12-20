@@ -2,18 +2,24 @@
    Windows Terminal and WezTerm do), with no window, type into it from
    a script, and write everything it displays to standard output.
 
-     ptytest [-c COLS] [-r ROWS] [-t SECONDS] SCRIPT COMMAND-LINE...
+     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] SCRIPT COMMAND...
+
+   -d runs the program on a desktop of that name (made if need be), not
+   the user's, so that any window it opens stays out of sight.
 
    SCRIPT has one directive per line:
      send TEXT     type TEXT; escapes: \r \n \t \e \\ \xHH (a byte)
      wait TEXT     wait until the output, since the last wait, has TEXT
      sleep MS      pause
      resize C R    resize the pseudoconsole
+     capture FILE  (with -d) save what the program's first graphics window
+                   shows, as a BMP file
      # ...         comment
    The exit code is the program's, or 124 if a wait or the whole run
    timed out (the program is then killed).
 
-   Build: gcc -O2 -o ptytest.exe ptytest.c   (or: cl /O2 ptytest.c)  */
+   Build: gcc -O2 -o ptytest.exe ptytest.c -lgdi32 -luser32
+   (or: cl /O2 ptytest.c gdi32.lib user32.lib)  */
 
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A000006	/* Windows 10 1809: ConPTY */
@@ -55,6 +61,83 @@ reader (LPVOID arg)
       fwrite (buffer, 1, n, stdout);
       fflush (stdout);
     }
+  return (0);
+}
+
+/* capture: on a thread of our own moved to the program's desktop, find
+   its graphics window and print it into a bitmap.  */
+
+static HDESK the_desktop;
+static const char * capture_file;
+static int capture_ok;
+
+static BOOL CALLBACK
+find_graphics_window (HWND hwnd, LPARAM result)
+{
+  char name [64];
+  if ((GetClassNameA (hwnd, name, (sizeof name)) > 0)
+      && ((strcmp (name, "MITSchemeGraphics")) == 0)
+      && (IsWindowVisible (hwnd)))
+    {
+      (* ((HWND *) result)) = hwnd;
+      return (FALSE);
+    }
+  return (TRUE);
+}
+
+static DWORD WINAPI
+capture_thread (LPVOID arg)
+{
+  HWND hwnd = 0;
+  RECT r;
+  (void) arg;
+  capture_ok = 0;
+  if (!SetThreadDesktop (the_desktop))
+    return (1);
+  EnumDesktopWindows (the_desktop, find_graphics_window, ((LPARAM) (&hwnd)));
+  if ((hwnd == 0) || (!GetClientRect (hwnd, (&r))))
+    return (1);
+  {
+    int w = (r . right);
+    int h = (r . bottom);
+    HDC screen = (GetDC (hwnd));
+    HDC dc = (CreateCompatibleDC (screen));
+    HBITMAP bitmap = (CreateCompatibleBitmap (screen, w, h));
+    BITMAPINFOHEADER ih;
+    BITMAPFILEHEADER fh;
+    int stride = (((w * 3) + 3) & ~3);
+    unsigned char * pixels = (malloc (stride * h));
+    SelectObject (dc, bitmap);
+    if (PrintWindow (hwnd, dc, PW_CLIENTONLY))
+      {
+	ZeroMemory ((&ih), (sizeof ih));
+	(ih . biSize) = (sizeof ih);
+	(ih . biWidth) = w;
+	(ih . biHeight) = h;
+	(ih . biPlanes) = 1;
+	(ih . biBitCount) = 24;
+	if (GetDIBits (dc, bitmap, 0, h, pixels, ((BITMAPINFO *) (&ih)),
+		       DIB_RGB_COLORS) == h)
+	  {
+	    FILE * f = (fopen (capture_file, "wb"));
+	    if (f != 0)
+	      {
+		ZeroMemory ((&fh), (sizeof fh));
+		(fh . bfType) = 0x4D42;
+		(fh . bfOffBits) = ((sizeof fh) + (sizeof ih));
+		(fh . bfSize) = ((fh . bfOffBits) + (stride * h));
+		fwrite ((&fh), (sizeof fh), 1, f);
+		fwrite ((&ih), (sizeof ih), 1, f);
+		fwrite (pixels, (stride * h), 1, f);
+		capture_ok = ((fclose (f)) == 0);
+	      }
+	  }
+      }
+    free (pixels);
+    DeleteDC (dc);
+    DeleteObject (bitmap);
+    ReleaseDC (hwnd, screen);
+  }
   return (0);
 }
 
@@ -121,18 +204,21 @@ main (int argc, char ** argv)
   short cols = 100;
   short rows = 30;
   int seconds = 60;
+  const char * desktop_name = 0;
+  char desktop_path [256];
   int i = 1;
   while ((i < argc) && ((argv [i] [0]) == '-') && ((i + 1) < argc))
     {
       if (strcmp ((argv [i]), "-c") == 0) cols = ((short) (atoi (argv [i + 1])));
       else if (strcmp ((argv [i]), "-r") == 0) rows = ((short) (atoi (argv [i + 1])));
       else if (strcmp ((argv [i]), "-t") == 0) seconds = (atoi (argv [i + 1]));
+      else if (strcmp ((argv [i]), "-d") == 0) desktop_name = (argv [i + 1]);
       else break;
       i += 2;
     }
   if ((argc - i) < 2)
     {
-      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] SCRIPT COMMAND...\n");
+      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] SCRIPT COMMAND...\n");
       return (2);
     }
   const char * script_name = (argv [i++]);
@@ -189,6 +275,20 @@ main (int argc, char ** argv)
   /* Without this the child inherits our own standard handles when they
      are redirected (a pipe, a file) instead of the pseudoconsole's.  */
   (si . StartupInfo . dwFlags) = STARTF_USESTDHANDLES;
+  if (desktop_name != 0)
+    {
+      /* Kept open until we exit, so that it outlives the program.  */
+      HDESK desktop = (CreateDesktopA (desktop_name, 0, 0, 0, GENERIC_ALL, 0));
+      the_desktop = desktop;
+      if (desktop == 0)
+	{
+	  fprintf (stderr, "ptytest: cannot make desktop %s (error %lu)\n",
+		   desktop_name, GetLastError ());
+	  return (2);
+	}
+      snprintf (desktop_path, (sizeof desktop_path), "WinSta0\\%s", desktop_name);
+      (si . StartupInfo . lpDesktop) = desktop_path;
+    }
   SIZE_T attr_size = 0;
   InitializeProcThreadAttributeList (0, 1, 0, (&attr_size));
   (si . lpAttributeList) = (malloc (attr_size));
@@ -231,6 +331,12 @@ main (int argc, char ** argv)
 	  (text [m]) = '\0';
 	  if (!wait_for (text, deadline, (pi . hProcess)))
 	    {
+	      if ((WaitForSingleObject ((pi . hProcess), 0)) == WAIT_OBJECT_0)
+		{
+		  fprintf (stderr, "\nptytest: program exited while waiting for: %s\n",
+			   (line + 5));
+		  break;
+		}
 	      fprintf (stderr, "\nptytest: timed out waiting for: %s\n", (line + 5));
 	      timed_out = 1;
 	    }
@@ -244,6 +350,20 @@ main (int argc, char ** argv)
 	    {
 	      COORD s = { ((short) c), ((short) r) };
 	      ResizePseudoConsole (console, s);
+	    }
+	}
+      else if (strncmp (line, "capture ", 8) == 0)
+	{
+	  HANDLE t;
+	  capture_file = (line + 8);
+	  if (the_desktop == 0)
+	    fprintf (stderr, "ptytest: capture needs -d\n");
+	  else if ((t = (CreateThread (0, 0, capture_thread, 0, 0, 0))) != 0)
+	    {
+	      WaitForSingleObject (t, 10000);
+	      CloseHandle (t);
+	      fprintf (stderr, "\nptytest: capture %s: %s\n", capture_file,
+		       (capture_ok ? "saved" : "FAILED"));
 	    }
 	}
       else

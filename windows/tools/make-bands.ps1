@@ -34,5 +34,5 @@ Invoke-Band 'runtime-band' (Join-Path $Lib 'runtime') `
 Invoke-Band 'all-band' $Lib `
   "(begin (load-option 'compiler) (load-option 'sf) (disk-save `"all.com`") (%exit 0))" `
   @('--library', $Lib, '--band', 'runtime.com')
-Get-ChildItem (Join-Path $Lib '*.com') | Format-Table Name, Length
+Get-ChildItem (Join-Path $Lib '*.com') | ForEach-Object { '{0,-14} {1,12:N0} bytes' -f $_.Name, $_.Length }
 Remove-Item -Recurse -Force $tmp
