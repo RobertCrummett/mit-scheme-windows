@@ -426,6 +426,16 @@ OS_error_code_to_message (unsigned int syserr)
 void
 NT_error_api_call (DWORD code, enum syscall_names name)
 {
+  {
+    const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
+    if ((d != 0) && ((d [0]) != '\0'))
+      {
+	fprintf (stderr, "\n[Win32 error %lu in system call %d -> syserr %d]\n",
+		 ((unsigned long) code), ((int) name),
+		 ((int) (win32_error_code_to_syserr (code))));
+	fflush (stderr);
+      }
+  }
   error_in_system_call ((win32_error_code_to_syserr (code)), name);
 }
 
@@ -566,24 +576,72 @@ OS_syserr_names (uintptr_t * length, const char *** names)
   (*names) = syserr_names_table;
 }
 
+/* The interrupt registers (the interrupt code and mask, and MemTop and
+   the stack guard computed from them) are changed by Scheme's thread
+   and, to request interrupts, by others: the timer, the console reader
+   and the console's control handler.  The microcode's changes take
+   this lock, but compiled code changes the mask and MemTop without it
+   (cmpauxmd's set_interrupt_enables), expecting, as on Unix, that a
+   request can come only between two of its instructions, from a
+   signal handler.  So a thread other than Scheme's suspends Scheme's
+   thread for the change; otherwise compiled code can leave MemTop
+   saying that an interrupt is pending when none is enabled, and the
+   microcode then dispatches to no interrupt at all ("Illegal
+   interrupt").  */
+
 static CRITICAL_SECTION interrupt_registers_lock;
+static DWORD scheme_thread_id;
+static HANDLE scheme_thread_handle;
 
 static void
 initialize_locks (void)
 {
   InitializeCriticalSection (&interrupt_registers_lock);
+  scheme_thread_id = (GetCurrentThreadId ());
+  if (!DuplicateHandle ((GetCurrentProcess ()), (GetCurrentThread ()),
+			(GetCurrentProcess ()), (&scheme_thread_handle),
+			(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT
+			 | THREAD_QUERY_INFORMATION),
+			FALSE, 0))
+    scheme_thread_handle = 0;
 }
 
 void
 OS_grab_interrupt_registers (void)
 {
-  EnterCriticalSection (&interrupt_registers_lock);
+  if ((scheme_thread_handle == 0)
+      || ((GetCurrentThreadId ()) == scheme_thread_id))
+    {
+      EnterCriticalSection (&interrupt_registers_lock);
+      return;
+    }
+  while (1)
+    {
+      CONTEXT context;
+      if ((SuspendThread (scheme_thread_handle)) == ((DWORD) -1))
+	{
+	  /* Scheme's thread is gone (exiting).  */
+	  EnterCriticalSection (&interrupt_registers_lock);
+	  return;
+	}
+      /* SuspendThread is asynchronous; this waits for it to finish.  */
+      (context . ContextFlags) = CONTEXT_INTEGER;
+      (void) GetThreadContext (scheme_thread_handle, (&context));
+      /* Scheme's thread may have been stopped holding the lock.  */
+      if (TryEnterCriticalSection (&interrupt_registers_lock))
+	return;
+      ResumeThread (scheme_thread_handle);
+      Sleep (0);
+    }
 }
 
 void
 OS_release_interrupt_registers (void)
 {
   LeaveCriticalSection (&interrupt_registers_lock);
+  if ((scheme_thread_handle != 0)
+      && ((GetCurrentThreadId ()) != scheme_thread_id))
+    ResumeThread (scheme_thread_handle);
 }
 
 /* Machine-generated procedure, do not edit: */
