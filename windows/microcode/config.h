@@ -124,6 +124,16 @@ USA.
 /* No termios on Windows; the terminal code still uses its types.  */
 typedef unsigned char cc_t;
 
+/* Option defaults (option.c), computed at startup by nttop.c: the
+   library is next to the program, and a program named mechanics.exe
+   runs the scmutils band with a bigger heap.  */
+extern const char * NT_default_library_path (void);
+extern const char * NT_default_band (void);
+extern uintptr_t NT_default_heap_size (void);
+#define DEFAULT_LIBRARY_PATH (NT_default_library_path ())
+#define DEFAULT_STD_BAND (NT_default_band ())
+#define DEFAULT_HEAP_SIZE (NT_default_heap_size ())
+
 #include "confshared.h"
 
 #endif /* SCM_CONFIG_H */

@@ -171,7 +171,16 @@ OS_initialize (void)
     (info.dwOSVersionInfoSize) = (sizeof (info));
     (void) GetVersionEx (&info);
 
-    if ((info.dwPlatformId) == VER_PLATFORM_WIN32_NT)
+    if (((info.dwPlatformId) == VER_PLATFORM_WIN32_NT)
+	&& ((info.dwMajorVersion) >= 10))
+      {
+	/* Windows 11 still says 10.0; its builds start at 22000.  */
+	sprintf (p, "Microsoft Windows %s (Build %u)",
+		 (((info.dwBuildNumber) >= 22000) ? "11" : "10"),
+		 (info.dwBuildNumber));
+	NT_windows_type = wintype_nt;
+      }
+    else if ((info.dwPlatformId) == VER_PLATFORM_WIN32_NT)
       {
 	sprintf (p, "Microsoft Windows NT %u.%u (Build %u",
 		 (info.dwMajorVersion),
@@ -216,6 +225,80 @@ OS_initialize (void)
 #endif
     OS_Variant = p;
   }
+}
+
+/* Defaults for options (see config.h): the library is next to the
+   program (lib, or ..\lib), and the band and heap size follow the
+   program's name: mechanics.exe runs the scmutils band, with the heap
+   that MIT's own mechanics script asks for.  */
+
+static const char *
+program_base_name (void)
+{
+  static char name [MAX_PATH];
+  if ((name[0]) == '\0')
+    {
+      char path [MAX_PATH];
+      DWORD n = (GetModuleFileNameA (0, path, (sizeof (path))));
+      const char * start = path;
+      const char * p;
+      size_t length;
+      if ((n == 0) || (n >= (sizeof (path))))
+	return ("");
+      for (p = path; (*p != '\0'); p += 1)
+	if ((*p == '\\') || (*p == '/'))
+	  start = (p + 1);
+      length = (strlen (start));
+      if ((length > 4) && ((_stricmp ((start + length - 4), ".exe")) == 0))
+	length -= 4;
+      if (length >= (sizeof (name)))
+	length = ((sizeof (name)) - 1);
+      memcpy (name, start, length);
+      (name[length]) = '\0';
+    }
+  return (name);
+}
+
+const char *
+NT_default_library_path (void)
+{
+  static char * library_path = 0;
+  if (library_path == 0)
+    {
+      char path [MAX_PATH];
+      DWORD n = (GetModuleFileNameA (0, path, (sizeof (path))));
+      char * slash;
+      if ((n == 0) || (n >= (sizeof (path)))
+	  || ((slash = (strrchr (path, '\\'))) == 0))
+	return ("c:\\local\\mit-scheme");
+      (*slash) = '\0';
+      library_path = (malloc ((2 * (strlen (path))) + 20));
+      sprintf (library_path, "%s\\lib;%s\\..\\lib", path, path);
+    }
+  return (library_path);
+}
+
+static bool
+mechanics_p (void)
+{
+  return ((_stricmp ((program_base_name ()), "mechanics")) == 0);
+}
+
+const char *
+NT_default_band (void)
+{
+  return ((mechanics_p ()) ? "mechanics.com" : "all.com");
+}
+
+uintptr_t
+NT_default_heap_size (void)
+{
+  const char * band = option_band_file;
+  size_t n = ((band == 0) ? 0 : (strlen (band)));
+  return ((((n >= 13) && ((_stricmp ((band + n - 13), "mechanics.com")) == 0))
+	   || (mechanics_p ()))
+	  ? 100000
+	  : 16384);
 }
 
 void
