@@ -1222,6 +1222,12 @@ USA.
 	    channel-descriptor-for-select
 	    tty-input-channel)
     (export ()
+	    cpu-architecture		;(srfi 112)
+	    implementation-name		;(srfi 112)
+	    implementation-version	;(srfi 112)
+	    machine-name		;(srfi 112)
+	    os-name			;(srfi 112)
+	    os-version			;(srfi 112)
 	    console-channel-descriptor
 	    delete-environment-variable!
 	    dos/fs-drive-type

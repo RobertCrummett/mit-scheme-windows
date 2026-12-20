@@ -401,24 +401,22 @@ USA.
 
 ;;;; Subprocess/Shell Support
 
-(define console-channel-descriptor)
-(define nt/hide-subprocess-windows?)
-(define nt/subprocess-argument-quote-char)
-(define nt/subprocess-argument-escape-char)
+(define nt/hide-subprocess-windows? #t)
+(define nt/subprocess-argument-quote-char #\")
+(define nt/subprocess-argument-escape-char #\\)
 
-(define (initialize-system-primitives!)
-  (let ((reset!
-	 (lambda ()
-	   (reset-environment-variables!)
-	   (set! console-channel-descriptor
-		 (channel-descriptor-for-select (tty-input-channel)))
-	   unspecific)))
-    (reset!)
-    (add-event-receiver! event:after-restart reset!))
-  (set! nt/hide-subprocess-windows? #t)
-  (set! nt/subprocess-argument-quote-char #\")
-  (set! nt/subprocess-argument-escape-char #\\)
-  unspecific)
+;; The environment variables are reset by os-primitives.scm.
+(add-boot-deps! '(runtime primitive-io))
+(define console-channel-descriptor)
+(add-boot-init!
+ (lambda ()
+   (let ((reset!
+	  (lambda ()
+	    (set! console-channel-descriptor
+		  (channel-descriptor-for-select (tty-input-channel)))
+	    unspecific)))
+     (reset!)
+     (add-event-receiver! event:after-restart reset!))))
 
 (define (os/make-subprocess filename arguments environment working-directory
 			    ctty stdin stdout stderr)
@@ -654,3 +652,22 @@ USA.
 
 (define (os/executable-pathname-types)
   '("exe" "com" "bat" "btm"))
+;;;; SRFI 112
+
+(define (implementation-name) "MIT/GNU Scheme")
+
+(define (implementation-version)
+  (get-subsystem-version-string "Release"))
+
+(define (cpu-architecture)
+  microcode-id/machine-type)
+
+(define (machine-name)
+  (or (get-environment-variable "COMPUTERNAME")
+      "unknown"))
+
+(define (os-name)
+  "Windows")
+
+(define (os-version)
+  microcode-id/operating-system-variant)

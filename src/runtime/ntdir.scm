@@ -32,7 +32,7 @@ USA.
 
 (add-boot-deps! '(runtime dynamic))
 
-(define *expand-directory-prefixes?*
+(define-deferred *expand-directory-prefixes?*
   (make-unsettable-parameter #t))
 
 (define (directory-read pattern #!optional sort? full?)
