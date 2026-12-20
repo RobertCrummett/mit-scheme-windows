@@ -26,6 +26,7 @@ USA.
 */
 
 #include "nt.h"
+#include "prims.h"
 #include "osfile.h"
 #include "ntio.h"
 

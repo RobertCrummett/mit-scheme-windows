@@ -69,7 +69,7 @@ DEFINE_PRIMITIVE ("GET-ENVIRONMENT", Prim_get_environment, 0, 0, 0)
   PRIMITIVE_HEADER (0);
   LPTCH env_block = GetEnvironmentStrings();
   if (env_block == 0)
-    PRIMITIVE_RETURN (sharp_f);
+    PRIMITIVE_RETURN (SHARP_F);
 
   // Variable strings are separated by NULL byte, and the block is
   // terminated by a NULL byte.

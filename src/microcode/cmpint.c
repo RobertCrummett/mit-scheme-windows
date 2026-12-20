@@ -3021,7 +3021,26 @@ pc_to_builtin_index (uintptr_t pc)
   }
 }
 
-#ifdef __WIN32__
+#if defined(__WIN32__) && defined(_WIN64)
+
+/* 64-bit Windows: Registers is the static array above, as on Unix, and
+   the assembly interface refers to it directly.  The catatonia block
+   only serves the GUI's responsiveness check (ntgui.c).  */
+
+static uintptr_t catatonia_block_storage [3];
+uintptr_t * win32_catatonia_block = catatonia_block_storage;
+
+void
+win32_allocate_registers (void)
+{
+}
+
+void
+win32_deallocate_registers (void)
+{
+}
+
+#elif defined(__WIN32__)
 #include "ntscmlib.h"
 
 extern uintptr_t * win32_catatonia_block;

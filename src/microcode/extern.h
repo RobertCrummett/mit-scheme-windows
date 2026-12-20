@@ -34,7 +34,7 @@ USA.
 
 /* The register block */
 
-#ifdef __WIN32__
+#if defined(__WIN32__) && !defined(_WIN64)
    extern SCHEME_OBJECT * RegistersPtr;
 #  define Registers RegistersPtr
 #else

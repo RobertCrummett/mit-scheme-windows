@@ -135,14 +135,12 @@ outf_fatal (const char * format, ...)
 #define MAX_FATAL_BUF 1000
 static char fatal_buf [MAX_FATAL_BUF + 1] = { '\0' };
 
-#ifdef CL386
+#ifdef __WATCOMC__
 #  define VSNPRINTF(buffer, length, format, args)			\
-     _vsnprintf ((buffer), (length), (format), (args))
+     vsprintf ((buffer), (format), (args))
 #else
-#  ifdef __WATCOMC__
-#    define VSNPRINTF(buffer, length, format, args)			\
-       vsprintf ((buffer), (format), (args))
-#  endif
+#  define VSNPRINTF(buffer, length, format, args)			\
+     vsnprintf ((buffer), (length), (format), (args))
 #endif
 
 static void
