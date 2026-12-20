@@ -117,9 +117,9 @@ const char * option_band_file = 0;
 const char * option_fasl_file = 0;
 
 /* Numeric options */
-unsigned long option_heap_size;
-unsigned long option_constant_size;
-unsigned long option_stack_size;
+uintptr_t option_heap_size;
+uintptr_t option_constant_size;
+uintptr_t option_stack_size;
 
 #ifndef LIBRARY_PATH_VARIABLE
 #  define LIBRARY_PATH_VARIABLE "MITSCHEME_LIBRARY_PATH"
@@ -228,7 +228,7 @@ for the band.\n\
 }
 
 #ifndef DEFAULT_HEAP_SIZE
-#  if SIZEOF_UNSIGNED_LONG == 8
+#  if SIZEOF_UINTPTR_T == 8
 #    define DEFAULT_HEAP_SIZE 16384
 #  else
 #    define DEFAULT_HEAP_SIZE 3072
@@ -524,16 +524,16 @@ standard_string_option (const char * option,
   }
 }
 
-static unsigned long
+static uintptr_t
 standard_numeric_option (const char * option,
 			 const char * optval,
 			 const char * variable,
-			 unsigned long defval)
+			 uintptr_t defval)
 {
   if (optval != 0)
     {
       char * end;
-      unsigned long n = (strtoul (optval, (&end), 0));;
+      uintptr_t n = (strtoumax (optval, (&end), 0));;
       if ((end == optval) || ((*end) != '\0'))
 	{
 	  outf_fatal ("%s: illegal argument for option --%s: %s\n",
@@ -548,7 +548,7 @@ standard_numeric_option (const char * option,
       if (t != 0)
 	{
 	  char * end;
-	  unsigned long n = (strtoul (t, (&end), 0));;
+	  uintptr_t n = (strtoumax (t, (&end), 0));;
 	  if ((end == t) || ((*end) != '\0'))
 	    {
 	      outf_fatal
@@ -812,8 +812,8 @@ conflicting_options (const char * option1, const char * option2)
 
 static int
 read_band_sizes (const char * filename,
-		 unsigned long * constant_size,
-		 unsigned long * heap_size)
+		 uintptr_t * constant_size,
+		 uintptr_t * heap_size)
 {
   fasl_file_handle_t handle;
   fasl_header_t h;
@@ -904,8 +904,8 @@ void
 read_command_line_options (int argc, const char ** argv)
 {
   bool band_sizes_valid = false;
-  unsigned long band_constant_size = 0;
-  unsigned long band_heap_size = 0;
+  uintptr_t band_constant_size = 0;
+  uintptr_t band_heap_size = 0;
   const char * library_path;
   const char * default_library_path = DEFAULT_LIBRARY_PATH;
 

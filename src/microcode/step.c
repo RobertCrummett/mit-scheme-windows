@@ -85,7 +85,7 @@ DEFINE_PRIMITIVE ("PRIMITIVE-APPLY-STEP", Prim_apply_step, 3, 3, 0)
   CHECK_ARG (3, HUNK3_P);
   {
     SCHEME_OBJECT hooks = (ARG_REF (3));
-    long number_of_args = 0;
+    intptr_t number_of_args = 0;
     {
       SCHEME_OBJECT procedure = (ARG_REF (1));
       SCHEME_OBJECT argument_list = (ARG_REF (2));
@@ -105,7 +105,7 @@ DEFINE_PRIMITIVE ("PRIMITIVE-APPLY-STEP", Prim_apply_step, 3, 3, 0)
       {
 	SCHEME_OBJECT * scan_stack = (STACK_LOC (- number_of_args));
 	SCHEME_OBJECT scan_list;
-	long i;
+	intptr_t i;
 	Will_Push (number_of_args + STACK_ENV_EXTRA_SLOTS + 1);
 	stack_pointer = scan_stack;
 	scan_list = argument_list;

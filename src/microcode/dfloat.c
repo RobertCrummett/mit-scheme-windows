@@ -37,8 +37,8 @@ DEFINE_PRIMITIVE ("FLOATING-VECTOR-CONS", Prim_floating_vector_cons, 1, 1, 0)
 {
   PRIMITIVE_HEADER (1);
   {
-    long length = (arg_nonnegative_integer (1));
-    long length_in_words = (length * FLONUM_SIZE);
+    intptr_t length = (arg_nonnegative_integer (1));
+    intptr_t length_in_words = (length * FLONUM_SIZE);
     SCHEME_OBJECT result;
     double *vect;
 

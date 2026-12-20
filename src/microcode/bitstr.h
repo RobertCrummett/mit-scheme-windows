@@ -33,11 +33,11 @@ USA.
 #define BIT_STRING_LENGTH_TO_GC_LENGTH(bits)				\
   (((bits) + (OBJECT_LENGTH - 1)) / OBJECT_LENGTH)
 
-#define LOW_MASK(nbits) ((1L << (nbits)) - 1)
+#define LOW_MASK(nbits) ((INTPTR_C (1) << (nbits)) - 1)
 #define ANY_MASK(nbits, offset) ((LOW_MASK (nbits)) << (offset))
 
 #define BIT_STRING_LENGTH(bit_string)					\
-  ((long) (MEMORY_REF ((bit_string), BIT_STRING_LENGTH_OFFSET)))
+  ((intptr_t) (MEMORY_REF ((bit_string), BIT_STRING_LENGTH_OFFSET)))
 
 #define BIT_STRING_MSW(bit_string)					\
   (BIT_STRING_WORD (BIT_STRING_HIGH_PTR (bit_string)))

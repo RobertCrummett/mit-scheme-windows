@@ -88,7 +88,7 @@ void
 Show_Env (SCHEME_OBJECT The_Env)
 {
   SCHEME_OBJECT *name_ptr, procedure, *value_ptr, extension;
-  long count, i;
+  intptr_t count, i;
 
   procedure = MEMORY_REF (The_Env, ENVIRONMENT_FUNCTION);
   value_ptr = MEMORY_LOC (The_Env, ENVIRONMENT_FIRST_ARG);
@@ -167,16 +167,16 @@ static void
 print_vector (outf_channel stream, SCHEME_OBJECT vector)
 {
   outf (stream, "#(");
-  unsigned long length = (VECTOR_LENGTH (vector));
-  unsigned long end = ((length < MAX_LIST_PRINT) ? length : MAX_LIST_PRINT);
-  for (unsigned long i = 0; i < end; i++)
+  uintptr_t length = (VECTOR_LENGTH (vector));
+  uintptr_t end = ((length < MAX_LIST_PRINT) ? length : MAX_LIST_PRINT);
+  for (uintptr_t i = 0; i < end; i++)
     {
       if (i > 0)
 	outf (stream, " ");
       print_object (stream, (VECTOR_REF (vector, i)));
     }
   if (end < length)
-    outf (stream, "...[%ld more]", (length - end));
+    outf (stream, "...[%" PRIdPTR " more]", (length - end));
   outf (stream, ")");
 }
 
@@ -184,23 +184,23 @@ static void
 print_bytevector (outf_channel stream, SCHEME_OBJECT vector)
 {
   outf (stream, "#u8(");
-  unsigned long length = (BYTEVECTOR_LENGTH (vector));
-  unsigned long end = ((length < 20) ? length : 20);
-  for (unsigned long i = 0; i < end; i++)
+  uintptr_t length = (BYTEVECTOR_LENGTH (vector));
+  uintptr_t end = ((length < 20) ? length : 20);
+  for (uintptr_t i = 0; i < end; i++)
     {
       if (i > 0)
 	outf (stream, " ");
       outf (stream, "%d", (BYTEVECTOR_REF (vector, i)));
     }
   if (end < length)
-    outf (stream, "...[%ld more]", (length - end));
+    outf (stream, "...[%" PRIdPTR " more]", (length - end));
   outf (stream, ")");
 }
 
 static void
 print_return_name (outf_channel stream, SCHEME_OBJECT Ptr)
 {
-  unsigned long index = (OBJECT_DATUM (Ptr));
+  uintptr_t index = (OBJECT_DATUM (Ptr));
   if (index <= MAX_RETURN)
     {
       const char * name = (Return_Names[index]);
@@ -210,7 +210,7 @@ print_return_name (outf_channel stream, SCHEME_OBJECT Ptr)
 	  return;
 	}
     }
-  outf (stream, "[0x%lx]", index);
+  outf (stream, "[0x%" PRIxPTR "]", index);
 }
 
 void
@@ -232,7 +232,7 @@ print_simple (outf_channel stream, SCHEME_OBJECT object)
     outf (stream, "[%s", name);
   else
     outf (stream, "[%#02x", type);
-  outf (stream, " %#lx]", OBJECT_DATUM (object));
+  outf (stream, " %#" PRIxPTR "]", OBJECT_DATUM (object));
 }
 
 static void
@@ -267,8 +267,8 @@ print_char (outf_channel stream, unsigned int cp)
 static void
 print_string (outf_channel stream, SCHEME_OBJECT string)
 {
-  long length, long_enough;
-  long i;
+  intptr_t length, long_enough;
+  intptr_t i;
   char * next;
 
   outf (stream, "\"");
@@ -278,15 +278,15 @@ print_string (outf_channel stream, SCHEME_OBJECT string)
   for (i = 0; (i < long_enough); i += 1)
     print_char (stream, *next++);
   if (length != long_enough)
-    outf (stream, "...[%ld total chars]", length);
+    outf (stream, "...[%" PRIdPTR " total chars]", length);
   outf (stream, "\"");
 }
 
 static void
 print_ustring (outf_channel stream, SCHEME_OBJECT string)
 {
-  unsigned long length = (STRING_LENGTH (string));
-  unsigned long long_enough = (length < 100 ? length : 90);
+  uintptr_t length = (STRING_LENGTH (string));
+  uintptr_t long_enough = (length < 100 ? length : 90);
   unsigned char * next = (STRING_LOC (string, 0));
   unsigned char cp_size
     = ((OBJECT_TYPE (MEMORY_REF (string, BYTEVECTOR_LENGTH_INDEX))) & 0x03);
@@ -297,7 +297,7 @@ print_ustring (outf_channel stream, SCHEME_OBJECT string)
     }
 
   outf (stream, "\"");
-  for (unsigned long i = 0; (i < long_enough); i += 1)
+  for (uintptr_t i = 0; (i < long_enough); i += 1)
     {
       unsigned int cp;
       switch (cp_size) {
@@ -317,7 +317,7 @@ print_ustring (outf_channel stream, SCHEME_OBJECT string)
       print_char (stream, cp);
     }
   if (length != long_enough)
-    outf (stream, "...[%ld total chars]", length);
+    outf (stream, "...[%" PRIdPTR " total chars]", length);
   outf (stream, "\"");
 }
 
@@ -325,9 +325,9 @@ static void
 print_symbol (outf_channel stream, SCHEME_OBJECT symbol)
 {
   SCHEME_OBJECT string;
-  unsigned long length;
-  unsigned long limit;
-  unsigned long i;
+  uintptr_t length;
+  uintptr_t limit;
+  uintptr_t i;
   char * next;
 
   string = (MEMORY_REF (symbol, SYMBOL_NAME));
@@ -350,7 +350,7 @@ print_symbol (outf_channel stream, SCHEME_OBJECT symbol)
 static void
 print_filename (outf_channel stream, SCHEME_OBJECT filename)
 {
-  long length;
+  intptr_t length;
   char * scan;
   char * end;
   char * slash;
@@ -444,12 +444,12 @@ print_compiled_entry (outf_channel stream, SCHEME_OBJECT entry)
 	break;
       }
 
-  outf (stream, "[%s offset: %#lx entry: %#lx",
+  outf (stream, "[%s offset: %#" PRIxPTR " entry: %#" PRIxPTR "",
 	type_string,
 	(cc_entry_to_block_offset (entry)),
 	(OBJECT_DATUM (entry)));
   if (closure_p)
-    outf (stream, " address: %#lx", (OBJECT_DATUM (original_entry)));
+    outf (stream, " address: %#" PRIxPTR "", (OBJECT_DATUM (original_entry)));
 
   filename = (compiled_entry_debug_filename (entry));
   if (STRING_P (filename))
@@ -461,8 +461,8 @@ print_compiled_entry (outf_channel stream, SCHEME_OBJECT entry)
     {
       outf (stream, " file: ");
       print_filename (stream, (PAIR_CAR (filename)));
-      outf (stream, " block: %ld",
-	    ((long) (FIXNUM_TO_LONG (PAIR_CDR (filename)))));
+      outf (stream, " block: %" PRIdPTR "",
+	    ((intptr_t) (FIXNUM_TO_LONG (PAIR_CDR (filename)))));
     }
   outf (stream, "]");
 }
@@ -531,7 +531,7 @@ print_lambda (outf_channel stream, SCHEME_OBJECT lambda)
         }
       outf (stream, ")");
     }
-  outf (stream, " %#lx]", (OBJECT_DATUM (lambda)));
+  outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (lambda)));
 }
 
 static void
@@ -579,7 +579,7 @@ print_extended_lambda (outf_channel stream, SCHEME_OBJECT elambda)
         }
       outf (stream, ")");
     }
-  outf (stream, " %#lx]", (OBJECT_DATUM (elambda)));
+  outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (elambda)));
 }
 
 static void
@@ -608,19 +608,19 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
     case TC_ACCESS:
       outf (stream, "[access ");
       print_symbol (stream, (MEMORY_REF (obj, ACCESS_NAME)));
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_ASSIGNMENT:
       outf (stream, "[set! ");
       print_symbol (stream, (VARIABLE_SYMBOL (MEMORY_REF (obj, ASSIGN_NAME))));
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_DEFINITION:
       outf (stream, "[define ");
       print_symbol (stream, (MEMORY_REF (obj, DEFINE_NAME)));
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_CHARACTER_STRING:
@@ -636,7 +636,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
       return;
 
     case TC_FIXNUM:
-      outf (stream, "%ld", ((long) (FIXNUM_TO_LONG (obj))));
+      outf (stream, "%" PRIdPTR "", ((intptr_t) (FIXNUM_TO_LONG (obj))));
       return;
 
     case TC_BIG_FLONUM:
@@ -659,7 +659,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
     case TC_UNINTERNED_SYMBOL:
       outf (stream, "[uninterned ");
       print_symbol (stream, obj);
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_INTERNED_SYMBOL:
@@ -671,14 +671,14 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
       print_symbol (stream, (VARIABLE_SYMBOL (obj)));
       if (VARIABLE_SAFE_P (obj))
         outf (stream, " (safe)");
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_COMBINATION:
       outf (stream, "[combination ");
       print_object (stream, (MEMORY_REF (obj, COMB_FN_SLOT)));
-      outf (stream, " ... (%ld args)", (VECTOR_LENGTH (obj)) - 1);
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " ... (%" PRIdPTR " args)", (VECTOR_LENGTH (obj)) - 1);
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_ENVIRONMENT:
@@ -690,7 +690,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
 	  procedure = (MEMORY_REF (procedure, ENV_EXTENSION_PROCEDURE));
 	print_object (stream, procedure);
       }
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_EXTENDED_LAMBDA:
@@ -700,7 +700,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
     case TC_EXTENDED_PROCEDURE:
       outf (stream, "[extended-procedure ");
       print_object (stream, (MEMORY_REF (obj, PROCEDURE_LAMBDA_EXPR)));
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_LAMBDA:
@@ -716,7 +716,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
     case TC_PROCEDURE:
       outf (stream, "[procedure ");
       print_object (stream, (MEMORY_REF (obj, PROCEDURE_LAMBDA_EXPR)));
-      outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+      outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
       return;
 
     case TC_REFERENCE_TRAP:
@@ -727,7 +727,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
 	  outf (stream, "[reference-trap");
 	  print_expression (stream, (MEMORY_REF (obj, TRAP_TAG)), " tag");
 	  print_expression (stream, (MEMORY_REF (obj, TRAP_EXTRA)), " extra");
-	  outf (stream, " %#lx]", (OBJECT_DATUM (obj)));
+	  outf (stream, " %#" PRIxPTR "]", (OBJECT_DATUM (obj)));
 	}
       return;
 
@@ -743,7 +743,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
 
     case TC_CHARACTER:
       {
-        unsigned long code = (OBJECT_DATUM (obj));
+        uintptr_t code = (OBJECT_DATUM (obj));
         const char* name;
         switch (code)
           {
@@ -763,7 +763,7 @@ print_object (outf_channel stream, SCHEME_OBJECT obj)
         else if (code > 0x20 && code < 0x7F)
           outf (stream, "#\\%c", (char) code);
         else
-          outf (stream, "#\\x%lx", code);
+          outf (stream, "#\\x%" PRIxPTR "", code);
       }
       return;
 
@@ -836,7 +836,7 @@ dump_stack (outf_channel stream,
 	 && (STACK_LOCATIVE_ABOVE_P (sp, limit)))
     {
       SCHEME_OBJECT obj;
-      outf (stream, "%#lx: ", ((unsigned long) sp));
+      outf (stream, "%#" PRIxPTR ": ", ((uintptr_t) sp));
       obj = (STACK_LOCATIVE_POP (sp));
       print_object (stream, obj);
       outf (stream, "\n");
@@ -880,7 +880,7 @@ Back_Trace (outf_channel stream)
 	  break;
 	}
 #endif
-      outf (stream, "{%#lx}", ((unsigned long) stack_pointer));
+      outf (stream, "{%#" PRIxPTR "}", ((uintptr_t) stack_pointer));
       Temp = (STACK_POP ());
       if (RETURN_CODE_P (Temp))
 	{
@@ -923,7 +923,7 @@ print_primitive_name (outf_channel stream, SCHEME_OBJECT primitive)
   const char * name = (PRIMITIVE_NAME (primitive));
   if (name == 0)
   {
-    outf (stream, "Unknown primitive %#08lx", (PRIMITIVE_NUMBER (primitive)));
+    outf (stream, "Unknown primitive %#08" PRIxPTR "", (PRIMITIVE_NUMBER (primitive)));
     return false;
   }
   else
@@ -949,7 +949,7 @@ Print_Primitive (SCHEME_OBJECT primitive)
 
   for (i = 0; i < NArgs; i++)
   {
-    sprintf (buffer, "...Arg %ld", ((long) (i + 1)));
+    sprintf (buffer, "...Arg %" PRIdPTR "", ((intptr_t) (i + 1)));
     print_expression (ERROR_OUTPUT, (STACK_REF (i)), buffer);
     outf_error ("\n");
   }
@@ -964,7 +964,7 @@ dump_word (SCHEME_OBJECT *addr)
 {
   int i = 0;
   unsigned char * bytes = (unsigned char *)addr;
-  outf_error ("%#lx: ", (unsigned long)addr);
+  outf_error ("%#" PRIxPTR ": ", (uintptr_t)addr);
   while (i < sizeof(SCHEME_OBJECT))
     {
       if (isgraph (bytes[i]))
@@ -993,7 +993,7 @@ next_addr (SCHEME_OBJECT * addr)
 	  case LINKAGE_SECTION_TYPE_GLOBAL_OPERATOR:
 	  case LINKAGE_SECTION_TYPE_OPERATOR:
 	    {
-	      unsigned long n_words = ((OBJECT_DATUM (object)) & 0xFFFFUL);
+	      uintptr_t n_words = ((OBJECT_DATUM (object)) & UINTPTR_C (0xFFFF));
 	      return (addr + (1 + n_words));
 	    }
 	  case LINKAGE_SECTION_TYPE_REFERENCE:
@@ -1009,7 +1009,7 @@ next_addr (SCHEME_OBJECT * addr)
 #endif /* CC_SUPPORT_P */
     case TC_MANIFEST_NM_VECTOR:
       {
-	unsigned long n_words = (OBJECT_DATUM (object));
+	uintptr_t n_words = (OBJECT_DATUM (object));
 	return (addr + (1 + n_words));
       }
     default:
@@ -1021,7 +1021,7 @@ static void
 dump_object (SCHEME_OBJECT * addr)
 {
   SCHEME_OBJECT object = *addr;
-  outf_error ("%#lx: ", (unsigned long)addr);
+  outf_error ("%#" PRIxPTR ": ", (uintptr_t)addr);
   print_object (ERROR_OUTPUT, object);
   outf_error ("\n");
   {
@@ -1032,7 +1032,7 @@ dump_object (SCHEME_OBJECT * addr)
       dump_word (addr);
   }
   if (addr == Free)
-    outf_error ("%#lx: Free\n", (unsigned long)addr);
+    outf_error ("%#" PRIxPTR ": Free\n", (uintptr_t)addr);
 }
 
 #define SAVE_COUNT 16
@@ -1079,21 +1079,21 @@ dump_heap_at (SCHEME_OBJECT *addr)
 {
   if (constant_start <= addr && addr < constant_alloc_next)
     {
-      outf_error ("Scanning constant area (%#lx - %#lx):\n",
-		  (unsigned long)constant_start,
-		  (unsigned long)constant_alloc_next);
+      outf_error ("Scanning constant area (%#" PRIxPTR " - %#" PRIxPTR "):\n",
+		  (uintptr_t)constant_start,
+		  (uintptr_t)constant_alloc_next);
       dump_heap_area_at (addr, constant_start, constant_alloc_next);
     }
   else if (heap_start <= addr && addr < Free)
     {
-      outf_error ("Scanning heap area (%#lx - %#lx):\n",
-		  (unsigned long)heap_start,
-		  (unsigned long)Free);
+      outf_error ("Scanning heap area (%#" PRIxPTR " - %#" PRIxPTR "):\n",
+		  (uintptr_t)heap_start,
+		  (uintptr_t)Free);
       dump_heap_area_at (addr, heap_start, Free);
     }
   else
     {
-      outf_error ("%#lx: not a heap address\n", (unsigned long)addr);
+      outf_error ("%#" PRIxPTR ": not a heap address\n", (uintptr_t)addr);
     }
   outf_flush_error ();
 }
@@ -1110,7 +1110,7 @@ verify_object (SCHEME_OBJECT object)
 
 static bool
 verify_tuple (SCHEME_OBJECT object, int size, const char * name,
-	      unsigned long address)
+	      uintptr_t address)
 {
   SCHEME_OBJECT * location;
   int i;
@@ -1118,7 +1118,7 @@ verify_tuple (SCHEME_OBJECT object, int size, const char * name,
   location = OBJECT_ADDRESS (object);
   if (! (VALID_ADDRESS_P (location)))
     {
-      outf_error ("%#lx: Invalid %s\n", address, name);
+      outf_error ("%#" PRIxPTR ": Invalid %s\n", address, name);
       return (false);
     }
   i = 0;
@@ -1127,7 +1127,7 @@ verify_tuple (SCHEME_OBJECT object, int size, const char * name,
       SCHEME_OBJECT * slot = MEMORY_LOC (object, i);
       if (! ((VALID_ADDRESS_P (slot)) && verify_object (*slot)))
 	{
-	  outf_error ("%#lx: Invalid %s (word %d)\n", address, name, i);
+	  outf_error ("%#" PRIxPTR ": Invalid %s (word %d)\n", address, name, i);
 	  return (false);
 	}
       i += 1;
@@ -1136,16 +1136,16 @@ verify_tuple (SCHEME_OBJECT object, int size, const char * name,
 }
 
 static bool
-verify_vector (SCHEME_OBJECT object, unsigned long address)
+verify_vector (SCHEME_OBJECT object, uintptr_t address)
 {
-  unsigned long header, length;
+  uintptr_t header, length;
   unsigned int header_type;
   SCHEME_OBJECT * location;
 
   location = OBJECT_ADDRESS (object);
   if (! (VALID_ADDRESS_P (location)))
     {
-      outf_error ("%#lx: Invalid vector\n", address);
+      outf_error ("%#" PRIxPTR ": Invalid vector\n", address);
       return (false);
     }
   header = MEMORY_REF (object, 0);
@@ -1154,31 +1154,31 @@ verify_vector (SCHEME_OBJECT object, unsigned long address)
   if (header_type != TC_MANIFEST_VECTOR
       && header_type != TC_MANIFEST_NM_VECTOR)
     {
-      outf_error ("%#lx: Invalid vector header\n", address);
+      outf_error ("%#" PRIxPTR ": Invalid vector header\n", address);
       return (false);
     }
   if (! (VALID_ADDRESS_P (location + length)))
     {
-      outf_error ("%#lx: Invalid vector length\n", address);
+      outf_error ("%#" PRIxPTR ": Invalid vector length\n", address);
       return (false);
     }
   /* Double-check each element? */
   if (length > 1000000)
     {
-      outf_error ("%#lx: Extraordinary vector size: %ld\n", address, length);
+      outf_error ("%#" PRIxPTR ": Extraordinary vector size: %" PRIdPTR "\n", address, length);
     }
   return (true);
 }
 
 #ifdef CC_SUPPORT_P
 static bool
-verify_compiled (SCHEME_OBJECT object, unsigned long address)
+verify_compiled (SCHEME_OBJECT object, uintptr_t address)
 {
   insn_t * block;
 
   if (! (VALID_ADDRESS_P (OBJECT_ADDRESS (object))))
     {
-      outf_error ("%#lx: Invalid entry\n", address);
+      outf_error ("%#" PRIxPTR ": Invalid entry\n", address);
       return (false);
     }
   /* block = cc_entry_to_block_address (object);  too many SIGSEGVs! */
@@ -1188,36 +1188,36 @@ verify_compiled (SCHEME_OBJECT object, unsigned long address)
       cc_entry_offset_t ceo;
       if (read_cc_entry_offset ((&ceo), block))
 	{
-	  outf_error ("%#lx: Invalid entry format\n", address);
+	  outf_error ("%#" PRIxPTR ": Invalid entry format\n", address);
 	  return (false);
 	}
       assert (ceo.offset > 0);
       block -= (ceo.offset);
       if (! (VALID_ADDRESS_P ((SCHEME_OBJECT *)block)))
 	{
-	  outf_error ("%#lx: Invalid entry offset\n", address);
+	  outf_error ("%#" PRIxPTR ": Invalid entry offset\n", address);
 	  return (false);
 	}
       if (! (ceo.continued_p))
 	{
 	  unsigned int header_type;
 
-	  if ((unsigned long)block % sizeof (SCHEME_OBJECT) != 0)
+	  if ((uintptr_t)block % sizeof (SCHEME_OBJECT) != 0)
 	    {
-	      outf_error ("%#lx: Invalid block alignment\n", address);
+	      outf_error ("%#" PRIxPTR ": Invalid block alignment\n", address);
 	      return (false);
 	    }
 	  if ((CC_BLOCK_ADDR_END ((SCHEME_OBJECT *) block))
 	      < ((SCHEME_OBJECT *) (CC_ENTRY_ADDRESS (object))))
 	    {
-	      outf_error ("%#lx: Invalid block size\n", address);
+	      outf_error ("%#" PRIxPTR ": Invalid block size\n", address);
 	      return (false);
 	    }
 	  header_type = OBJECT_TYPE(*((SCHEME_OBJECT *) block));
 	  if (! (header_type == TC_MANIFEST_VECTOR
 		 || header_type == TC_MANIFEST_CLOSURE))
 	    {
-	      outf_error ("%#lx: Invalid block header\n", address);
+	      outf_error ("%#" PRIxPTR ": Invalid block header\n", address);
 	      return (false);
 	    }
 	  break;
@@ -1240,8 +1240,8 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
       switch (code)
 	{
 	case GC_UNDEFINED:
-	  outf_error ("%#lx: Invalid object type: %#x\n",
-		      (unsigned long)area, type);
+	  outf_error ("%#" PRIxPTR ": Invalid object type: %#x\n",
+		      (uintptr_t)area, type);
 	  complaints += 1;
 	  area += 1;
 	  return (false);
@@ -1251,31 +1251,31 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 	  break;
 
 	case GC_CELL:
-	  if (! verify_tuple (object, 1, "cell", (unsigned long)area))
+	  if (! verify_tuple (object, 1, "cell", (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
 
 	case GC_PAIR:
-	  if (! verify_tuple (object, 2, "pair", (unsigned long)area))
+	  if (! verify_tuple (object, 2, "pair", (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
 
 	case GC_TRIPLE:
-	  if (! verify_tuple (object, 3, "triple", (unsigned long)area))
+	  if (! verify_tuple (object, 3, "triple", (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
 
 	case GC_QUADRUPLE:
-	  if (! verify_tuple (object, 4, "quadruple", (unsigned long)area))
+	  if (! verify_tuple (object, 4, "quadruple", (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
 
 	case GC_VECTOR:
-	  if (! verify_vector (object, (unsigned long)area))
+	  if (! verify_vector (object, (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
@@ -1286,7 +1286,7 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 	    case TC_BROKEN_HEART:
 	      /* These are not a problem??? */
 #if 0
-	      outf_error ("%#lx: Invalid broken-heart\n", (unsigned long)area);
+	      outf_error ("%#" PRIxPTR ": Invalid broken-heart\n", (uintptr_t)area);
 	      complaints += 1;
 #endif
 	      area += 1;
@@ -1298,8 +1298,8 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 		  if (! (verify_object (MEMORY_REF (object, 0))
 			 && verify_object (MEMORY_REF (object, 1))))
 		    {
-		      outf_error ("%#lx: Invalid reference trap\n",
-				  (unsigned long)area);
+		      outf_error ("%#" PRIxPTR ": Invalid reference trap\n",
+				  (uintptr_t)area);
 		      complaints += 1;
 		    }
 		}
@@ -1315,20 +1315,20 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 		  case LINKAGE_SECTION_TYPE_GLOBAL_OPERATOR:
 		  case LINKAGE_SECTION_TYPE_OPERATOR:
 		    {
-		      unsigned long n_words
-			= ((OBJECT_DATUM (object)) & 0xFFFFUL);
+		      uintptr_t n_words
+			= ((OBJECT_DATUM (object)) & UINTPTR_C (0xFFFF));
 		      SCHEME_OBJECT * next = area + (1 + n_words);
 		      if (next > end)
 			{
-			  outf_error ("%#lx: Invalid linkage section size: %ld\n",
-				      (unsigned long)area, n_words);
+			  outf_error ("%#" PRIxPTR ": Invalid linkage section size: %" PRIdPTR "\n",
+				      (uintptr_t)area, n_words);
 			  return (false);
 			}
 		      else if (n_words > 1000)
 			{
 			  outf_error
-			    ("%#lx: Extraordinary linkage section size: %ld\n",
-			     (unsigned long)area, n_words);
+			    ("%#" PRIxPTR ": Extraordinary linkage section size: %" PRIdPTR "\n",
+			     (uintptr_t)area, n_words);
 			}
 		      area = next;
 		    }
@@ -1338,8 +1338,8 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 		    area += 1;
 		    break;
 		  default:
-		    outf_error ("%#lx: Invalid linkage section type: %#x\n",
-				(unsigned long)area, section_type);
+		    outf_error ("%#" PRIxPTR ": Invalid linkage section type: %#x\n",
+				(uintptr_t)area, section_type);
 		    complaints += 1;
 		    area += 1;
 		    break;
@@ -1353,25 +1353,25 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 
 	    case TC_MANIFEST_NM_VECTOR:
 	      {
-		unsigned long n_words = (OBJECT_DATUM (object));
+		uintptr_t n_words = (OBJECT_DATUM (object));
 		SCHEME_OBJECT * next = area + (1 + n_words);
 		if (next > end)
 		  {
-		    outf_error ("%#lx: Invalid nm-vector size: %ld\n",
-				(unsigned long)area, n_words);
+		    outf_error ("%#" PRIxPTR ": Invalid nm-vector size: %" PRIdPTR "\n",
+				(uintptr_t)area, n_words);
 		    return (false);
 		  }
 		else if (n_words > 1000000)
 		  {
-		    outf_error ("%#lx: Extraordinary nm-vector size: %ld\n",
-				(unsigned long)area, n_words);
+		    outf_error ("%#" PRIxPTR ": Extraordinary nm-vector size: %" PRIdPTR "\n",
+				(uintptr_t)area, n_words);
 		  }
 		area = next;
 	      }
 	      break;
 	      
 	    default:
-	      outf_error ("%#lx: Invalid special\n", (unsigned long)area);
+	      outf_error ("%#" PRIxPTR ": Invalid special\n", (uintptr_t)area);
 	      complaints += 1;
 	      area += 1;
 	      break;
@@ -1380,26 +1380,26 @@ verify_heap_area (const char * name, SCHEME_OBJECT * area, SCHEME_OBJECT * end)
 
 #ifdef CC_SUPPORT_P
 	case GC_COMPILED_ENTRY:
-	  if (! verify_compiled (object, (unsigned long)area))
+	  if (! verify_compiled (object, (uintptr_t)area))
 	    complaints += 1;
 	  area += 1;
 	  break;
 	case GC_COMPILED_RETURN:
-	  outf_error ("%#lx: XXX not implemented", (unsigned long)area);
+	  outf_error ("%#" PRIxPTR ": XXX not implemented", (uintptr_t)area);
 	  complaints += 1;
 	  break;
 #endif
 
 	default:
-	  outf_error ("%#lx: unknown gc type code: %#x\n",
-		      (unsigned long)area, gc_type_code (type));
+	  outf_error ("%#" PRIxPTR ": unknown gc type code: %#x\n",
+		      (uintptr_t)area, gc_type_code (type));
 	  complaints += 1;
 	}
     }
 
   if (area != end)
     {
-      outf_error ("%#lx: Invalid end address\n", (unsigned long)area);
+      outf_error ("%#" PRIxPTR ": Invalid end address\n", (uintptr_t)area);
       return (false);
     }
   return (complaints == 0);
@@ -1415,17 +1415,17 @@ verify_stack (SCHEME_OBJECT * sp, SCHEME_OBJECT * bottom)
       unsigned int type = OBJECT_TYPE (object);
       if (type == TC_MANIFEST_NM_VECTOR)
 	{
-	  unsigned long n_words = (OBJECT_DATUM (object));
+	  uintptr_t n_words = (OBJECT_DATUM (object));
 	  if (n_words > 1000)
-	    outf_error ("%#lx: Extraordinary finger size: %ld\n",
-			((unsigned long)sp), n_words);
+	    outf_error ("%#" PRIxPTR ": Extraordinary finger size: %" PRIdPTR "\n",
+			((uintptr_t)sp), n_words);
 	  sp = STACK_LOCATIVE_OFFSET (sp, n_words);
 	}
       else if (type == TC_MANIFEST_CLOSURE
 	       || type == TC_BROKEN_HEART
 	       || gc_type_code (type) == GC_UNDEFINED)
 	{
-	  outf_error ("%#lx: Invalid stack slot: ", ((unsigned long)sp));
+	  outf_error ("%#" PRIxPTR ": Invalid stack slot: ", ((uintptr_t)sp));
 	  print_object (ERROR_OUTPUT, object);
 	  outf_error ("\n");
 	  complaints += 1;

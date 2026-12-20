@@ -370,7 +370,7 @@ string_vector_p (SCHEME_OBJECT vector)
   if (! (VECTOR_P (vector)))
     return (0);
   {
-    unsigned long length = (VECTOR_LENGTH (vector));
+    uintptr_t length = (VECTOR_LENGTH (vector));
     SCHEME_OBJECT * scan = (VECTOR_LOC (vector, 0));
     SCHEME_OBJECT * end = (scan + length);
     while (scan < end)
@@ -383,7 +383,7 @@ string_vector_p (SCHEME_OBJECT vector)
 static const char **
 convert_string_vector (SCHEME_OBJECT vector)
 {
-  unsigned long length = (VECTOR_LENGTH (vector));
+  uintptr_t length = (VECTOR_LENGTH (vector));
   char ** result = (dstack_alloc ((length + 1) * (sizeof (char *))));
   SCHEME_OBJECT * scan = (VECTOR_LOC (vector, 0));
   SCHEME_OBJECT * end = (scan + length);

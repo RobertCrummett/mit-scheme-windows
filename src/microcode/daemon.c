@@ -84,9 +84,9 @@ DEFINE_PRIMITIVE ("CLOSE-LOST-OPEN-FILES", Prim_close_lost_open_files, 1, 1, 0)
 
 static void
 rehash_pair (SCHEME_OBJECT pair, SCHEME_OBJECT hash_table,
-       long table_size)
+       intptr_t table_size)
 {
-  long object_datum, hash_address;
+  intptr_t object_datum, hash_address;
   SCHEME_OBJECT * new_pair;
 
   object_datum = (OBJECT_DATUM (PAIR_CAR (pair)));
@@ -101,7 +101,7 @@ rehash_pair (SCHEME_OBJECT pair, SCHEME_OBJECT hash_table,
 
 static void
 rehash_bucket (SCHEME_OBJECT * bucket, SCHEME_OBJECT hash_table,
-       long table_size)
+       intptr_t table_size)
 {
   SCHEME_OBJECT weak_pair;
 
@@ -118,7 +118,7 @@ rehash_bucket (SCHEME_OBJECT * bucket, SCHEME_OBJECT hash_table,
 
 static void
 splice_and_rehash_bucket (SCHEME_OBJECT * bucket, SCHEME_OBJECT hash_table,
-       long table_size)
+       intptr_t table_size)
 {
   SCHEME_OBJECT weak_pair;
 
@@ -142,7 +142,7 @@ splice_and_rehash_bucket (SCHEME_OBJECT * bucket, SCHEME_OBJECT hash_table,
 
 DEFINE_PRIMITIVE ("REHASH", Prim_rehash, 2, 2, 0)
 {
-  long table_size, counter;
+  intptr_t table_size, counter;
   SCHEME_OBJECT *bucket;
   PRIMITIVE_HEADER (2);
   table_size = (VECTOR_LENGTH (ARG_REF (1)));

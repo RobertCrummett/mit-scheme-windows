@@ -32,9 +32,9 @@ USA.
 #include "prims.h"
 
 #ifdef CC_IS_C
-extern unsigned long liarc_n_compiled_blocks (void);
+extern uintptr_t liarc_n_compiled_blocks (void);
 extern void get_liarc_compiled_block_data
-  (unsigned long, const char **, void **, void **, void **);
+  (uintptr_t, const char **, void **, void **, void **);
 #endif
 
 #define CC_ENTRY_OR_RETURN_P(x) ((CC_ENTRY_P (x)) || (CC_RETURN_P (x)))
@@ -92,9 +92,9 @@ DEFINE_PRIMITIVE ("COMPILED-ENTRY-KIND", Prim_compiled_entry_kind, 1, 1, 0)
   {
     insn_t * addr;
     cc_entry_type_t cet;
-    unsigned long kind = 4;
-    unsigned long field1 = 0;
-    long field2 = 0;
+    uintptr_t kind = 4;
+    uintptr_t field1 = 0;
+    intptr_t field2 = 0;
 
     if (CC_ENTRY_P (ARG_REF (1)))
       addr = (CC_ENTRY_ADDRESS (ARG_REF (1)));
@@ -163,7 +163,7 @@ DEFINE_PRIMITIVE ("COERCE-TO-COMPILED-PROCEDURE", Prim_coerce_to_closure, 2, 2,
   PRIMITIVE_HEADER (2);
   {
     SCHEME_OBJECT temp;
-    long result
+    intptr_t result
       = (coerce_to_compiled ((ARG_REF (1)), (arg_ulong_integer (2)), (&temp)));
     switch (result)
       {
@@ -224,7 +224,7 @@ DEFINE_PRIMITIVE ("INITIALIZE-C-COMPILED-BLOCK",
 #endif
 }
 
-typedef unsigned long thunk_t (void);
+typedef uintptr_t thunk_t (void);
 static const char * ilof_prefix = 0;
 
 DEFINE_PRIMITIVE ("INITIALIZE-LIARC-OBJECT-FILE", Prim_initialize_liarc_object_file, 2, 2,
@@ -239,7 +239,7 @@ using PREFIX as the rewriting prefix for the subparts.")
     void * p = dstack_position;
     dstack_bind ((&ilof_prefix), ((void *) prefix));
     {
-      unsigned long value = ((*thunk) ());
+      uintptr_t value = ((*thunk) ());
       dstack_set_position (p);
       PRIMITIVE_RETURN (ulong_to_integer (value));
     }
@@ -274,9 +274,9 @@ DEFINE_PRIMITIVE ("LIARC-COMPILED-BLOCKS", Prim_liarc_compiled_code_blocks,
   PRIMITIVE_HEADER (0);
 #ifdef CC_IS_C
   {
-    unsigned long n = (liarc_n_compiled_blocks ());
+    uintptr_t n = (liarc_n_compiled_blocks ());
     SCHEME_OBJECT v = (allocate_marked_vector (TC_VECTOR, n, true));
-    unsigned long i;
+    uintptr_t i;
     const char * name;
     void * code_proc;
     void * data_proc;
@@ -294,15 +294,15 @@ DEFINE_PRIMITIVE ("LIARC-COMPILED-BLOCKS", Prim_liarc_compiled_code_blocks,
 	VECTOR_SET (vi, 1,
 		    ((code_proc == 0)
 		     ? SHARP_F
-		     : (ulong_to_integer ((unsigned long) code_proc))));
+		     : (ulong_to_integer ((uintptr_t) code_proc))));
 	VECTOR_SET (vi, 2,
 		    ((data_proc == 0)
 		     ? SHARP_F
-		     : (ulong_to_integer ((unsigned long) data_proc))));
+		     : (ulong_to_integer ((uintptr_t) data_proc))));
 	VECTOR_SET (vi, 3,
 		    ((object_proc == 0)
 		     ? SHARP_F
-		     : (ulong_to_integer ((unsigned long) object_proc))));
+		     : (ulong_to_integer ((uintptr_t) object_proc))));
       }
 
     PRIMITIVE_RETURN (v);

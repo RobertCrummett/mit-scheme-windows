@@ -138,10 +138,10 @@ USA.
 {									\
   if (stack_pointer == stack_end)					\
     {									\
-      unsigned long stack_length = ((stack_end - stack_start) * 2);	\
+      uintptr_t stack_length = ((stack_end - stack_start) * 2);	\
       if (stack_length > (re_max_failures * 2))				\
 	RE_RETURN (-4);							\
-      unsigned long stack_used = (stack_pointer - stack_start);		\
+      uintptr_t stack_used = (stack_pointer - stack_start);		\
       unsigned char ** stack_temporary =				\
 	((unsigned char **)						\
 	 (realloc							\
@@ -167,10 +167,10 @@ re_buffer_initialize (struct re_buffer * buffer,
        unsigned char * translation,
        SYNTAX_TABLE_TYPE syntax_table,
        unsigned char * text,
-       unsigned long text_start_index,
-       unsigned long text_end_index,
-       unsigned long gap_start_index,
-       unsigned long gap_end_index)
+       uintptr_t text_start_index,
+       uintptr_t text_end_index,
+       uintptr_t gap_start_index,
+       uintptr_t gap_end_index)
 {
   unsigned char *text_start, *text_end, *gap_start, *gap_end;
 
@@ -483,7 +483,7 @@ re_compile_fastmap (unsigned char * pattern_start,
 static bool
 beq_translate (unsigned char * scan1,
        unsigned char * scan2,
-       long length,
+       intptr_t length,
        unsigned char * translation)
 {
   while ((length--) > 0)
@@ -506,7 +506,7 @@ re_match (unsigned char * pattern_start,
   unsigned char *gap_start, *gap_end;
   unsigned char *translation;
   SYNTAX_TABLE_TYPE syntax_table;
-  long gap_length;
+  intptr_t gap_length;
   int return_value;
 
   /* Failure point stack.  Each place that can handle a failure
@@ -682,7 +682,7 @@ re_match (unsigned char * pattern_start,
       {
 	int register_number;
 	unsigned char *start, *end, *new_end;
-	long length;
+	intptr_t length;
 
 	READ_PATTERN_REGISTER (register_number);
 	start = (register_start [register_number]);
@@ -695,7 +695,7 @@ re_match (unsigned char * pattern_start,
 	  goto re_match_fail;
 	if ((match_pc <= gap_start) && (new_end > gap_start))
 	  {
-	    long length1, length2;
+	    intptr_t length1, length2;
 
 	    new_end += gap_length;
 	    if (new_end > match_end)
@@ -710,7 +710,7 @@ re_match (unsigned char * pattern_start,
 	  }
 	else if ((start <= gap_start) && (end > gap_start))
 	  {
-	    long length1, length2;
+	    intptr_t length1, length2;
 
 	    length1 = (gap_start - start);
 	    length2 = (end - gap_end);
@@ -865,7 +865,7 @@ re_match (unsigned char * pattern_start,
 
     case regexpcode_on_failure_jump:
       {
-	long offset;
+	intptr_t offset;
 
 	READ_PATTERN_OFFSET (offset);
 	PUSH_FAILURE_POINT ((pattern_pc + offset), match_pc);
@@ -877,8 +877,8 @@ re_match (unsigned char * pattern_start,
 
     case regexpcode_maybe_finalize_jump:
       {
-	long offset;
-	long ascii;
+	intptr_t offset;
+	intptr_t ascii;
 
 	READ_PATTERN_OFFSET (offset);
 	if (pattern_pc == pattern_end)
@@ -967,7 +967,7 @@ re_match (unsigned char * pattern_start,
     case regexpcode_jump:
     re_match_jump:
       {
-	long offset;
+	intptr_t offset;
 
 	READ_PATTERN_OFFSET (offset);
 	pattern_pc += offset;

@@ -69,6 +69,19 @@ USA.
 #ifdef HAVE_STDINT_H
 #  include <stdint.h>
 #endif
+#include <inttypes.h>
+
+/* The microcode keeps Scheme objects and fixnums in intptr_t and
+   uintptr_t.  These make integer constants of that width, usable in #if:
+   the L/UL suffixes where long is pointer-sized (LP64, ILP32), LL/ULL
+   where it is not (LLP64: 64-bit Windows).  */
+#if (SIZEOF_UINTPTR_T == SIZEOF_UNSIGNED_LONG)
+#  define INTPTR_C(c) c ## L
+#  define UINTPTR_C(c) c ## UL
+#else
+#  define INTPTR_C(c) c ## LL
+#  define UINTPTR_C(c) c ## ULL
+#endif
 
 #ifdef HAVE_STDBOOL_H
 #  include <stdbool.h>
@@ -94,8 +107,8 @@ USA.
 #  include "error: floating-point radix must be 2"
 #endif
 
-#if (SIZEOF_UINTPTR_T > SIZEOF_UNSIGNED_LONG)
-#  include "error: pointers must fit in 'unsigned long'"
+#if (SIZEOF_UINTPTR_T < SIZEOF_VOID_P)
+#  include "error: pointers must fit in 'uintptr_t'"
 #endif
 
 #ifndef OFF_T_MAX
@@ -588,7 +601,7 @@ extern void win32_stack_reset (void);
 #  define CURRENT_FASL_ARCH	FASL_PPC64
 #endif
 
-#ifdef __x86_64__
+#if defined(__x86_64__) || defined(_M_X64)
 #  define MACHINE_TYPE		"x86-64"
 #  define CURRENT_FASL_ARCH	FASL_X86_64
 #  define PC_ZERO_BITS		0
@@ -642,7 +655,7 @@ extern void win32_stack_reset (void);
 #endif
 
 #define PC_ALIGNED_P(pc)						\
-  ((((unsigned long) (pc)) & ((1 << PC_ZERO_BITS) - 1)) == 0)
+  ((((uintptr_t) (pc)) & ((1 << PC_ZERO_BITS) - 1)) == 0)
 
 /* Virtually all machines have 8-bit characters these days, so don't
    explicitly specify this value unless it is different.  */

@@ -41,7 +41,7 @@ the microcode type of the object to be returned; it must be either a\n\
 return address or primitive procedure type.  VALUE-CODE is the index\n\
 number (i.e. external representation) of the desired result.")
 {
-  long tc, number;
+  intptr_t tc, number;
   PRIMITIVE_HEADER (2);
   tc = (arg_nonnegative_integer (1));
   number = (arg_nonnegative_integer (2));
@@ -81,7 +81,7 @@ the internal address.")
     {
     case TC_RETURN_CODE:
       {
-	long number = (OBJECT_DATUM (address));
+	intptr_t number = (OBJECT_DATUM (address));
 	if (number > MAX_RETURN_CODE)
 	  error_bad_range_arg (2);
 	PRIMITIVE_RETURN (LONG_TO_UNSIGNED_FIXNUM (number));
@@ -105,7 +105,7 @@ DEFINE_PRIMITIVE ("PRIMITIVE-PROCEDURE-ARITY", Prim_primitive_procedure_arity, 1
   {
     SCHEME_OBJECT primitive = (ARG_REF (1));
     if ((PRIMITIVE_NUMBER (primitive))
-	> ((unsigned long) (NUMBER_OF_PRIMITIVES ())))
+	> ((uintptr_t) (NUMBER_OF_PRIMITIVES ())))
       error_bad_range_arg (1);
     PRIMITIVE_RETURN (LONG_TO_FIXNUM (PRIMITIVE_ARITY (primitive)));
   }
@@ -120,7 +120,7 @@ DEFINE_PRIMITIVE ("PRIMITIVE-PROCEDURE-DOCUMENTATION",
   {
     SCHEME_OBJECT primitive = (ARG_REF (1));
     if ((PRIMITIVE_NUMBER (primitive))
-	> ((unsigned long) (NUMBER_OF_PRIMITIVES ())))
+	> ((uintptr_t) (NUMBER_OF_PRIMITIVES ())))
       error_bad_range_arg (1);
     {
       const char * answer = (PRIMITIVE_DOCUMENTATION (primitive));
@@ -152,7 +152,7 @@ DEFINE_PRIMITIVE ("GET-PRIMITIVE-NAME", Prim_get_primitive_name, 1, 1,
     if (! ((PRIMITIVE_P (primitive)) || (FIXNUM_P (primitive))))
       error_wrong_type_arg (1);
     {
-      long number = (PRIMITIVE_NUMBER (primitive));
+      intptr_t number = (PRIMITIVE_NUMBER (primitive));
       if ((number < 0) || (number > (NUMBER_OF_PRIMITIVES ())))
 	error_bad_range_arg (1);
       PRIMITIVE_RETURN (char_pointer_to_string (PRIMITIVE_NAME (primitive)));
@@ -171,7 +171,7 @@ whether the corresponding primitive is implemented or not.")
   SCHEME_OBJECT name;
   SCHEME_OBJECT arity_arg;
   bool intern_p, allow_p;
-  long arity;
+  intptr_t arity;
   PRIMITIVE_HEADER (2);
   CHECK_ARG (1, SYMBOL_P);
   name = (ARG_REF (1));

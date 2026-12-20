@@ -36,12 +36,12 @@ USA.
 #include "bitstr.h"
 
 static void copy_bits
-  (SCHEME_OBJECT *, long, SCHEME_OBJECT *, long, long);
+  (SCHEME_OBJECT *, intptr_t, SCHEME_OBJECT *, intptr_t, intptr_t);
 
 SCHEME_OBJECT
-allocate_bit_string (unsigned long length)
+allocate_bit_string (uintptr_t length)
 {
-  long total_pointers;
+  intptr_t total_pointers;
   SCHEME_OBJECT result;
 
   total_pointers = (1 + (BIT_STRING_LENGTH_TO_GC_LENGTH (length)));
@@ -74,7 +74,7 @@ fill_bit_string (SCHEME_OBJECT bit_string,
 {
   SCHEME_OBJECT *scanner;
   SCHEME_OBJECT filler;
-  long i;
+  intptr_t i;
 
   filler = ((SCHEME_OBJECT) (sense ? (~ 0) : 0));
   scanner = BIT_STRING_HIGH_PTR (bit_string);
@@ -87,7 +87,7 @@ void
 clear_bit_string (SCHEME_OBJECT bit_string)
 {
   SCHEME_OBJECT *scanner;
-  long i;
+  intptr_t i;
 
   scanner = BIT_STRING_HIGH_PTR (bit_string);
   for (i = BIT_STRING_LENGTH_TO_GC_LENGTH (BIT_STRING_LENGTH (bit_string));
@@ -131,9 +131,9 @@ Returns the number of bits in BIT-STRING.")
 
 #define REF_INITIALIZATION()						\
   SCHEME_OBJECT bit_string;						\
-  long index;								\
+  intptr_t index;								\
   SCHEME_OBJECT *ptr;							\
-  long mask;								\
+  intptr_t mask;								\
   PRIMITIVE_HEADER (2);							\
 									\
   CHECK_ARG (1, BIT_STRING_P);						\
@@ -145,7 +145,7 @@ Returns the number of bits in BIT-STRING.")
   ptr =									\
     (MEMORY_LOC								\
      (bit_string, (BIT_STRING_INDEX_TO_WORD (bit_string, index))));	\
-  mask = (1L << (index % OBJECT_LENGTH))
+  mask = (INTPTR_C (1) << (index % OBJECT_LENGTH))
 
 DEFINE_PRIMITIVE ("BIT-STRING-REF", Prim_bit_string_ref, 2, 2,
   "(BIT-STRING INDEX)\n\
@@ -193,8 +193,8 @@ Returns true the argument has no \"set\" bits.")
 {
   SCHEME_OBJECT bit_string;
   SCHEME_OBJECT *scan;
-  long i;
-  long length, odd_bits;
+  intptr_t i;
+  intptr_t length, odd_bits;
   PRIMITIVE_HEADER (1);
   CHECK_ARG (1, BIT_STRING_P);
   bit_string = (ARG_REF (1));
@@ -228,10 +228,10 @@ DEFINE_PRIMITIVE ("BIT-STRING=?", Prim_bit_string_equal_p, 2, 2,
 Returns true iff the two bit strings contain the same bits.")
 {
   SCHEME_OBJECT bit_string_1, bit_string_2;
-  long length;
+  intptr_t length;
   SCHEME_OBJECT *scan1, *scan2;
-  long i;
-  long odd_bits;
+  intptr_t i;
+  intptr_t odd_bits;
   PRIMITIVE_HEADER (2);
   CHECK_ARG (1, BIT_STRING_P);
   CHECK_ARG (2, BIT_STRING_P);
@@ -249,7 +249,7 @@ Returns true iff the two bit strings contain the same bits.")
     }
   else
     {
-      long mask;
+      intptr_t mask;
 
       mask = (LOW_MASK (odd_bits));
       if (((BIT_STRING_MSW (bit_string_1)) & mask) !=
@@ -271,7 +271,7 @@ Returns true iff the two bit strings contain the same bits.")
 #define BITWISE_OP(action)						\
 {									\
   SCHEME_OBJECT bit_string_1, bit_string_2;				\
-  long i;								\
+  intptr_t i;								\
   SCHEME_OBJECT *scan1, *scan2;						\
   PRIMITIVE_HEADER (2);							\
   CHECK_ARG (1, BIT_STRING_P);						\
@@ -315,8 +315,8 @@ MSB to the LSB (which only matters when SOURCE and DESTINATION \
 are the same).")
 {
   SCHEME_OBJECT bit_string_1, bit_string_2;
-  long start1, end1, start2, end2, nbits;
-  long end1_mod, end2_mod;
+  intptr_t start1, end1, start2, end2, nbits;
+  intptr_t end1_mod, end2_mod;
   PRIMITIVE_HEADER (5);
   CHECK_ARG (1, BIT_STRING_P);
   bit_string_1 = (ARG_REF (1));
@@ -354,7 +354,7 @@ are the same).")
 
 #define MASKED_TRANSFER(source, destination, nbits, offset) do		\
 {									\
-  long mask = (ANY_MASK (nbits, offset));				\
+  intptr_t mask = (ANY_MASK (nbits, offset));				\
   (BIT_STRING_WORD (destination))					\
     = (((BIT_STRING_WORD (source)) & mask)				\
        | ((BIT_STRING_WORD (destination)) &~ mask));			\
@@ -367,10 +367,10 @@ are the same).")
 
 static void
 copy_bits (SCHEME_OBJECT * source,
-       long source_offset,
+       intptr_t source_offset,
        SCHEME_OBJECT * destination,
-       long destination_offset,
-       long nbits)
+       intptr_t destination_offset,
+       intptr_t nbits)
 {
 
   if (nbits == 0)
@@ -385,7 +385,7 @@ copy_bits (SCHEME_OBJECT * source,
     {
       if (source_offset != 0)
 	{
-	  long head = (OBJECT_LENGTH - source_offset);
+	  intptr_t head = (OBJECT_LENGTH - source_offset);
 	  if (nbits <= head)
 	    {
 	      MASKED_TRANSFER (source, destination, nbits, (head - nbits));
@@ -393,7 +393,7 @@ copy_bits (SCHEME_OBJECT * source,
 	    }
 	  else
 	    {
-	      long mask = (LOW_MASK (head));
+	      intptr_t mask = (LOW_MASK (head));
 	      SCHEME_OBJECT temp = (BIT_STRING_WORD (destination));
 	      (* (DEC_BIT_STRING_PTR (destination)))
 		= (((* (DEC_BIT_STRING_PTR (source))) & mask)
@@ -413,22 +413,22 @@ copy_bits (SCHEME_OBJECT * source,
 
   else if (source_offset < destination_offset)
     {
-      long offset1 = (destination_offset - source_offset);
-      long offset2 = (OBJECT_LENGTH - offset1);
-      long head = (OBJECT_LENGTH - destination_offset);
+      intptr_t offset1 = (destination_offset - source_offset);
+      intptr_t offset2 = (OBJECT_LENGTH - offset1);
+      intptr_t head = (OBJECT_LENGTH - destination_offset);
       if (nbits <= head)
 	{
-	  long mask = (ANY_MASK (nbits, (head - nbits)));
+	  intptr_t mask = (ANY_MASK (nbits, (head - nbits)));
 	  (BIT_STRING_WORD (destination))
 	    = ((((BIT_STRING_WORD (source)) >> offset1) & mask)
 	       | ((BIT_STRING_WORD (destination)) &~ mask));
 	}
       else
 	{
-	  long mask1 = (LOW_MASK (offset1));
-	  long mask2 = (LOW_MASK (offset2));
+	  intptr_t mask1 = (LOW_MASK (offset1));
+	  intptr_t mask2 = (LOW_MASK (offset2));
 	  {
-	    long mask = (LOW_MASK (head));
+	    intptr_t mask = (LOW_MASK (head));
 	    SCHEME_OBJECT temp = (BIT_STRING_WORD (destination));
 	    (* (DEC_BIT_STRING_PTR (destination)))
 	      = ((((BIT_STRING_WORD (source)) >> offset1) & mask)
@@ -437,7 +437,7 @@ copy_bits (SCHEME_OBJECT * source,
 	  nbits -= head;
 	  while (nbits >= OBJECT_LENGTH)
 	    {
-	      long i
+	      intptr_t i
 		= (((* (DEC_BIT_STRING_PTR (source))) & mask1) << offset2);
 	      (* (DEC_BIT_STRING_PTR (destination)))
 		= ((((BIT_STRING_WORD (source)) >> offset1) & mask2) | i);
@@ -445,7 +445,7 @@ copy_bits (SCHEME_OBJECT * source,
 	    }
 	  if (nbits > 0)
 	    {
-	      long dest_tail
+	      intptr_t dest_tail
 		= ((BIT_STRING_WORD (destination))
 		   & (LOW_MASK (OBJECT_LENGTH - nbits)));
 	      if (nbits <= offset1)
@@ -456,9 +456,9 @@ copy_bits (SCHEME_OBJECT * source,
 		     | dest_tail);
 	      else
 		{
-		  long i
+		  intptr_t i
 		    = (((* (DEC_BIT_STRING_PTR (source))) & mask1) << offset2);
-		  long j = (nbits - offset1);
+		  intptr_t j = (nbits - offset1);
 		  (BIT_STRING_WORD (destination))
 		    = ((((BIT_STRING_WORD (source))
 			 &
@@ -473,20 +473,20 @@ copy_bits (SCHEME_OBJECT * source,
 
   else				/* if (source_offset > destination_offset) */
     {
-      long offset1 = (source_offset - destination_offset);
-      long offset2 = (OBJECT_LENGTH - offset1);
-      long head = (OBJECT_LENGTH - source_offset);
+      intptr_t offset1 = (source_offset - destination_offset);
+      intptr_t offset2 = (OBJECT_LENGTH - offset1);
+      intptr_t head = (OBJECT_LENGTH - source_offset);
       if (nbits <= head)
 	{
-	  long mask = (ANY_MASK (nbits, (offset1 + (head - nbits))));
+	  intptr_t mask = (ANY_MASK (nbits, (offset1 + (head - nbits))));
 	  (BIT_STRING_WORD (destination))
 	    = ((((BIT_STRING_WORD (source)) << offset1) & mask)
 	       | ((BIT_STRING_WORD (destination)) &~ mask));
 	}
       else
 	{
-	  long mask1 = (LOW_MASK (offset1));
-	  long dest_buffer
+	  intptr_t mask1 = (LOW_MASK (offset1));
+	  intptr_t dest_buffer
 	    = (((head + offset1) < OBJECT_LENGTH)
 	       ? ((BIT_STRING_WORD (destination))
 		  &~ (LOW_MASK (head + offset1)))
@@ -517,7 +517,7 @@ copy_bits (SCHEME_OBJECT * source,
 		   | (((BIT_STRING_WORD (source)) >> offset2) & mask1));
 	      nbits -= offset1;
 	      {
-		long mask = (LOW_MASK (OBJECT_LENGTH - nbits));
+		intptr_t mask = (LOW_MASK (OBJECT_LENGTH - nbits));
 		(BIT_STRING_WORD (destination))
 		  = (((BIT_STRING_WORD (destination)) & mask)
 		     | (((BIT_STRING_WORD (source)) << offset1) &~ mask));
@@ -529,10 +529,10 @@ copy_bits (SCHEME_OBJECT * source,
 
 /* Integer <-> Bit-string Conversions */
 
-static unsigned long
-ulong_significant_bits (unsigned long number)
+static uintptr_t
+ulong_significant_bits (uintptr_t number)
 {
-  unsigned long limit = 1;
+  uintptr_t limit = 1;
   unsigned int nbits = 1;
   while (true)
     {
@@ -544,7 +544,7 @@ ulong_significant_bits (unsigned long number)
 }
 
 static SCHEME_OBJECT
-zero_to_bit_string (unsigned long length)
+zero_to_bit_string (uintptr_t length)
 {
   SCHEME_OBJECT result = (allocate_bit_string (length));
   clear_bit_string (result);
@@ -552,7 +552,7 @@ zero_to_bit_string (unsigned long length)
 }
 
 static SCHEME_OBJECT
-ulong_to_bit_string (unsigned long length, unsigned long number)
+ulong_to_bit_string (uintptr_t length, uintptr_t number)
 {
   if (number == 0)
     return (zero_to_bit_string (length));
@@ -567,14 +567,14 @@ ulong_to_bit_string (unsigned long length, unsigned long number)
 
 static void
 btbs_consumer (void * result_ptr,
-       long digit)
+       intptr_t digit)
 {
   (* (INC_BIT_STRING_PTR (* ((unsigned char **) result_ptr))))
     = ((unsigned char) digit);
 }
 
 static SCHEME_OBJECT
-bignum_to_bit_string (unsigned long length, SCHEME_OBJECT bignum)
+bignum_to_bit_string (uintptr_t length, SCHEME_OBJECT bignum)
 {
   switch (bignum_test (bignum))
     {
@@ -590,7 +590,7 @@ bignum_to_bit_string (unsigned long length, SCHEME_OBJECT bignum)
 	unsigned char * result_ptr
 	  = ((unsigned char *) (BIT_STRING_LOW_PTR (result)));
 	bignum_to_digit_stream
-	  (bignum, (1L << CHAR_BIT), btbs_consumer, (&result_ptr));
+	  (bignum, (INTPTR_C (1) << CHAR_BIT), btbs_consumer, (&result_ptr));
 	return (result);
       }
     default:
@@ -616,9 +616,9 @@ bstb_producer (void * context)
 }
 
 static SCHEME_OBJECT
-bit_string_to_bignum (unsigned long nbits, SCHEME_OBJECT bitstr)
+bit_string_to_bignum (uintptr_t nbits, SCHEME_OBJECT bitstr)
 {
-  unsigned long ndigits = ((nbits + (CHAR_BIT - 1)) / CHAR_BIT);
+  uintptr_t ndigits = ((nbits + (CHAR_BIT - 1)) / CHAR_BIT);
   struct bitstr_to_bignm_context context;
 
   (context.mask) = (LOW_MASK (((nbits - 1) % (CHAR_BIT)) + 1));
@@ -628,7 +628,7 @@ bit_string_to_bignum (unsigned long nbits, SCHEME_OBJECT bitstr)
 
   if (ndigits != 0)
     {
-      unsigned long skip
+      uintptr_t skip
 	= ((sizeof (SCHEME_OBJECT))
 	   - (((ndigits - 1)
 	       % (sizeof (SCHEME_OBJECT)))
@@ -642,7 +642,7 @@ bit_string_to_bignum (unsigned long nbits, SCHEME_OBJECT bitstr)
 
   return
     (digit_stream_to_bignum (ndigits, bstb_producer,
-			     (&context), (1L << CHAR_BIT),
+			     (&context), (INTPTR_C (1) << CHAR_BIT),
 			     0));
 }
 
@@ -652,7 +652,7 @@ INTEGER, which must be a non-negative integer, is converted to \
 a bit-string of length LENGTH.  If INTEGER is too large, an \
 error is signalled.")
 {
-  unsigned long length;
+  uintptr_t length;
   SCHEME_OBJECT object;
   PRIMITIVE_HEADER (2);
 
@@ -681,9 +681,9 @@ This operation is the inverse of `unsigned-integer->bit-string'.")
 {
   SCHEME_OBJECT bit_string;
   SCHEME_OBJECT * scan;
-  unsigned long nwords;
-  unsigned long nbits;
-  unsigned long word;
+  uintptr_t nwords;
+  uintptr_t nbits;
+  uintptr_t word;
   PRIMITIVE_HEADER (1);
 
   CHECK_ARG (1, BIT_STRING_P);
@@ -712,7 +712,7 @@ This operation is the inverse of `unsigned-integer->bit-string'.")
 
 #define READ_BITS_INITIALIZE()						\
   SCHEME_OBJECT bit_string;						\
-  long end, end_mod, offset;						\
+  intptr_t end, end_mod, offset;						\
   SCHEME_OBJECT *start;							\
   PRIMITIVE_HEADER (3);							\
   CHECK_ARG (3, BIT_STRING_P);						\
@@ -758,8 +758,8 @@ Write the contents of BIT-STRING in memory at the address (POINTER,OFFSET).")
 
 #define SUBSTRING_FIND_INITIALIZE()					\
   SCHEME_OBJECT bit_string;						\
-  long start, end;							\
-  long word, bit, end_word, end_bit, mask;				\
+  intptr_t start, end;							\
+  intptr_t word, bit, end_word, end_bit, mask;				\
   SCHEME_OBJECT *scan;							\
   PRIMITIVE_HEADER (3);							\
   CHECK_ARG (1, BIT_STRING_P);						\
@@ -784,7 +784,7 @@ Write the contents of BIT-STRING in memory at the address (POINTER,OFFSET).")
 #define FIND_NEXT_SET_LOOP(init_bit)					\
 {									\
   bit = (init_bit);							\
-  mask = (1L << (init_bit));						\
+  mask = (INTPTR_C (1) << (init_bit));						\
   while (true)								\
     {									\
       if (((BIT_STRING_WORD (scan)) & mask) != 0)			\
@@ -838,13 +838,13 @@ DEFINE_PRIMITIVE ("BIT-SUBSTRING-FIND-NEXT-SET-BIT", Prim_bitstr_find_next_set_b
 }
 
 void
-bit_string_set (SCHEME_OBJECT bitstr, long index, int value)
+bit_string_set (SCHEME_OBJECT bitstr, intptr_t index, int value)
 {
-  unsigned long mask;
+  uintptr_t mask;
   SCHEME_OBJECT * ptr;
 
   ptr = (MEMORY_LOC (bitstr, (BIT_STRING_INDEX_TO_WORD (bitstr, index))));
-  mask = (1L << (index % OBJECT_LENGTH));
+  mask = (INTPTR_C (1) << (index % OBJECT_LENGTH));
   if (value == 0)
     (BIT_STRING_WORD (ptr)) &= (~mask);
   else

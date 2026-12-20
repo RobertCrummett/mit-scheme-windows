@@ -35,7 +35,7 @@ USA.
 #include "bits.h"
 #include "fixnum.h"
 
-static long
+static intptr_t
 arg_fixnum (int n)
 {
   SCHEME_OBJECT argument = (ARG_REF (n));
@@ -44,7 +44,7 @@ arg_fixnum (int n)
   return (FIXNUM_TO_LONG (argument));
 }
 
-static unsigned long
+static uintptr_t
 arg_unsigned_fixnum (int n)
 {
   SCHEME_OBJECT argument = (ARG_REF (n));
@@ -110,7 +110,7 @@ DEFINE_PRIMITIVE ("GREATER-THAN-FIXNUM?", Prim_greater_fixnum, 2, 2, 0)
 
 #define FIXNUM_RESULT(fixnum) do					\
 {									\
-  long result = (fixnum);						\
+  intptr_t result = (fixnum);						\
   if (!LONG_TO_FIXNUM_P (result))					\
     error_bad_range_arg (1);						\
   PRIMITIVE_RETURN (LONG_TO_FIXNUM (result));				\
@@ -155,7 +155,7 @@ DEFINE_PRIMITIVE ("MULTIPLY-FIXNUM", Prim_multiply_fixnum, 2, 2, 0)
   CHECK_ARG (1, FIXNUM_P);
   CHECK_ARG (2, FIXNUM_P);
   {
-    long result = (Mul ((ARG_REF (1)), (ARG_REF (2))));
+    intptr_t result = (Mul ((ARG_REF (1)), (ARG_REF (2))));
     if (result == SHARP_F)
       error_bad_range_arg (1);
     PRIMITIVE_RETURN (result);
@@ -164,10 +164,10 @@ DEFINE_PRIMITIVE ("MULTIPLY-FIXNUM", Prim_multiply_fixnum, 2, 2, 0)
 
 DEFINE_PRIMITIVE ("DIVIDE-FIXNUM", Prim_divide_fixnum, 2, 2, 0)
 {
-  long numerator;
-  long denominator;
-  long quotient;
-  long remainder;
+  intptr_t numerator;
+  intptr_t denominator;
+  intptr_t quotient;
+  intptr_t remainder;
   PRIMITIVE_HEADER (2);
   numerator = (arg_fixnum (1));
   denominator = (arg_fixnum (2));
@@ -209,8 +209,8 @@ DEFINE_PRIMITIVE ("FIXNUM-QUOTIENT", Prim_fixnum_quotient, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   {
-    long numerator = (arg_fixnum (1));
-    long denominator = (arg_fixnum (2));
+    intptr_t numerator = (arg_fixnum (1));
+    intptr_t denominator = (arg_fixnum (2));
     if (denominator == 0)
       error_bad_range_arg (2);
     FIXNUM_RESULT (FIXNUM_QUOTIENT (numerator, denominator));
@@ -221,8 +221,8 @@ DEFINE_PRIMITIVE ("FIXNUM-REMAINDER", Prim_fixnum_remainder, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   {
-    long numerator = (arg_fixnum (1));
-    long denominator = (arg_fixnum (2));
+    intptr_t numerator = (arg_fixnum (1));
+    intptr_t denominator = (arg_fixnum (2));
     if (denominator == 0)
       error_bad_range_arg (2);
     FIXNUM_RESULT (FIXNUM_REMAINDER (numerator, denominator));
@@ -233,13 +233,13 @@ DEFINE_PRIMITIVE ("GCD-FIXNUM", Prim_gcd_fixnum, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   {
-    long x = (arg_fixnum (1));
-    long y = (arg_fixnum (2));
+    intptr_t x = (arg_fixnum (1));
+    intptr_t y = (arg_fixnum (2));
     if (x < 0) x = (-x);
     if (y < 0) y = (-y);
     while (y != 0)
       {
-	long z = x;
+	intptr_t z = x;
 	x = y;
 	y = (z % y);
       }
@@ -281,8 +281,8 @@ DEFINE_PRIMITIVE ("FIXNUM-LSH", Prim_fixnum_lsh, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   {
-    long x = (arg_fixnum (1));
-    long y = (arg_fixnum (2));
+    intptr_t x = (arg_fixnum (1));
+    intptr_t y = (arg_fixnum (2));
 
     LOGICAL_RESULT (FIXNUM_LSH (x, y));
   }
@@ -291,21 +291,21 @@ DEFINE_PRIMITIVE ("FIXNUM-LSH", Prim_fixnum_lsh, 2, 2, 0)
 DEFINE_PRIMITIVE ("FXBIT-COUNT", Prim_fxbit_count, 1, 1, 0)
 {
   PRIMITIVE_HEADER (1);
-  long n = (arg_fixnum(1));
-  FIXNUM_RESULT (ulong_bit_count ((unsigned long) ((n < 0) ? (~n) : n)));
+  intptr_t n = (arg_fixnum(1));
+  FIXNUM_RESULT (ulong_bit_count ((uintptr_t) ((n < 0) ? (~n) : n)));
 }
 
 DEFINE_PRIMITIVE ("FXLENGTH", Prim_fxlength, 1, 1, 0)
 {
   PRIMITIVE_HEADER (1);
-  long n = (arg_fixnum(1));
-  FIXNUM_RESULT (ulong_length_in_bits ((unsigned long) ((n < 0) ? ~n : n)));
+  intptr_t n = (arg_fixnum(1));
+  FIXNUM_RESULT (ulong_length_in_bits ((uintptr_t) ((n < 0) ? ~n : n)));
 }
 
 DEFINE_PRIMITIVE ("FXFIRST-SET-BIT", fxfirst_set_bit, 1, 1, 0)
 {
   PRIMITIVE_HEADER (1);
-  FIXNUM_RESULT (ulong_first_set_bit ((unsigned long) (arg_fixnum(1))));
+  FIXNUM_RESULT (ulong_first_set_bit ((uintptr_t) (arg_fixnum(1))));
 }
 
 DEFINE_PRIMITIVE ("FIXNUM->FLONUM", Prim_fixnum_to_flonum, 1, 1,

@@ -35,7 +35,7 @@ USA.
 #define GC_ENABLED_P() (INTERRUPT_ENABLED_P (INT_GC))
 
 #define HEAP_AVAILABLE							\
-  ((unsigned long) ((FREE_OK_P (Free)) ? (heap_alloc_limit - Free) : 0))
+  ((uintptr_t) ((FREE_OK_P (Free)) ? (heap_alloc_limit - Free) : 0))
 
 #define FREE_OK_P(free)							\
   (((free) >= heap_start) && ((free) < heap_alloc_limit))
@@ -50,7 +50,7 @@ USA.
   ((GC_ENABLED_P ())							\
    ? HEAP_AVAILABLE							\
    : (ADDRESS_IN_HEAP_P (Free))						\
-   ? ((unsigned long) (heap_end - Free))				\
+   ? ((uintptr_t) (heap_end - Free))				\
    : 0)
 
 #define REQUEST_GC(n_words) do						\
@@ -85,8 +85,8 @@ USA.
 #  define CONSTANT_SPACE_FUDGE 128
 #endif
 
-extern bool allocations_ok_p (unsigned long, unsigned long, unsigned long);
-extern void reset_allocator_parameters (unsigned long, unsigned long);
+extern bool allocations_ok_p (uintptr_t, uintptr_t, uintptr_t);
+extern void reset_allocator_parameters (uintptr_t, uintptr_t);
 extern bool object_in_heap_p (SCHEME_OBJECT);
 extern void std_gc_pt1 (void);
 extern void std_gc_pt2 (void);

@@ -70,7 +70,7 @@ Perform the Keccak-f[1600] permutation on a byte vector.")
   {
     uint64_t S[25];
     unsigned i;
-    unsigned long n;
+    uintptr_t n;
     uint8_t * state;
 
     state = (arg_bytevector (1, (&n)));

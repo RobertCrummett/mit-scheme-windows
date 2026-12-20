@@ -32,7 +32,7 @@ USA.
 
 /* Conversions between Scheme types and C types. */
 
-long
+intptr_t
 fixnum_to_long (SCHEME_OBJECT fixnum)
 {
   return (FIXNUM_TO_LONG (fixnum));
@@ -42,10 +42,10 @@ SCHEME_OBJECT
 double_to_fixnum (double value)
 {
 #ifdef HAVE_DOUBLE_TO_LONG_BUG
-  long temp = ((long) value);
+  intptr_t temp = ((intptr_t) value);
   return (LONG_TO_FIXNUM (temp));
 #else
-  return (LONG_TO_FIXNUM ((long) value));
+  return (LONG_TO_FIXNUM ((intptr_t) value));
 #endif
 }
 
@@ -55,7 +55,7 @@ integer_to_long_p (SCHEME_OBJECT n)
   return ((FIXNUM_P (n)) || (BIGNUM_TO_LONG_P (n)));
 }
 
-long
+intptr_t
 integer_to_long (SCHEME_OBJECT n)
 {
   return ((FIXNUM_P (n)) ? (FIXNUM_TO_LONG (n)) : (bignum_to_long (n)));
@@ -74,7 +74,7 @@ integer_to_intmax (SCHEME_OBJECT n)
 }
 
 SCHEME_OBJECT
-long_to_integer (long number)
+long_to_integer (intptr_t number)
 {
   return
     ((LONG_TO_FIXNUM_P (number))
@@ -86,7 +86,7 @@ SCHEME_OBJECT
 intmax_to_integer (intmax_t number)
 {
   return
-    (((LONG_MIN <= number) && (number <= LONG_MAX))
+    (((INTPTR_MIN <= number) && (number <= INTPTR_MAX))
      ? (long_to_integer (number))
      : (intmax_to_bignum (number)));
 }
@@ -97,11 +97,11 @@ integer_to_ulong_p (SCHEME_OBJECT n)
   return ((FIXNUM_P (n)) ? (!FIXNUM_NEGATIVE_P (n)) : (BIGNUM_TO_ULONG_P (n)));
 }
 
-unsigned long
+uintptr_t
 integer_to_ulong (SCHEME_OBJECT n)
 {
   return ((FIXNUM_P (n))
-	  ? ((unsigned long) (FIXNUM_TO_LONG (n)))
+	  ? ((uintptr_t) (FIXNUM_TO_LONG (n)))
 	  : (bignum_to_ulong (n)));
 }
 
@@ -121,9 +121,9 @@ integer_to_uintmax (SCHEME_OBJECT n)
 }
 
 SCHEME_OBJECT
-ulong_to_integer (unsigned long number)
+ulong_to_integer (uintptr_t number)
 {
-  long s_number = ((long) number);
+  intptr_t s_number = ((intptr_t) number);
   if (s_number >= 0)
     return
       ((LONG_TO_FIXNUM_P (s_number))
@@ -136,7 +136,7 @@ ulong_to_integer (unsigned long number)
 SCHEME_OBJECT
 uintmax_to_integer (uintmax_t number)
 {
-  return ((number <= ULONG_MAX)
+  return ((number <= UINTPTR_MAX)
           ? (ulong_to_integer (number))
           : (uintmax_to_bignum (number)));
 }
@@ -258,7 +258,7 @@ flonum_normalize (SCHEME_OBJECT x)
   int exponent;
   double significand = (frexp ((FLONUM_TO_DOUBLE (x)), (&exponent)));
   return (cons ((double_to_flonum (significand)),
-		(long_to_integer ((long) exponent))));
+		(long_to_integer ((intptr_t) exponent))));
 }
 
 SCHEME_OBJECT
@@ -390,10 +390,10 @@ integer_divide (SCHEME_OBJECT n, SCHEME_OBJECT d,
 	  /* Now, unbelievable hair because C doesn't fully specify
 	     / and % when their arguments are negative.  We must get
 	     consistent answers for all valid arguments. */
-	  long lx = (FIXNUM_TO_LONG (n));
-	  long ly = (FIXNUM_TO_LONG (d));
-	  long quotient;
-	  long remainder;
+	  intptr_t lx = (FIXNUM_TO_LONG (n));
+	  intptr_t ly = (FIXNUM_TO_LONG (d));
+	  intptr_t quotient;
+	  intptr_t remainder;
 	  if (ly == 0)
 	    return (true);
 	  if (lx < 0)
@@ -448,8 +448,8 @@ integer_quotient (SCHEME_OBJECT n, SCHEME_OBJECT d)
     {
       if (FIXNUM_P (d))
 	{
-	  long lx = (FIXNUM_TO_LONG (n));
-	  long ly = (FIXNUM_TO_LONG (d));
+	  intptr_t lx = (FIXNUM_TO_LONG (n));
+	  intptr_t ly = (FIXNUM_TO_LONG (d));
 	  return
 	    ((ly == 0)
 	     ? SHARP_F
@@ -482,8 +482,8 @@ integer_remainder (SCHEME_OBJECT n, SCHEME_OBJECT d)
     {
       if (FIXNUM_P (d))
 	{
-	  long lx = (FIXNUM_TO_LONG (n));
-	  long ly = (FIXNUM_TO_LONG (d));
+	  intptr_t lx = (FIXNUM_TO_LONG (n));
+	  intptr_t ly = (FIXNUM_TO_LONG (d));
 	  return
 	    ((ly == 0)
 	     ? SHARP_F
@@ -517,7 +517,7 @@ integer_length_in_bits (SCHEME_OBJECT n)
 {
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       return (ULONG_TO_FIXNUM (ulong_length_in_bits ((n1 < 0) ? (- n1) : n1)));
     }
   else
@@ -531,7 +531,7 @@ integer_length (SCHEME_OBJECT n)
 {
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       return (ULONG_TO_FIXNUM (ulong_length_in_bits ((n1 < 0) ? (~n1) : n1)));
     }
   else
@@ -543,10 +543,10 @@ integer_first_set_bit (SCHEME_OBJECT n)
 {
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       return
 	(LONG_TO_FIXNUM
-	 (ulong_first_set_bit ((n1 < 0) ? (~ ((unsigned long) (~n1))) : n1)));
+	 (ulong_first_set_bit ((n1 < 0) ? (~ ((uintptr_t) (~n1))) : n1)));
     }
   else
     return (long_to_integer (bignum_first_set_bit (n)));
@@ -557,7 +557,7 @@ integer_bit_count (SCHEME_OBJECT n)
 {
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       return (ULONG_TO_FIXNUM (ulong_bit_count ((n1 < 0) ? (~n1) : n1)));
     }
   else
@@ -569,7 +569,7 @@ integer_hamming_distance (SCHEME_OBJECT n, SCHEME_OBJECT m)
 {
   if ((FIXNUM_P (n)) && (FIXNUM_P (m)))
     {
-      long x = ((FIXNUM_TO_LONG (n)) ^ (FIXNUM_TO_LONG (m)));
+      intptr_t x = ((FIXNUM_TO_LONG (n)) ^ (FIXNUM_TO_LONG (m)));
       return
 	((x < 0)
 	 ? (LONG_TO_FIXNUM (-1))
@@ -633,24 +633,24 @@ DEFINE_BITWISE (integer_bitwise_orc1, orc1)
 DEFINE_BITWISE (integer_bitwise_nand, nand)
 
 SCHEME_OBJECT
-integer_nonnegative_one_bits (unsigned long n, unsigned long m)
+integer_nonnegative_one_bits (uintptr_t n, uintptr_t m)
 {
   if (n == 0)
     return (LONG_TO_FIXNUM (0));
   else if ((n + m) <= FIXNUM_LENGTH)
-    return (ULONG_TO_FIXNUM ((~ ((~ ((unsigned long) 0)) << n)) << m));
+    return (ULONG_TO_FIXNUM ((~ ((~ ((uintptr_t) 0)) << n)) << m));
   else
     return (bignum_nonnegative_one_bits (n, m));
 }
 
 SCHEME_OBJECT
-integer_negative_zero_bits (unsigned long n, unsigned long m)
+integer_negative_zero_bits (uintptr_t n, uintptr_t m)
 {
   if (n == 0)
     return (LONG_TO_FIXNUM (-1));
   else if ((n + m) <= FIXNUM_LENGTH)
     return
-      (LONG_TO_FIXNUM (~ ((long) ((~ ((~ ((unsigned long) 0)) << n)) << m))));
+      (LONG_TO_FIXNUM (~ ((intptr_t) ((~ ((~ ((uintptr_t) 0)) << n)) << m))));
   else
     return (bignum_negative_zero_bits (n, m));
 }
@@ -658,13 +658,13 @@ integer_negative_zero_bits (unsigned long n, unsigned long m)
 /* Shift: multiplication and Euclidean division by 2^m */
 
 SCHEME_OBJECT
-integer_shift_left (SCHEME_OBJECT n, unsigned long m)
+integer_shift_left (SCHEME_OBJECT n, uintptr_t m)
 {
   if (m == 0)
     return (n);
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       if (n1 < 0)
 	{
 	  if ((m + (ulong_length_in_bits (~n1))) <= FIXNUM_LENGTH)
@@ -690,13 +690,13 @@ integer_shift_left (SCHEME_OBJECT n, unsigned long m)
 }
 
 SCHEME_OBJECT
-integer_shift_right (SCHEME_OBJECT n, unsigned long m)
+integer_shift_right (SCHEME_OBJECT n, uintptr_t m)
 {
   if (m == 0)
     return (n);
   if (FIXNUM_P (n))
     {
-      long n1 = (FIXNUM_TO_LONG (n));
+      intptr_t n1 = (FIXNUM_TO_LONG (n));
       if (m >= (CHAR_BIT * (sizeof (n1))))
 	return (LONG_TO_FIXNUM ((n1 < 0) ? (-1) : 0));
       return (LONG_TO_FIXNUM ((n1 < 0) ? (~ ((~n1) >> m)) : (n1 >> m)));

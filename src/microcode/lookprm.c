@@ -35,7 +35,7 @@ USA.
 
 #define STD_LOOKUP(expression)						\
 {									\
-  long SL_result = (expression);					\
+  intptr_t SL_result = (expression);					\
   if (SL_result != PRIM_DONE)						\
     {									\
       if (SL_result == PRIM_INTERRUPT)					\
@@ -127,7 +127,7 @@ binding of SYMBOL within ENVIRONMENT.  The following values are defined:\n\
   CHECK_ARG (2, SYMBOL_P);
   {
     SCHEME_OBJECT value;
-    long result = (lookup_variable ((ARG_REF (1)), (ARG_REF (2)), (&value)));
+    intptr_t result = (lookup_variable ((ARG_REF (1)), (ARG_REF (2)), (&value)));
     switch (result)
       {
       case ERR_UNBOUND_VARIABLE:
@@ -160,7 +160,7 @@ If the variable is unassigned or holds a macro transformer,\n\
   CHECK_ARG (2, SYMBOL_P);
   {
     SCHEME_OBJECT value;
-    long result = (lookup_variable ((ARG_REF (1)), (ARG_REF (2)), (&value)));
+    intptr_t result = (lookup_variable ((ARG_REF (1)), (ARG_REF (2)), (&value)));
     switch (result)
       {
       case PRIM_DONE:

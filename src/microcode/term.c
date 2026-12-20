@@ -33,8 +33,8 @@ USA.
 #include "edwin.h"
 #include "option.h"
 
-extern long death_blow;
-extern void get_band_parameters (unsigned long *, unsigned long *);
+extern intptr_t death_blow;
+extern void get_band_parameters (uintptr_t *, uintptr_t *);
 
 #ifdef __WIN32__
 #  define USING_MESSAGE_BOX_FOR_FATAL_OUTPUT
@@ -74,7 +74,7 @@ attempt_termination_backout (int code)
     SCHEME_OBJECT Term_Vector
       = (VECTOR_REF (fixed_objects, Termination_Proc_Vector));
     if ((! (VECTOR_P (Term_Vector)))
-	|| (((long) (VECTOR_LENGTH (Term_Vector))) <= code))
+	|| (((intptr_t) (VECTOR_LENGTH (Term_Vector))) <= code))
       return;
     {
       SCHEME_OBJECT Handler = (VECTOR_REF (Term_Vector, code));
@@ -111,7 +111,7 @@ termination_prefix (int code)
       if (!option_batch_mode)
 	{
 	  /* Pick a message "randomly" */
-	  unsigned long i = (((unsigned long) Free) >> 3) % MAX_HALT_MESSAGE;
+	  uintptr_t i = (((uintptr_t) Free) >> 3) % MAX_HALT_MESSAGE;
 	  outf_console ("\n%s\n", (term_halt_messages[i]));
 	  outf_flush_console ();
 	}
@@ -218,13 +218,13 @@ termination_no_error_handler (void)
   termination_prefix (TERM_NO_ERROR_HANDLER);
   if (death_blow == ERR_FASL_FILE_TOO_BIG)
     {
-      unsigned long heap_size;
-      unsigned long const_size;
+      uintptr_t heap_size;
+      uintptr_t const_size;
       get_band_parameters ((&heap_size), (&const_size));
       outf_fatal ("Try again with values at least as large as\n");
-      outf_fatal ("  --heap %lu\n",
+      outf_fatal ("  --heap %" PRIuPTR "\n",
 		  (MIN_HEAP_DELTA + (BYTES_TO_BLOCKS (heap_size))));
-      outf_fatal ("  --constant %lu\n", (BYTES_TO_BLOCKS (const_size)));
+      outf_fatal ("  --constant %" PRIuPTR "\n", (BYTES_TO_BLOCKS (const_size)));
     }
   termination_suffix (TERM_NO_ERROR_HANDLER, 1, true);
 }
@@ -235,11 +235,11 @@ termination_gc_out_of_space (void)
   termination_prefix (TERM_GC_OUT_OF_SPACE);
   outf_fatal ("You are out of space at the end of a garbage collection!\n");
   outf_fatal
-    ("Free = %#lx; heap_alloc_limit = %#lx; heap_end = %#lx\n",
-     ((unsigned long) Free),
-     ((unsigned long) heap_alloc_limit),
-     ((unsigned long) heap_end));
-  outf_fatal ("# words needed = %lu; # words available = %lu\n",
+    ("Free = %#" PRIxPTR "; heap_alloc_limit = %#" PRIxPTR "; heap_end = %#" PRIxPTR "\n",
+     ((uintptr_t) Free),
+     ((uintptr_t) heap_alloc_limit),
+     ((uintptr_t) heap_end));
+  outf_fatal ("# words needed = %" PRIuPTR "; # words available = %" PRIuPTR "\n",
 	      gc_space_needed, HEAP_AVAILABLE);
   termination_suffix_trace (TERM_GC_OUT_OF_SPACE);
 }
@@ -284,7 +284,7 @@ edwin_auto_save (void)
 	{
 	  SCHEME_OBJECT group = (PAIR_CAR (entry));
 	  char * namestring = (STRING_POINTER (PAIR_CDR (entry)));
-	  unsigned long length;
+	  uintptr_t length;
 	  unsigned char * start = (GROUP_TEXT (group, (&length)));
 	  unsigned char * end = (start + length);
 	  unsigned char * gap_start = (start + (GROUP_GAP_START (group)));

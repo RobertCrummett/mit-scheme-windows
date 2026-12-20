@@ -74,23 +74,23 @@ SCHEME_OBJECT fixed_objects;
    it pleases -- as a hash table, binary tree, &c.  */
 
 SCHEME_OBJECT ephemeron_array = SHARP_F;
-unsigned long ephemeron_count = 0;
+uintptr_t ephemeron_count = 0;
 
 bool trapping;
 
-unsigned long n_heap_blocks;
-unsigned long n_constant_blocks;
-unsigned long n_stack_blocks;
+uintptr_t n_heap_blocks;
+uintptr_t n_constant_blocks;
+uintptr_t n_stack_blocks;
 SCHEME_OBJECT * memory_block_start;
 SCHEME_OBJECT * memory_block_end;
 
-unsigned long heap_reserved;
+uintptr_t heap_reserved;
 
 /* Amount of space needed when GC requested */
-unsigned long gc_space_needed;
+uintptr_t gc_space_needed;
 
 /* Number of new ephemerons requested from the GC.  */
-unsigned long n_ephemerons_requested;
+uintptr_t n_ephemerons_requested;
 bool ephemeron_request_hard_p;
 
 #ifndef HEAP_IN_LOW_MEMORY
@@ -129,7 +129,7 @@ const char * RESTORE_CONT_EXPR_MESSAGE =   "RESTORE_CONT, expression";
 
 /* Interpreter code name and message tables */
 
-unsigned long MAX_RETURN = MAX_RETURN_CODE;
+uintptr_t MAX_RETURN = MAX_RETURN_CODE;
 
 const char * Return_Names [] = RETURN_NAME_TABLE;	/* in returns.h */
 const char * type_names [] = TYPE_NAME_TABLE;		/* in types.h */

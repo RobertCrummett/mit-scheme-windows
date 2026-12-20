@@ -95,9 +95,9 @@ Update CONTEXT with the contents of the subbytevector (BYTEVECTOR,START,END).")
   CHECK_ARG (2, BYTEVECTOR_P);
   {
     SCHEME_OBJECT bytevector = (ARG_REF (2));
-    unsigned long end
+    uintptr_t end
       = (arg_ulong_index_integer (4, ((BYTEVECTOR_LENGTH (bytevector)) + 1)));
-    unsigned long start = (arg_ulong_index_integer (3, (end + 1)));
+    uintptr_t start = (arg_ulong_index_integer (3, (end + 1)));
     md5_update ((md5_context_arg (1)),
 		(BYTEVECTOR_LOC (bytevector, start)),
 		(end - start));

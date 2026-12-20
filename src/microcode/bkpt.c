@@ -72,7 +72,7 @@ Handle_Pop_Return_Break (void)
 {
   SCHEME_OBJECT *Old_Stack = stack_pointer;
 
-  printf ("Pop Return Break: SP = %#lx\n", ((unsigned long) stack_pointer));
+  printf ("Pop Return Break: SP = %#" PRIxPTR "\n", ((uintptr_t) stack_pointer));
   (void) (Print_One_Continuation_Frame (GET_RET));
   stack_pointer = Old_Stack;
 }

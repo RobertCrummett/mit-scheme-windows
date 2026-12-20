@@ -107,11 +107,11 @@ USA.
 #define Get_Names_Elambda(Addr) (MEMORY_REF (Addr, ELAMBDA_NAMES))
 #define Get_Count_Elambda(Addr) (MEMORY_REF (Addr, ELAMBDA_ARG_COUNT))
 #define Elambda_Formals_Count(Addr) \
-     ((((long) Addr) & EL_FORMALS_MASK) >> EL_FORMALS_SHIFT)
+     ((((intptr_t) Addr) & EL_FORMALS_MASK) >> EL_FORMALS_SHIFT)
 #define Elambda_Opts_Count(Addr) \
-     (((long) Addr) & EL_OPTS_MASK)
+     (((intptr_t) Addr) & EL_OPTS_MASK)
 #define Elambda_Rest_Flag(Addr) \
-     ((((long) Addr) & EL_REST_MASK) >> EL_REST_SHIFT)
+     ((((intptr_t) Addr) & EL_REST_MASK) >> EL_REST_SHIFT)
 
 /* LAMBDA operation:
  * Object representing a LAMBDA expression with a fixed number of

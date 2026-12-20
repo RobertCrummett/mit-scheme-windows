@@ -375,13 +375,13 @@ unstackify_push (SCHEME_OBJECT object)
    so that the encoding of a ulong never uses a null character.
    Thus we subtract one after decoding.  */
 
-static unsigned long
+static uintptr_t
 unstackify_read_ulong (void)
 {
   unsigned int shift = 0;
-  unsigned long value = 0;
+  uintptr_t value = 0;
 #ifdef ENABLE_DEBUGGING_TOOLS
-  unsigned long sentinel = 1;
+  uintptr_t sentinel = 1;
 #endif
   while (true)
     {
@@ -397,9 +397,9 @@ unstackify_read_ulong (void)
 }
 
 static char *
-unstackify_read_string (unsigned long * plen)
+unstackify_read_string (uintptr_t * plen)
 {
-  unsigned long len = (unstackify_read_ulong ());
+  uintptr_t len = (unstackify_read_ulong ());
   char * res = ((char *) strptr);
   assert ((strptr + len) <= string_end);
   strptr += len;
@@ -412,7 +412,7 @@ unstackify_read_string (unsigned long * plen)
 static char *
 unstackify_read_C_string (void)
 {
-  unsigned long len;
+  uintptr_t len;
   char * temp = (unstackify_read_string (&len));
   char * str = (malloc (len + 1));
   memcpy (str, temp, len);
@@ -421,9 +421,9 @@ unstackify_read_C_string (void)
 }
 
 static void
-unstackify_push_consS (unsigned long N)
+unstackify_push_consS (uintptr_t N)
 {
-  unsigned long i;
+  uintptr_t i;
   SCHEME_OBJECT kar;
   SCHEME_OBJECT kdr = (unstackify_pop ());
 
@@ -437,7 +437,7 @@ unstackify_push_consS (unsigned long N)
 }
 
 static void
-unstackify_pop_and_set_cXr (unsigned long N)
+unstackify_pop_and_set_cXr (uintptr_t N)
 {
   SCHEME_OBJECT cXr = (unstackify_pop ());
   SCHEME_OBJECT pair = (unstackify_tos ());
@@ -445,14 +445,14 @@ unstackify_pop_and_set_cXr (unsigned long N)
 }
 
 static void
-unstackify_push_empty_vector (unsigned long N)
+unstackify_push_empty_vector (uintptr_t N)
 {
   SCHEME_OBJECT res = (ALLOCATE_VECTOR (N));
   unstackify_push (res);
 }
 
 static void
-unstackify_pop_and_vector_set (unsigned long N)
+unstackify_pop_and_vector_set (uintptr_t N)
 {
   SCHEME_OBJECT el = (unstackify_pop ());
   SCHEME_OBJECT vec = (unstackify_tos ());
@@ -460,10 +460,10 @@ unstackify_pop_and_vector_set (unsigned long N)
 }
 
 static void
-unstackify_push_vector (unsigned long N)
+unstackify_push_vector (uintptr_t N)
 {
   SCHEME_OBJECT vec = (ALLOCATE_VECTOR (N));
-  unsigned long i;
+  uintptr_t i;
 
   for (i = 0; (i < N); i += 1)
     VECTOR_SET (vec, i, (unstackify_pop ()));
@@ -472,13 +472,13 @@ unstackify_push_vector (unsigned long N)
 }
 
 static void
-unstackify_push_empty_record (unsigned long N)
+unstackify_push_empty_record (uintptr_t N)
 {
   unstackify_push (ALLOCATE_RECORD (N));
 }
 
 static void
-unstackify_pop_and_record_set (unsigned long N)
+unstackify_pop_and_record_set (uintptr_t N)
 {
   SCHEME_OBJECT el = (unstackify_pop ());
   SCHEME_OBJECT rec = (unstackify_tos ());
@@ -486,10 +486,10 @@ unstackify_pop_and_record_set (unsigned long N)
 }
 
 static void
-unstackify_push_record (unsigned long N)
+unstackify_push_record (uintptr_t N)
 {
   SCHEME_OBJECT rec = (ALLOCATE_RECORD (N));
-  unsigned long i;
+  uintptr_t i;
 
   for (i = 0; (i < N); i++)
     RECORD_SET (rec, i, (unstackify_pop ()));
@@ -498,21 +498,21 @@ unstackify_push_record (unsigned long N)
 }
 
 static inline void
-unstackify_push_lookup (unsigned long N)
+unstackify_push_lookup (uintptr_t N)
 {
   assert ((regmap + N) < regmap_end);
   unstackify_push (regmap[N]);
 }
 
 static inline void
-unstackify_store (unsigned long N)
+unstackify_store (uintptr_t N)
 {
   assert ((regmap + N) < regmap_end);
   (regmap[N]) = (unstackify_tos ());
 }
 
 static void
-unstackify_push_primitive (long N)
+unstackify_push_primitive (intptr_t N)
 {
   const char * prim_name = (unstackify_read_C_string ());
   SCHEME_OBJECT res = (MAKE_PRIMITIVE_PROCEDURE (prim_name, N));
@@ -529,28 +529,28 @@ unstackify_undefined_opcode (stackify_opcode_t op)
 static void
 stackify_push_ulong (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push ((SCHEME_OBJECT) N);
 }
 
 static void
 stackify_push_Pfixnum (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push (ULONG_TO_FIXNUM (N));
 }
 
 static void
 stackify_push__fixnum (stackify_opcode_t op)
 {
-  long val = (0 - ((long) (unstackify_read_ulong ())));
+  intptr_t val = (0 - ((intptr_t) (unstackify_read_ulong ())));
   unstackify_push (LONG_TO_FIXNUM (val));
 }
 
 static void
 stackify_push_Pinteger (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * digits = (unstackify_read_string (&len));
   unstackify_push (DIGIT_STRING_TO_INTEGER (false, len, digits));
 }
@@ -558,7 +558,7 @@ stackify_push_Pinteger (stackify_opcode_t op)
 static void
 stackify_push__integer (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * digits = (unstackify_read_string (&len));
   unstackify_push (DIGIT_STRING_TO_INTEGER (true, len, digits));
 }
@@ -609,7 +609,7 @@ stackify_push_cons_recnum (stackify_opcode_t op)
 static void
 stackify_push_string (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * str = (unstackify_read_string (&len));
   unstackify_push (C_STRING_TO_SCHEME_STRING (len, str));
 }
@@ -617,7 +617,7 @@ stackify_push_string (stackify_opcode_t op)
 static void
 stackify_push_bytevector (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * str = (unstackify_read_string (&len));
   unstackify_push (C_STRING_TO_SCHEME_BYTEVECTOR (len, str));
 }
@@ -625,7 +625,7 @@ stackify_push_bytevector (stackify_opcode_t op)
 static void
 stackify_push_symbol (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * str = (unstackify_read_string (&len));
   unstackify_push (C_SYM_INTERN (len, str));
 }
@@ -633,7 +633,7 @@ stackify_push_symbol (stackify_opcode_t op)
 static void
 stackify_push_uninterned_symbol (stackify_opcode_t op)
 {
-  unsigned long len;
+  uintptr_t len;
   char * str = (unstackify_read_string (&len));
   unstackify_push (C_TO_UNINTERNED_SYMBOL (len, str));
 }
@@ -641,16 +641,16 @@ stackify_push_uninterned_symbol (stackify_opcode_t op)
 static void
 stackify_push_char (stackify_opcode_t op)
 {
-  unsigned long bits = (unstackify_read_ulong ());
-  unsigned long code = (unstackify_read_ulong ());
+  uintptr_t bits = (unstackify_read_ulong ());
+  uintptr_t code = (unstackify_read_ulong ());
   unstackify_push (MAKE_CHAR (bits, code));
 }
 
 static void
 stackify_push_bit_string (stackify_opcode_t op)
 {
-  unsigned long n_bits = (unstackify_read_ulong ());
-  unsigned long len;
+  uintptr_t n_bits = (unstackify_read_ulong ());
+  uintptr_t len;
   char * digits = (unstackify_read_string (&len));
   unstackify_push (DIGIT_STRING_TO_BIT_STRING (n_bits, len, digits));
 }
@@ -676,70 +676,70 @@ stackify_pop_and_set_cdr (stackify_opcode_t op)
 static void
 stackify_push_consS (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_consS (N);
 }
 
 static void
 stackify_push_empty_vector (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_empty_vector (N);
 }
 
 static void
 stackify_pop_and_vector_set (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_pop_and_vector_set (N);    
 }
 
 static void
 stackify_push_vector (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_vector (N);
 }
 
 static void
 stackify_push_empty_record (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_empty_record (N);
 }
 
 static void
 stackify_pop_and_record_set (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_pop_and_record_set (N);
 }
 
 static void
 stackify_push_record (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_record (N);
 }
 
 static void
 stackify_push_lookup (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push_lookup (N);
 }
 
 static void
 stackify_store (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_store (N);
 }
 
 static void
 stackify_push_constant (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
+  uintptr_t N = (unstackify_read_ulong ());
   unstackify_push (MAKE_OBJECT (TC_CONSTANT, N));
 }
 
@@ -752,8 +752,8 @@ stackify_push_unassigned (stackify_opcode_t op)
 static void
 stackify_push_primitive (stackify_opcode_t op)
 {
-  unsigned long N = (unstackify_read_ulong ());
-  unstackify_push_primitive ((long) N);
+  uintptr_t N = (unstackify_read_ulong ());
+  unstackify_push_primitive ((intptr_t) N);
 }
 
 static inline void
@@ -834,15 +834,15 @@ stackify_push_label_entry (stackify_opcode_t op)
 {
   unstackify_push
     ((SCHEME_OBJECT)
-     (((unsigned long) dispatch_base)
+     (((uintptr_t) dispatch_base)
       + (unstackify_read_ulong ())));
 }
 
 static void
 stackify_push_label_descriptor (stackify_opcode_t op)
 {
-  unsigned long offset = (unstackify_read_ulong ());
-  unsigned long code_word = (unstackify_read_ulong ());
+  uintptr_t offset = (unstackify_read_ulong ());
+  uintptr_t code_word = (unstackify_read_ulong ());
   unstackify_push (MAKE_LABEL_DESCRIPTOR (code_word, offset));
 }
 
@@ -856,7 +856,7 @@ stackify_retag_cc_block (stackify_opcode_t op)
 static void
 stackify_cc_block_to_entry (stackify_opcode_t op)
 {
-  unsigned long offset = (unstackify_read_ulong ());
+  uintptr_t offset = (unstackify_read_ulong ());
   SCHEME_OBJECT block = (unstackify_pop ());
   unstackify_push (CC_BLOCK_TO_ENTRY (block, offset));
 }
@@ -927,9 +927,9 @@ unstackify (unsigned char * bytes, size_t n_bytes, entry_count_t db)
   unsigned char op;
   SCHEME_OBJECT result;
   SCHEME_OBJECT * scratch;
-  unsigned long stack_length;
-  unsigned long regmap_length;
-  unsigned long prog_length;
+  uintptr_t stack_length;
+  uintptr_t regmap_length;
+  uintptr_t prog_length;
   stackify_context_s context;
 	
   unstackify_save_context (& context);

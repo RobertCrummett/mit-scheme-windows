@@ -46,12 +46,12 @@ struct tree_node_s
   tree_node left;
   tree_node rite;
   const char * name;
-  unsigned long value;
+  uintptr_t value;
 };
 
-extern tree_node tree_build (unsigned long, const char **, unsigned long);
+extern tree_node tree_build (uintptr_t, const char **, uintptr_t);
 extern tree_node tree_lookup (tree_node, const char *);
-extern tree_node tree_insert (tree_node, const char *, unsigned long);
+extern tree_node tree_insert (tree_node, const char *, uintptr_t);
 extern void tree_free (tree_node);
 
 #endif /* AVLTREE_H */

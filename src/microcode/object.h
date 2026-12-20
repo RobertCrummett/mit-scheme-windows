@@ -40,54 +40,54 @@ USA.
 #  include ";; inconsistency: TYPE_CODE_LENGTH < MIN_TYPE_CODE_LENGTH"
 #endif
 
-typedef unsigned long SCHEME_OBJECT;
-#define SIZEOF_SCHEME_OBJECT SIZEOF_UNSIGNED_LONG
-#define OBJECT_LENGTH ((unsigned int) (CHAR_BIT * SIZEOF_UNSIGNED_LONG))
+typedef uintptr_t SCHEME_OBJECT;
+#define SIZEOF_SCHEME_OBJECT SIZEOF_UINTPTR_T
+#define OBJECT_LENGTH ((unsigned int) (CHAR_BIT * SIZEOF_UINTPTR_T))
 
 #if (TYPE_CODE_LENGTH == 6U)
 #  define N_TYPE_CODES (0x40)
-#  if (SIZEOF_UNSIGNED_LONG == 4) /* 32 bit word versions */
+#  if (SIZEOF_UINTPTR_T == 4) /* 32 bit word versions */
 #    define DATUM_LENGTH	(26U)
-#    define DATUM_MASK		(0x03FFFFFFL)
-#    define TYPE_CODE_MASK	(0XFC000000L)
+#    define DATUM_MASK		(INTPTR_C (0x03FFFFFF))
+#    define TYPE_CODE_MASK	(INTPTR_C (0XFC000000))
 #    define FIXNUM_LENGTH	(25U) /* doesn't include sign */
-#    define FIXNUM_MASK		(0x01FFFFFFL)
-#    define FIXNUM_SIGN_BIT	(0x02000000L)
-#    define SIGN_MASK		(0xFE000000L)
-#    define SMALLEST_FIXNUM	(-33554432L)
-#    define BIGGEST_FIXNUM	(33554431L)
+#    define FIXNUM_MASK		(INTPTR_C (0x01FFFFFF))
+#    define FIXNUM_SIGN_BIT	(INTPTR_C (0x02000000))
+#    define SIGN_MASK		(INTPTR_C (0xFE000000))
+#    define SMALLEST_FIXNUM	(-INTPTR_C (33554432))
+#    define BIGGEST_FIXNUM	(INTPTR_C (33554431))
 #    define HALF_DATUM_LENGTH	(13U)
-#    define HALF_DATUM_MASK	(0x00001FFFL)
+#    define HALF_DATUM_MASK	(INTPTR_C (0x00001FFF))
 #  endif
-#  if (SIZEOF_UNSIGNED_LONG == 8) /* 64 bit word versions */
+#  if (SIZEOF_UINTPTR_T == 8) /* 64 bit word versions */
 #    define DATUM_LENGTH	(58U)
-#    define DATUM_MASK		(0x03FFFFFFFFFFFFFFL)
-#    define TYPE_CODE_MASK	(0XFC00000000000000L)
+#    define DATUM_MASK		(INTPTR_C (0x03FFFFFFFFFFFFFF))
+#    define TYPE_CODE_MASK	(INTPTR_C (0XFC00000000000000))
 #    define FIXNUM_LENGTH	(57U) /* doesn't include sign */
-#    define FIXNUM_MASK		(0x01FFFFFFFFFFFFFFL)
-#    define FIXNUM_SIGN_BIT	(0x0200000000000000L)
-#    define SIGN_MASK		(0xFE00000000000000L)
-#    define SMALLEST_FIXNUM	(-144115188075855872L)
-#    define BIGGEST_FIXNUM	(144115188075855871L)
+#    define FIXNUM_MASK		(INTPTR_C (0x01FFFFFFFFFFFFFF))
+#    define FIXNUM_SIGN_BIT	(INTPTR_C (0x0200000000000000))
+#    define SIGN_MASK		(INTPTR_C (0xFE00000000000000))
+#    define SMALLEST_FIXNUM	(-INTPTR_C (144115188075855872))
+#    define BIGGEST_FIXNUM	(INTPTR_C (144115188075855871))
 #    define HALF_DATUM_LENGTH	(29U)
-#    define HALF_DATUM_MASK	(0x000000001FFFFFFFL)
+#    define HALF_DATUM_MASK	(INTPTR_C (0x000000001FFFFFFF))
 #  endif
 #endif
 
 #ifndef DATUM_LENGTH		/* Safe versions */
 #  define N_TYPE_CODES		(1U << TYPE_CODE_LENGTH)
 #  define DATUM_LENGTH		(OBJECT_LENGTH - TYPE_CODE_LENGTH)
-#  define DATUM_MASK		((1UL << DATUM_LENGTH) - 1UL)
+#  define DATUM_MASK		((UINTPTR_C (1) << DATUM_LENGTH) - UINTPTR_C (1))
 #  define TYPE_CODE_MASK	((N_TYPE_CODES - 1U) << DATUM_LENGTH)
 #  define FIXNUM_LENGTH		(DATUM_LENGTH - 1U) /* doesn't include sign */
-#  define FIXNUM_MASK		((1UL << FIXNUM_LENGTH) - 1UL)
-#  define FIXNUM_SIGN_BIT	(1UL << FIXNUM_LENGTH)
+#  define FIXNUM_MASK		((UINTPTR_C (1) << FIXNUM_LENGTH) - UINTPTR_C (1))
+#  define FIXNUM_SIGN_BIT	(UINTPTR_C (1) << FIXNUM_LENGTH)
 #  define SIGN_MASK							\
-  (((unsigned long) ((N_TYPE_CODES * 2U) - 1U)) << FIXNUM_LENGTH)
+  (((uintptr_t) ((N_TYPE_CODES * 2U) - 1U)) << FIXNUM_LENGTH)
 #  define SMALLEST_FIXNUM	SIGN_MASK
-#  define BIGGEST_FIXNUM	((1UL << FIXNUM_LENGTH) - 1UL)
+#  define BIGGEST_FIXNUM	((UINTPTR_C (1) << FIXNUM_LENGTH) - UINTPTR_C (1))
 #  define HALF_DATUM_LENGTH	(DATUM_LENGTH / 2U)
-#  define HALF_DATUM_MASK	((1UL << HALF_DATUM_LENGTH) - 1UL)
+#  define HALF_DATUM_MASK	((UINTPTR_C (1) << HALF_DATUM_LENGTH) - UINTPTR_C (1))
 #endif
 
 /* Basic object structure */
@@ -97,7 +97,7 @@ typedef unsigned long SCHEME_OBJECT;
 #define OBJECT_ADDRESS(object) (DATUM_TO_ADDRESS (OBJECT_DATUM (object)))
 
 #define MAKE_OBJECT(type, datum)					\
-  ((((unsigned long) (type)) << DATUM_LENGTH) | (datum))
+  ((((uintptr_t) (type)) << DATUM_LENGTH) | (datum))
 
 #define OBJECT_NEW_TYPE(type, datum_object)				\
   (MAKE_OBJECT ((type), (OBJECT_DATUM (datum_object))))
@@ -124,7 +124,7 @@ typedef unsigned long SCHEME_OBJECT;
 
 #define ALLOCATE_HEAP_SPACE(space, low, high) do			\
 {									\
-  unsigned long _space = (space);					\
+  uintptr_t _space = (space);					\
   SCHEME_OBJECT * _low							\
     = ((SCHEME_OBJECT *)						\
        (HEAP_MALLOC ((sizeof (SCHEME_OBJECT)) * _space)));		\
@@ -147,7 +147,7 @@ extern SCHEME_OBJECT * memory_base;
 
 #define ALLOCATE_HEAP_SPACE(space, low, high) do			\
 {									\
-  unsigned long _space = (space);					\
+  uintptr_t _space = (space);					\
   memory_base = ((SCHEME_OBJECT *)					\
 		 (HEAP_MALLOC ((sizeof (SCHEME_OBJECT)) * _space)));	\
   (low) = memory_base;							\
@@ -339,10 +339,10 @@ extern bool string_p (SCHEME_OBJECT);
 #define CHAR_BITS_SUPER		0x4
 #define CHAR_BITS_HYPER		0x8
 
-#define MAX_ASCII (1UL << ASCII_LENGTH)
-#define MAX_CODE (1UL << CODE_LENGTH)
-#define MAX_BITS (1UL << BITS_LENGTH)
-#define MAX_MIT_ASCII (1UL << MIT_ASCII_LENGTH)
+#define MAX_ASCII (UINTPTR_C (1) << ASCII_LENGTH)
+#define MAX_CODE (UINTPTR_C (1) << CODE_LENGTH)
+#define MAX_BITS (UINTPTR_C (1) << BITS_LENGTH)
+#define MAX_MIT_ASCII (UINTPTR_C (1) << MIT_ASCII_LENGTH)
 
 #define MASK_ASCII (MAX_ASCII - 1)
 #define CHAR_MASK_CODE (MAX_CODE - 1)
@@ -355,8 +355,8 @@ extern bool string_p (SCHEME_OBJECT);
 
 #define MAKE_CHAR(bits, code)						\
   (MAKE_OBJECT (TC_CHARACTER,						\
-		((((unsigned long) (bits)) << (CODE_LENGTH))		\
-		 | ((unsigned long) (code)))))
+		((((uintptr_t) (bits)) << (CODE_LENGTH))		\
+		 | ((uintptr_t) (code)))))
 
 #define CHAR_BITS(c) (((OBJECT_DATUM (c)) >> CODE_LENGTH) & CHAR_MASK_BITS)
 #define CHAR_CODE(c) ((OBJECT_DATUM (c)) & CHAR_MASK_CODE)
@@ -372,23 +372,23 @@ extern bool string_p (SCHEME_OBJECT);
 #define FIXNUM_POSITIVE_P(fixnum)					\
   (! ((FIXNUM_ZERO_P (fixnum)) || (FIXNUM_NEGATIVE_P (fixnum))))
 
-#define UNSIGNED_FIXNUM_TO_LONG(fixnum) ((long) (OBJECT_DATUM (fixnum)))
-#define LONG_TO_UNSIGNED_FIXNUM_P(n) ((((unsigned long) (n)) & SIGN_MASK) == 0)
+#define UNSIGNED_FIXNUM_TO_LONG(fixnum) ((intptr_t) (OBJECT_DATUM (fixnum)))
+#define LONG_TO_UNSIGNED_FIXNUM_P(n) ((((uintptr_t) (n)) & SIGN_MASK) == 0)
 
 #define LONG_TO_UNSIGNED_FIXNUM(n)					\
-  (MAKE_OBJECT (TC_FIXNUM, ((unsigned long) (n))))
+  (MAKE_OBJECT (TC_FIXNUM, ((uintptr_t) (n))))
 
 #define LONG_TO_FIXNUM_P(n)						\
-  (((((unsigned long) (n)) & SIGN_MASK) == 0)				\
-   || ((((unsigned long) (n)) & SIGN_MASK) == SIGN_MASK))
+  (((((uintptr_t) (n)) & SIGN_MASK) == 0)				\
+   || ((((uintptr_t) (n)) & SIGN_MASK) == SIGN_MASK))
 
 #define LONG_TO_FIXNUM(n)						\
-  (MAKE_OBJECT (TC_FIXNUM, (((unsigned long) (n)) & DATUM_MASK)))
+  (MAKE_OBJECT (TC_FIXNUM, (((uintptr_t) (n)) & DATUM_MASK)))
 
 #define FIXNUM_TO_LONG(fixnum)						\
-  ((long)								\
+  ((intptr_t)								\
    (((fixnum) ^ FIXNUM_SIGN_BIT)					\
-    - ((((unsigned long) TC_FIXNUM) << DATUM_LENGTH) | FIXNUM_SIGN_BIT)))
+    - ((((uintptr_t) TC_FIXNUM) << DATUM_LENGTH) | FIXNUM_SIGN_BIT)))
 
 #define ULONG_TO_FIXNUM_P(n) (((n) & SIGN_MASK) == 0)
 #define ULONG_TO_FIXNUM(n) (MAKE_OBJECT (TC_FIXNUM, (n)))
@@ -406,7 +406,7 @@ extern bool string_p (SCHEME_OBJECT);
 #ifdef HAVE_DOUBLE_TO_LONG_BUG
 #  define DOUBLE_TO_FIXNUM double_to_fixnum
 #else
-#  define DOUBLE_TO_FIXNUM(number) (LONG_TO_FIXNUM ((long) (number)))
+#  define DOUBLE_TO_FIXNUM(number) (LONG_TO_FIXNUM ((intptr_t) (number)))
 #endif
 
 /* Bignum Operations */
@@ -424,10 +424,10 @@ extern bool string_p (SCHEME_OBJECT);
   ((bignum_compare ((x), (y))) == bignum_comparison_less)
 
 #define BIGNUM_TO_LONG_P(bignum)					\
-  (bignum_fits_in_word_p ((bignum), ((sizeof (long)) * CHAR_BIT), 1))
+  (bignum_fits_in_word_p ((bignum), ((sizeof (intptr_t)) * CHAR_BIT), 1))
 
 #define BIGNUM_TO_ULONG_P(bignum)					\
-  (bignum_fits_in_word_p ((bignum), ((sizeof (unsigned long)) * CHAR_BIT), 0))
+  (bignum_fits_in_word_p ((bignum), ((sizeof (uintptr_t)) * CHAR_BIT), 0))
 
 #define BIGNUM_TO_INTMAX_P(bignum)					\
   (bignum_fits_in_word_p ((bignum), ((sizeof (intmax_t)) * CHAR_BIT), 1))
@@ -502,7 +502,7 @@ extern bool string_p (SCHEME_OBJECT);
 #endif
 
 #define FLOATING_ALIGNED_P(ptr)						\
-  ((((unsigned long) ((ptr) + 1)) & FLOATING_ALIGNMENT) == 0)
+  ((((uintptr_t) ((ptr) + 1)) & FLOATING_ALIGNMENT) == 0)
 
 #define ALIGN_FLOAT(loc) do						\
 {									\

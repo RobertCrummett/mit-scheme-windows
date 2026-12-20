@@ -80,7 +80,7 @@ Don't indirect through symbolic links.")
     PRIMITIVE_RETURN
       ((t == file_type_nonexistent)
        ? SHARP_F
-       : (ulong_to_integer ((unsigned long) t)));
+       : (ulong_to_integer ((uintptr_t) t)));
   }
 }
 
@@ -94,7 +94,7 @@ Indirect through symbolic links.")
     PRIMITIVE_RETURN
       ((t == file_type_nonexistent)
        ? SHARP_F
-       : (ulong_to_integer ((unsigned long) t)));
+       : (ulong_to_integer ((uintptr_t) t)));
   }
 }
 
@@ -210,7 +210,7 @@ OS_channel_copy (off_t source_length,
 
   while (source_length > 0)
   {
-    long nread =
+    intptr_t nread =
       (OS_channel_read (source_channel, buffer, transfer_length));
     if (nread <= 0)
     {

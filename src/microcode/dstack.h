@@ -77,8 +77,8 @@ extern void transaction_record_action
     void (*procedure) (void * environment),
     void * environment);
 
-typedef unsigned long Tptrvec_index;
-typedef unsigned long Tptrvec_length;
+typedef uintptr_t Tptrvec_index;
+typedef uintptr_t Tptrvec_length;
 
 struct struct_ptrvec
 {
@@ -112,7 +112,7 @@ typedef struct condition_restart * Tcondition_restart;
 
 struct condition_type
 {
-  unsigned long index;
+  uintptr_t index;
   void * name;
   Tptrvec generalizations;
   void (*reporter) (Tcondition);

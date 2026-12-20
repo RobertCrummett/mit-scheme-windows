@@ -75,7 +75,7 @@ NAME (TYPE x)								\
 }
 
 DEFINE_BIT_COUNT (uintmax_bit_count, uintmax_t)
-DEFINE_BIT_COUNT (ulong_bit_count, unsigned long)
+DEFINE_BIT_COUNT (ulong_bit_count, uintptr_t)
 
 #define LENGTH_IN_BITS_32(TYPE_SIZE)					\
   /* Round up to a power of two minus one; i.e., set all bits in x	\
@@ -97,10 +97,10 @@ DEFINE_BIT_COUNT (ulong_bit_count, unsigned long)
     x |= (x >> i);
 
 static inline unsigned int
-ulong_length_in_bits (unsigned long x)
+ulong_length_in_bits (uintptr_t x)
 {
-  LENGTH_IN_BITS_32(SIZEOF_UNSIGNED_LONG)
-#if (SIZEOF_UNSIGNED_LONG >= 8)
+  LENGTH_IN_BITS_32(SIZEOF_UINTPTR_T)
+#if (SIZEOF_UINTPTR_T >= 8)
   LENGTH_IN_BITS_64
 #endif
   return (ulong_bit_count (x));
@@ -125,6 +125,6 @@ NAME (TYPE x)							\
 }
 
 DEFINE_FIRST_SET_BIT (uintmax_first_set_bit, uintmax_t, uintmax_length_in_bits)
-DEFINE_FIRST_SET_BIT (ulong_first_set_bit, unsigned long, ulong_length_in_bits)
+DEFINE_FIRST_SET_BIT (ulong_first_set_bit, uintptr_t, ulong_length_in_bits)
 
 #endif /* !defined(SCM_BITS_H_INCLUDED) */

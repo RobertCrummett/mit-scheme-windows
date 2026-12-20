@@ -52,15 +52,15 @@ USA.
 #  define GROW_PRIMITIVE_TABLE_HOOK(size) true
 #endif
 
-static prim_renumber_t * make_prim_renumber_1 (unsigned long);
+static prim_renumber_t * make_prim_renumber_1 (uintptr_t);
 static void free_prim_renumber (void *);
-static SCHEME_OBJECT * make_table_entry (unsigned long, SCHEME_OBJECT *);
-static unsigned long table_entry_length (unsigned long);
+static SCHEME_OBJECT * make_table_entry (uintptr_t, SCHEME_OBJECT *);
+static uintptr_t table_entry_length (uintptr_t);
 
 
 /* Exported variables: */
 
-unsigned long MAX_PRIMITIVE = 0;
+uintptr_t MAX_PRIMITIVE = 0;
 
 primitive_procedure_t * Primitive_Procedure_Table = 0;
 
@@ -115,7 +115,7 @@ initialization_error (const char * reason, const char * item)
   termination_init_error ();
 }
 
-static unsigned long prim_table_size = 0;
+static uintptr_t prim_table_size = 0;
 
 #define COPY_TABLE(table, static_table, elt_t, static_elt_t) do		\
 {									\
@@ -138,7 +138,7 @@ static unsigned long prim_table_size = 0;
 static void
 grow_primitive_tables (void)
 {
-  unsigned long new_size = (MAX_PRIMITIVE + (MAX_PRIMITIVE / 10));
+  uintptr_t new_size = (MAX_PRIMITIVE + (MAX_PRIMITIVE / 10));
   COPY_TABLE (Primitive_Arity_Table, Static_Primitive_Arity_Table, int, int);
   COPY_TABLE (Primitive_Count_Table, Static_Primitive_Count_Table, int, int);
   COPY_TABLE (Primitive_Name_Table,
@@ -162,7 +162,7 @@ static tree_node prim_procedure_tree = ((tree_node) NULL);
 void
 initialize_primitives (void)
 {
-  unsigned long counter;
+  uintptr_t counter;
 
   /* MAX_STATIC_PRIMITIVE is the index of the last primitive */
 
@@ -179,7 +179,7 @@ initialize_primitives (void)
 
   for (counter = 0; counter < N_PRIMITIVE_ALIASES; counter++)
   {
-    unsigned long index;
+    uintptr_t index;
     tree_node new;
     tree_node orig = (tree_lookup (prim_procedure_tree,
 				   primitive_aliases[counter].name));
@@ -222,7 +222,7 @@ declare_primitive_internal (bool override_p,
        const char * docstr)
 /* nargs_lo ignored, for now */
 {
-  unsigned long index;
+  uintptr_t index;
   SCHEME_OBJECT primitive;
   const char * ndocstr = docstr;
   tree_node prim = (tree_lookup (prim_procedure_tree, name));
@@ -396,18 +396,18 @@ make_prim_renumber (void)
 }
 
 static prim_renumber_t *
-make_prim_renumber_1 (unsigned long n_entries)
+make_prim_renumber_1 (uintptr_t n_entries)
 {
   prim_renumber_t * pr = (OS_malloc (sizeof (prim_renumber_t)));
-  (pr->internal) = (OS_malloc (n_entries * (sizeof (unsigned long))));
-  (pr->external) = (OS_malloc (n_entries * (sizeof (unsigned long))));
+  (pr->internal) = (OS_malloc (n_entries * (sizeof (uintptr_t))));
+  (pr->external) = (OS_malloc (n_entries * (sizeof (uintptr_t))));
   (pr->next_code) = 0;
   {
-    unsigned long i;
+    uintptr_t i;
     for (i = 0; (i < n_entries); i += 1)
       {
-	((pr->internal) [i]) = ULONG_MAX;
-	((pr->external) [i]) = ULONG_MAX;
+	((pr->internal) [i]) = UINTPTR_MAX;
+	((pr->external) [i]) = UINTPTR_MAX;
       }
   }
   transaction_record_action (tat_always, free_prim_renumber, pr);
@@ -426,9 +426,9 @@ free_prim_renumber (void * vpr)
 SCHEME_OBJECT
 renumber_primitive (SCHEME_OBJECT primitive, prim_renumber_t * pr)
 {
-  unsigned long old = (OBJECT_DATUM (primitive));
-  unsigned long new = ((pr->internal) [old]);
-  if (new == ULONG_MAX)
+  uintptr_t old = (OBJECT_DATUM (primitive));
+  uintptr_t new = ((pr->internal) [old]);
+  if (new == UINTPTR_MAX)
     {
       new = ((pr->next_code)++);
       ((pr->internal) [old]) = new;
@@ -437,11 +437,11 @@ renumber_primitive (SCHEME_OBJECT primitive, prim_renumber_t * pr)
   return (OBJECT_NEW_DATUM (primitive, new));
 }
 
-unsigned long
+uintptr_t
 renumbered_primitives_export_length (prim_renumber_t * pr)
 {
-  unsigned long result = 0;
-  unsigned long i;
+  uintptr_t result = 0;
+  uintptr_t i;
 
   for (i = 0; (i < (pr->next_code)); i += 1)
     result += (table_entry_length ((pr->external) [i]));
@@ -451,18 +451,18 @@ renumbered_primitives_export_length (prim_renumber_t * pr)
 void
 export_renumbered_primitives (SCHEME_OBJECT * start, prim_renumber_t * pr)
 {
-  unsigned long i;
+  uintptr_t i;
   for (i = 0; (i < (pr->next_code)); i += 1)
     start = (make_table_entry (((pr->external) [i]), start));
 }
 
 /* Like above, but export the whole table.  */
 
-unsigned long
+uintptr_t
 primitive_table_export_length (void)
 {
-  unsigned long result = 0;
-  unsigned long i;
+  uintptr_t result = 0;
+  uintptr_t i;
 
   for (i = 0; (i < MAX_PRIMITIVE); i += 1)
     result += (table_entry_length (i));
@@ -472,21 +472,21 @@ primitive_table_export_length (void)
 void
 export_primitive_table (SCHEME_OBJECT * start)
 {
-  unsigned long i;
+  uintptr_t i;
   for (i = 0; (i < MAX_PRIMITIVE); i += 1)
     start = (make_table_entry (i, start));
 }
 
 static SCHEME_OBJECT *
-make_table_entry (unsigned long code, SCHEME_OBJECT * start)
+make_table_entry (uintptr_t code, SCHEME_OBJECT * start)
 {
   static const char * null_string = "\0";
   const char * source
     = (((Primitive_Name_Table[code]) == 0)
        ? null_string
        : (Primitive_Name_Table[code]));
-  unsigned long n_chars = (strlen (source));
-  unsigned long n_words = (STRING_LENGTH_TO_GC_LENGTH (n_chars));
+  uintptr_t n_chars = (strlen (source));
+  uintptr_t n_words = (STRING_LENGTH_TO_GC_LENGTH (n_chars));
 
   (*start++) = (LONG_TO_FIXNUM (Primitive_Arity_Table[code]));
   (*start++) = (MAKE_OBJECT (TC_MANIFEST_NM_VECTOR, n_words));
@@ -495,8 +495,8 @@ make_table_entry (unsigned long code, SCHEME_OBJECT * start)
   return (start + n_words);
 }
 
-static unsigned long
-table_entry_length (unsigned long code)
+static uintptr_t
+table_entry_length (uintptr_t code)
 {
   return
     ((STRING_LENGTH_TO_GC_LENGTH (((Primitive_Name_Table[code]) == 0)
@@ -507,13 +507,13 @@ table_entry_length (unsigned long code)
 
 void
 import_primitive_table (SCHEME_OBJECT * entries,
-			unsigned long n_entries,
+			uintptr_t n_entries,
 			SCHEME_OBJECT * primitives)
 {
-  unsigned long i;
+  uintptr_t i;
   for (i = 0; (i < n_entries); i += 1)
     {
-      long arity = (FIXNUM_TO_LONG (*entries++));
+      intptr_t arity = (FIXNUM_TO_LONG (*entries++));
       SCHEME_OBJECT prim
 	= (find_primitive
 	   ((MAKE_POINTER_OBJECT (TC_CHARACTER_STRING, entries)),

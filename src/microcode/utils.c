@@ -34,18 +34,18 @@ USA.
 #include "bignmint.h"
 
 SCHEME_OBJECT * history_register;
-unsigned long prev_restore_history_offset;
+uintptr_t prev_restore_history_offset;
 
 static SCHEME_OBJECT copy_history (SCHEME_OBJECT);
-static void error_death (long, const char *) NORETURN;
+static void error_death (intptr_t, const char *) NORETURN;
 
 /* Helper procedures for setup_interrupt, which follows. */
 
-static unsigned long
-compute_interrupt_number (unsigned long masked_interrupts)
+static uintptr_t
+compute_interrupt_number (uintptr_t masked_interrupts)
 {
-  unsigned long interrupt_number = 0;
-  unsigned long bit_mask = 1;
+  uintptr_t interrupt_number = 0;
+  uintptr_t bit_mask = 1;
   while ((interrupt_number <= MAX_INTERRUPT_NUMBER)
 	 && ((masked_interrupts & bit_mask) == 0))
     {
@@ -55,9 +55,9 @@ compute_interrupt_number (unsigned long masked_interrupts)
   return (interrupt_number);
 }
 
-static unsigned long
+static uintptr_t
 compute_interrupt_handler_mask (SCHEME_OBJECT interrupt_masks,
-				unsigned long interrupt_number)
+				uintptr_t interrupt_number)
 {
   if ((VECTOR_P (interrupt_masks))
       && (interrupt_number <= (VECTOR_LENGTH (interrupt_masks))))
@@ -66,18 +66,18 @@ compute_interrupt_handler_mask (SCHEME_OBJECT interrupt_masks,
 	= (VECTOR_REF (interrupt_masks, interrupt_number));
       if ((INTEGER_P (mask)) && (integer_to_ulong_p (mask)))
 	/* Guarantee that the given interrupt is disabled.  */
-	return ((integer_to_ulong (mask)) &~ (1UL << interrupt_number));
+	return ((integer_to_ulong (mask)) &~ (UINTPTR_C (1) << interrupt_number));
     }
   return
     ((interrupt_number <= MAX_INTERRUPT_NUMBER)
-     ? ((1UL << interrupt_number) - 1)
+     ? ((UINTPTR_C (1) << interrupt_number) - 1)
      : GET_INT_MASK);
 }
 
 static void
-terminate_no_interrupt_handler (unsigned long masked_interrupts)
+terminate_no_interrupt_handler (uintptr_t masked_interrupts)
 {
-  outf_fatal ("\nInterrupts = %#08lx, Mask = %#08lx, Masked = %#08lx\n",
+  outf_fatal ("\nInterrupts = %#08" PRIxPTR ", Mask = %#08" PRIxPTR ", Masked = %#08" PRIxPTR "\n",
 	      GET_INT_CODE,
 	      GET_INT_MASK,
 	      masked_interrupts);
@@ -94,12 +94,12 @@ SCHEME_OBJECT
 initialize_interrupt_mask_vector (void)
 {
   SCHEME_OBJECT v = (make_vector ((MAX_INTERRUPT_NUMBER + 2), SHARP_F, false));
-  unsigned long interrupt_number = 0;
+  uintptr_t interrupt_number = 0;
   while (interrupt_number <= MAX_INTERRUPT_NUMBER)
     {
       VECTOR_SET (v,
 		  interrupt_number,
-		  (ulong_to_integer ((1UL << interrupt_number) - 1)));
+		  (ulong_to_integer ((UINTPTR_C (1) << interrupt_number) - 1)));
       interrupt_number += 1;
     }
   return (v);
@@ -109,13 +109,13 @@ initialize_interrupt_mask_vector (void)
    of the setup for calling the user's interrupt routines. */
 
 void
-setup_interrupt (unsigned long masked_interrupts)
+setup_interrupt (uintptr_t masked_interrupts)
 {
   SCHEME_OBJECT interrupt_handlers = SHARP_F;
   SCHEME_OBJECT interrupt_masks = SHARP_F;
-  unsigned long interrupt_number
+  uintptr_t interrupt_number
     = (compute_interrupt_number (masked_interrupts));
-  unsigned long interrupt_mask;
+  uintptr_t interrupt_mask;
   SCHEME_OBJECT interrupt_handler;
 
   if (!VECTOR_P (fixed_objects))
@@ -158,22 +158,22 @@ setup_interrupt (unsigned long masked_interrupts)
 /* Error processing utilities */
 
 void
-err_print (long error_code, outf_channel where)
+err_print (intptr_t error_code, outf_channel where)
 {
   const char * message
     = ((error_code <= MAX_ERROR)
        ? (Error_Names[error_code])
        : 0);
   if (message == 0)
-    outf (where, "Unknown error code %#lx.\n", error_code);
+    outf (where, "Unknown error code %#" PRIxPTR ".\n", error_code);
   else
-    outf (where, "Error code %#lx (%s).\n", error_code, message);
+    outf (where, "Error code %#" PRIxPTR " (%s).\n", error_code, message);
 }
 
-long death_blow;
+intptr_t death_blow;
 
 static void
-error_death (long code, const char * message)
+error_death (intptr_t code, const char * message)
 {
   death_blow = code;
   outf_fatal ("\nMicrocode Error: %s.\n", message);
@@ -212,7 +212,7 @@ void
 canonicalize_primitive_context (void)
 {
   SCHEME_OBJECT primitive = GET_PRIMITIVE;
-  unsigned long n_args;
+  uintptr_t n_args;
 
   assert (PRIMITIVE_P (primitive));
   n_args = (PRIMITIVE_N_ARGUMENTS (primitive));
@@ -262,7 +262,7 @@ back_out_of_primitive (void)
    invoked from compiled code. */
 
 void
-signal_error_from_primitive (long error_code)
+signal_error_from_primitive (intptr_t error_code)
 {
   PRIMITIVE_ABORT (error_code);
   /*NOTREACHED*/
@@ -278,7 +278,7 @@ signal_interrupt_from_primitive (void)
 void
 error_wrong_type_arg (int n)
 {
-  long error_code;
+  intptr_t error_code;
 
   switch (n)
     {
@@ -300,7 +300,7 @@ error_wrong_type_arg (int n)
 void
 error_bad_range_arg (int n)
 {
-  long error_code;
+  intptr_t error_code;
 
   switch (n)
     {
@@ -362,7 +362,7 @@ error_system_call (int code, enum syscall_names name)
   /*NOTREACHED*/
 }
 
-long
+intptr_t
 arg_integer (int arg_number)
 {
   SCHEME_OBJECT object = (ARG_REF (arg_number));
@@ -384,19 +384,19 @@ arg_integer_to_intmax (int arg_number)
   return (integer_to_intmax (object));
 }
 
-long
+intptr_t
 arg_nonnegative_integer (int arg_number)
 {
-  long result = (arg_integer (arg_number));
+  intptr_t result = (arg_integer (arg_number));
   if (result < 0)
     error_bad_range_arg (arg_number);
   return (result);
 }
 
-long
-arg_index_integer (int arg_number, long upper_limit)
+intptr_t
+arg_index_integer (int arg_number, intptr_t upper_limit)
 {
-  long result = (arg_integer (arg_number));
+  intptr_t result = (arg_integer (arg_number));
   if ((result < 0) || (result >= upper_limit))
     error_bad_range_arg (arg_number);
   return (result);
@@ -411,16 +411,16 @@ arg_index_integer_to_intmax (int arg_number, intmax_t upper_limit)
   return (result);
 }
 
-long
-arg_integer_in_range (int arg_number, long lower_limit, long upper_limit)
+intptr_t
+arg_integer_in_range (int arg_number, intptr_t lower_limit, intptr_t upper_limit)
 {
-  long result = (arg_integer (arg_number));
+  intptr_t result = (arg_integer (arg_number));
   if ((result < lower_limit) || (result >= upper_limit))
     error_bad_range_arg (arg_number);
   return (result);
 }
 
-unsigned long
+uintptr_t
 arg_ulong_integer (int arg_number)
 {
   SCHEME_OBJECT object = (ARG_REF (arg_number));
@@ -431,21 +431,21 @@ arg_ulong_integer (int arg_number)
   return (integer_to_ulong (object));
 }
 
-unsigned long
-arg_ulong_index_integer (int arg_number, unsigned long upper_limit)
+uintptr_t
+arg_ulong_index_integer (int arg_number, uintptr_t upper_limit)
 {
-  unsigned long result = (arg_ulong_integer (arg_number));
+  uintptr_t result = (arg_ulong_integer (arg_number));
   if (result >= upper_limit)
     error_bad_range_arg (arg_number);
   return (result);
 }
 
-unsigned long
+uintptr_t
 arg_ulong_integer_in_range (int arg_number,
-			    unsigned long lower_limit,
-			    unsigned long upper_limit)
+			    uintptr_t lower_limit,
+			    uintptr_t upper_limit)
 {
-  unsigned long result = (arg_ulong_integer (arg_number));
+  uintptr_t result = (arg_ulong_integer (arg_number));
   if (! ((result >= lower_limit) && (result < upper_limit)))
     error_bad_range_arg (arg_number);
   return (result);
@@ -497,7 +497,7 @@ arg_real_in_range (int arg_number, double lower_limit, double upper_limit)
    creators.  */
 
 uint32_t
-memory_hash (unsigned long length, const void * vp)
+memory_hash (uintptr_t length, const void * vp)
 {
   const uint8_t * scan = ((const uint8_t *) vp);
   const uint8_t * end = (scan + length);
@@ -595,7 +595,7 @@ initial_hash (void)
   SCHEME_OBJECT object = (VECTOR_REF (fixed_objects, FIXOBJ_INITIAL_HASH));
   if ((FIXNUM_P (object)) && (FIXNUM_TO_ULONG_P (object)))
     {
-      unsigned long value = (FIXNUM_TO_ULONG (object));
+      uintptr_t value = (FIXNUM_TO_ULONG (object));
       if (value <= UINT32_MAX)
         return ((uint32_t) value);
     }
@@ -661,7 +661,7 @@ interpreter_applicable_p (SCHEME_OBJECT object)
    two arguments: the error code and interrupt enables.  */
 
 void
-Do_Micro_Error (long error_code, bool from_pop_return_p)
+Do_Micro_Error (intptr_t error_code, bool from_pop_return_p)
 {
   SCHEME_OBJECT handler = SHARP_F;
 
@@ -804,7 +804,7 @@ make_dummy_history (void)
    and the offset is 0. */
 
 void
-save_history (unsigned long rc)
+save_history (uintptr_t rc)
 {
   Will_Push (HISTORY_SIZE);
   STACK_PUSH (SHARP_F);		/* Prev_Restore_History_Stacklet */
@@ -907,7 +907,7 @@ compiler_new_reduction (void)
 static SCHEME_OBJECT
 copy_history (SCHEME_OBJECT hist_obj)
 {
-  unsigned long space_left, vert_type, rib_type;
+  uintptr_t space_left, vert_type, rib_type;
   SCHEME_OBJECT new_hunk, * last_hunk, * hist_ptr, * orig_hist, temp;
   SCHEME_OBJECT * orig_rib, * source_rib, * rib_slot, * free;
 
@@ -1004,11 +1004,11 @@ primitive_apply_internal (SCHEME_OBJECT primitive)
        WITH-INTERRUPT-MASK.  */
     if (saved_stack != stack_pointer)
       {
-	unsigned long arity = (PRIMITIVE_N_ARGUMENTS (primitive));
+	uintptr_t arity = (PRIMITIVE_N_ARGUMENTS (primitive));
 	Print_Expression (primitive, "Stack bad after ");
-	outf_fatal ("\nStack was %#lx, now %#lx, #args=%lu.\n",
-		    ((unsigned long) saved_stack),
-		    ((unsigned long) stack_pointer),
+	outf_fatal ("\nStack was %#" PRIxPTR ", now %#" PRIxPTR ", #args=%" PRIuPTR ".\n",
+		    ((uintptr_t) saved_stack),
+		    ((uintptr_t) stack_pointer),
 		    arity);
 	Microcode_Termination (TERM_EXIT);
       }
@@ -1042,7 +1042,7 @@ record_primitive_entry (SCHEME_OBJECT primitive)
 	= (VECTOR_REF (fixed_objects, Primitive_Profiling_Table));
       if (VECTOR_P (table))
 	{
-	  unsigned long index = (OBJECT_DATUM (primitive));
+	  uintptr_t index = (OBJECT_DATUM (primitive));
 	  VECTOR_SET (table,
 		      index,
 		      (ulong_to_integer
@@ -1065,11 +1065,11 @@ Compiler_Get_Fixed_Objects (void)
 
 extern SCHEME_OBJECT Re_Enter_Interpreter (void);
 extern SCHEME_OBJECT C_call_scheme
-  (SCHEME_OBJECT, long, SCHEME_OBJECT *);
+  (SCHEME_OBJECT, intptr_t, SCHEME_OBJECT *);
 
 SCHEME_OBJECT
 C_call_scheme (SCHEME_OBJECT proc,
-       long n_args,
+       intptr_t n_args,
        SCHEME_OBJECT * argvec)
 {
   SCHEME_OBJECT primitive, prim_lexpr, * sp, result;
@@ -1096,7 +1096,7 @@ C_call_scheme (SCHEME_OBJECT proc,
 
    Will_Push ((2 * CONTINUATION_SIZE) + (n_args + STACK_ENV_EXTRA_SLOTS + 1));
     {
-      long i;
+      intptr_t i;
 
       SET_RC (RC_END_OF_COMPUTATION);
       SET_EXP (primitive);
@@ -1144,7 +1144,7 @@ set_ptr_register (unsigned int index, SCHEME_OBJECT * p)
 }
 
 void
-set_ulong_register (unsigned int index, unsigned long value)
+set_ulong_register (unsigned int index, uintptr_t value)
 {
   (Registers[index]) = ((SCHEME_OBJECT) value);
 }

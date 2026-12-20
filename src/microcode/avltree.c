@@ -68,7 +68,7 @@ update_height (tree_node tree)
 }
 
 static tree_node
-leaf_make (const char * name, unsigned long value)
+leaf_make (const char * name, uintptr_t value)
 {
   tree_node leaf = ((tree_node) (malloc (sizeof (struct tree_node_s))));
   if (leaf == 0)
@@ -143,7 +143,7 @@ rebalance_rite (tree_node tree)
 }
 
 tree_node
-tree_insert (tree_node tree, const char * name, unsigned long value)
+tree_insert (tree_node tree, const char * name, uintptr_t value)
 {
   if (tree == 0)
     return (leaf_make (name, value));
@@ -190,14 +190,14 @@ tree_lookup (tree_node tree, const char * name)
 }
 
 tree_node
-tree_build (unsigned long high, const char ** names, unsigned long value)
+tree_build (uintptr_t high, const char ** names, uintptr_t value)
 {
-  static long bias = 0;
+  static intptr_t bias = 0;
   if (high > 1)
     {
       tree_node tree;
-      long middle = (high / 2);
-      long next;
+      intptr_t middle = (high / 2);
+      intptr_t next;
 
       if ((high & 1) == 0)
 	{

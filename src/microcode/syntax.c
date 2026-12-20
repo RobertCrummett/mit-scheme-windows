@@ -134,8 +134,8 @@ unsigned char syntax_code_spec[13] =
 
 DEFINE_PRIMITIVE ("STRING->SYNTAX-ENTRY", Prim_string_to_syntax_entry, 1, 1, 0)
 {
-  unsigned long length;
-  unsigned long result;
+  uintptr_t length;
+  uintptr_t result;
   unsigned char * scan;
   PRIMITIVE_HEADER (1);
 
@@ -145,18 +145,18 @@ DEFINE_PRIMITIVE ("STRING->SYNTAX-ENTRY", Prim_string_to_syntax_entry, 1, 1, 0)
 
   if (length > 0)
     {
-      unsigned long c = (*scan++);
+      uintptr_t c = (*scan++);
       length -= 1;
       if (c >= 0200) error_bad_range_arg (1);
       result = (syntax_spec_code[c]);
       if (result == ILLEGAL) error_bad_range_arg (1);
     }
   else
-    result = ((unsigned long) syntaxcode_whitespace);
+    result = ((uintptr_t) syntaxcode_whitespace);
 
   if (length > 0)
     {
-      unsigned long c = (*scan++);
+      uintptr_t c = (*scan++);
       length -= 1;
       if (c != ' ') result |= (c << 4);
     }
@@ -212,7 +212,7 @@ DEFINE_PRIMITIVE ("CHAR->SYNTAX-CODE", Prim_char_to_syntax_code, 2, 2, 0)
   SCHEME_OBJECT group;							\
   unsigned char * start;						\
   unsigned char * first_char, * end;					\
-  long gap_length;							\
+  intptr_t gap_length;							\
   PRIMITIVE_HEADER (arity);						\
   CHECK_ARG (1, SYNTAX_TABLE_P);					\
   syntax_table = (ARG_REF (1));						\
@@ -244,7 +244,7 @@ DEFINE_PRIMITIVE ("CHAR->SYNTAX-CODE", Prim_char_to_syntax_code, 2, 2, 0)
     end += gap_length
 
 #define SCAN_LIST_INITIALIZATION(initialization)			\
-  long depth, min_depth;						\
+  intptr_t depth, min_depth;						\
   bool sexp_flag, math_exit;						\
   int c;								\
   initialization (7);							\
@@ -318,7 +318,7 @@ DEFINE_PRIMITIVE ("CHAR->SYNTAX-CODE", Prim_char_to_syntax_code, 2, 2, 0)
   quoted = false;							\
   while (true)								\
     {									\
-      long sentry;							\
+      intptr_t sentry;							\
       if (LEFT_END_P (scan))						\
 	break;								\
       READ_LEFT (scan, sentry);						\
@@ -366,7 +366,7 @@ DEFINE_PRIMITIVE ("SCAN-BACKWARD-PREFIX-CHARS", Prim_scan_backward_prefix_chars,
       LEFT_QUOTED_P (start, quoted);
       WIN_IF (quoted);
       {
-	long sentry = (PEEK_LEFT (start));
+	intptr_t sentry = (PEEK_LEFT (start));
 	WIN_IF (! (((SYNTAX_ENTRY_CODE (sentry)) == syntaxcode_quote)
 		   || (SYNTAX_ENTRY_PREFIX (sentry))));
       }
@@ -385,7 +385,7 @@ DEFINE_PRIMITIVE ("SCAN-FORWARD-PREFIX-CHARS", Prim_scan_forward_prefix_chars, 4
       RIGHT_QUOTED_P (start, quoted);
       WIN_IF (quoted);
       {
-	long sentry = (PEEK_RIGHT (start));
+	intptr_t sentry = (PEEK_RIGHT (start));
 	WIN_IF (! (((SYNTAX_ENTRY_CODE (sentry)) == syntaxcode_quote)
 		   || (SYNTAX_ENTRY_PREFIX (sentry))));
       }
@@ -413,7 +413,7 @@ DEFINE_PRIMITIVE ("SCAN-WORD-FORWARD", Prim_scan_word_forward, 4, 4, 0)
 
   while (true)
     {
-      long sentry;
+      intptr_t sentry;
       LOSE_IF_RIGHT_END (start);
       READ_RIGHT (start, sentry);
       if ((SYNTAX_ENTRY_CODE (sentry)) == syntaxcode_word)
@@ -433,7 +433,7 @@ DEFINE_PRIMITIVE ("SCAN-WORD-BACKWARD", Prim_scan_word_backward, 4, 4, 0)
 
   while (true)
     {
-      long sentry;
+      intptr_t sentry;
       LOSE_IF_LEFT_END (start);
       READ_LEFT (start, sentry);
       if ((SYNTAX_ENTRY_CODE (sentry)) == syntaxcode_word)
@@ -455,7 +455,7 @@ DEFINE_PRIMITIVE ("SCAN-LIST-FORWARD", Prim_scan_list_forward, 7, 7, 0)
 
   while (true)
     {
-      long sentry;
+      intptr_t sentry;
       LOSE_IF_RIGHT_END (start);
       c = (*start);
       READ_RIGHT (start, sentry);
@@ -591,7 +591,7 @@ DEFINE_PRIMITIVE ("SCAN-LIST-BACKWARD", Prim_scan_list_backward, 7, 7, 0)
 
   while (true)
     {
-      long sentry;
+      intptr_t sentry;
       LOSE_IF_LEFT_END (start);
       LEFT_QUOTED_P (start, quoted);
       if (quoted)
@@ -751,11 +751,11 @@ struct levelstruct { unsigned char * last, * previous; };
 
 DEFINE_PRIMITIVE ("SCAN-SEXPS-FORWARD", Prim_scan_sexps_forward, 7, 7, 0)
 {
-  long target_depth;
+  intptr_t target_depth;
   bool stop_before;
   SCHEME_OBJECT state_argument;
-  long depth = 0;
-  long in_string = -1;		/* -1 or delimiter character */
+  intptr_t depth = 0;
+  intptr_t in_string = -1;		/* -1 or delimiter character */
   /* Values of in_comment:
      0 = not in comment
      1 = in comment
@@ -769,7 +769,7 @@ DEFINE_PRIMITIVE ("SCAN-SEXPS-FORWARD", Prim_scan_sexps_forward, 7, 7, 0)
   struct levelstruct *level;
   struct levelstruct *level_end;
   int c = 0;
-  long sentry = 0;
+  intptr_t sentry = 0;
   SCHEME_OBJECT result;
   NORMAL_INITIALIZATION_FORWARD (7);
 

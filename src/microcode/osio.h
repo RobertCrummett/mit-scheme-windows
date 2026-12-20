@@ -65,9 +65,9 @@ extern size_t OS_channel_read_load_file
   (Tchannel channel, void * buffer, size_t nbytes);
 extern size_t OS_channel_write_dump_file
   (Tchannel channel, const void * buffer, size_t nbytes);
-extern long OS_channel_read
+extern intptr_t OS_channel_read
   (Tchannel channel, void * buffer, size_t nbytes);
-extern long OS_channel_write
+extern intptr_t OS_channel_write
   (Tchannel channel, const void * buffer, size_t nbytes);
 extern void OS_channel_write_string
   (Tchannel channel, const char * string);

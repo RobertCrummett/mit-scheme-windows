@@ -104,7 +104,7 @@ DEFINE_PRIMITIVE ("BIGNUM-REMAINDER", Prim_bignum_remainder, 2, 2, 0)
 
 static void
 listify_bignum_consumer (void * previous_cdr,
-       long digit)
+       intptr_t digit)
 {
   (* ((SCHEME_OBJECT *) previous_cdr)) =
     (cons ((LONG_TO_UNSIGNED_FIXNUM (digit)),
@@ -118,7 +118,7 @@ DEFINE_PRIMITIVE ("LISTIFY-BIGNUM", Prim_listify_bignum, 2, 2,
   CHECK_ARG (1, BIGNUM_P);
   {
     SCHEME_OBJECT bignum = (ARG_REF (1));
-    long radix =
+    intptr_t radix =
       (arg_integer_in_range (2, 2, (bignum_max_digit_stream_radix ())));
     if (BIGNUM_ZERO_P (bignum))
       PRIMITIVE_RETURN (cons ((LONG_TO_UNSIGNED_FIXNUM (0)), EMPTY_LIST));

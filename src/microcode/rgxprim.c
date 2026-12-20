@@ -57,7 +57,7 @@ extern int re_max_failures;
       if ((vector) != SHARP_F)						\
 	{								\
 	  int i;							\
-	  long index;							\
+	  intptr_t index;							\
 									\
 	  for (i = 0; (i < RE_NREGS); i += 1)				\
 	    {								\
@@ -138,7 +138,7 @@ DEFINE_PRIMITIVE ("RE-COMPILE-FASTMAP", Prim_re_compile_fastmap, 4, 4, 0)
 #define RE_SUBSTRING_PRIMITIVE(procedure)				\
 {									\
   SCHEME_OBJECT regexp;							\
-  long match_start, match_end, text_end;				\
+  intptr_t match_start, match_end, text_end;				\
   unsigned char * text;							\
   struct re_buffer buffer;						\
   struct re_registers registers;					\
@@ -182,7 +182,7 @@ DEFINE_PRIMITIVE ("RE-SEARCH-SUBSTRING-BACKWARD", Prim_re_search_substr_backward
 #define RE_BUFFER_PRIMITIVE(procedure)					\
 {									\
   SCHEME_OBJECT regexp, group;						\
-  long match_start, match_end, text_start, text_end, gap_start;		\
+  intptr_t match_start, match_end, text_start, text_end, gap_start;		\
   unsigned char * text;							\
   struct re_buffer buffer;						\
   struct re_registers registers;					\

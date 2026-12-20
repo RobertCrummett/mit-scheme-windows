@@ -53,19 +53,19 @@ USA.
    'RETURN_TO_SCHEME_CONTINUATION' (in the normal case) or
    'RETURN_TO_C' (in the error case).  */
 
-typedef long cache_handler_t (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
+typedef intptr_t cache_handler_t (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
 
 typedef struct
 {
   SCHEME_OBJECT * block_address;
   SCHEME_OBJECT * scan;
-  unsigned long n_sections;
+  uintptr_t n_sections;
   insn_t * return_address;
-  unsigned long n_linked_sections;
+  uintptr_t n_linked_sections;
   SCHEME_OBJECT * scan0;
   linkage_section_type_t type;
-  unsigned long n_entries;
-  unsigned long n_linked_entries;
+  uintptr_t n_entries;
+  uintptr_t n_linked_entries;
 } link_cc_state_t;
 
 /* Ways to bypass the interpreter.  Sync with:
@@ -124,47 +124,47 @@ SCHEME_OBJECT reflect_to_interface;
 static bool linking_cc_block_p = 0;
 
 static SCHEME_OBJECT make_compiler_utilities (void);
-static void open_stack_gap (unsigned long, unsigned long);
-static void close_stack_gap (unsigned long, unsigned long);
-static void recover_from_apply_error (SCHEME_OBJECT, unsigned long);
-static long link_remaining_sections (link_cc_state_t *);
+static void open_stack_gap (uintptr_t, uintptr_t);
+static void close_stack_gap (uintptr_t, uintptr_t);
+static void recover_from_apply_error (SCHEME_OBJECT, uintptr_t);
+static intptr_t link_remaining_sections (link_cc_state_t *);
 static void start_linking_cc_block (void);
 static void end_linking_cc_block (link_cc_state_t *);
 static void abort_linking_cc_block (void *);
 static void update_cache_after_link (link_cc_state_t *);
 static void start_linking_section (link_cc_state_t *);
-static long link_section (link_cc_state_t *);
+static intptr_t link_section (link_cc_state_t *);
 static bool link_section_handler
   (linkage_section_type_t, cache_handler_t **, bool *);
 static void back_out_of_link_section (link_cc_state_t *);
 static void restore_link_cc_state (link_cc_state_t *);
 static void count_linkage_sections
-  (SCHEME_OBJECT *, SCHEME_OBJECT *, unsigned long *, unsigned long *);
+  (SCHEME_OBJECT *, SCHEME_OBJECT *, uintptr_t *, uintptr_t *);
 static SCHEME_OBJECT read_linkage_sections
-  (SCHEME_OBJECT *, SCHEME_OBJECT *, unsigned long, unsigned long);
+  (SCHEME_OBJECT *, SCHEME_OBJECT *, uintptr_t, uintptr_t);
 static bool section_execute_p (SCHEME_OBJECT);
 static void compiler_interrupt_return_to_entry (void);
 static void setup_compiled_invocation_from_primitive
-  (SCHEME_OBJECT, unsigned long);
-static long setup_compiled_invocation (SCHEME_OBJECT, unsigned long);
-static long setup_lexpr_invocation
-  (SCHEME_OBJECT, unsigned long, unsigned long);
-static bool open_gap (unsigned long, unsigned long);
+  (SCHEME_OBJECT, uintptr_t);
+static intptr_t setup_compiled_invocation (SCHEME_OBJECT, uintptr_t);
+static intptr_t setup_lexpr_invocation
+  (SCHEME_OBJECT, uintptr_t, uintptr_t);
+static bool open_gap (uintptr_t, uintptr_t);
 static bool unlinked_section_start_p (SCHEME_OBJECT *, SCHEME_OBJECT *);
 static bool cc_block_address_closure_p (SCHEME_OBJECT *);
 static void write_uuo_link (SCHEME_OBJECT, SCHEME_OBJECT *);
-static long make_fake_uuo_link (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-static long make_trampoline
+static intptr_t make_fake_uuo_link (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+static intptr_t make_trampoline
   (SCHEME_OBJECT *, cc_entry_type_t *, trampoline_type_t, unsigned int, ...);
 static void make_trampoline_headers
-  (unsigned long, unsigned long,
-   SCHEME_OBJECT *, SCHEME_OBJECT *, unsigned long *);
+  (uintptr_t, uintptr_t,
+   SCHEME_OBJECT *, SCHEME_OBJECT *, uintptr_t *);
 static bool fill_trampoline
-  (SCHEME_OBJECT *, unsigned long, cc_entry_type_t *, trampoline_type_t);
-static long make_redirection_trampoline
+  (SCHEME_OBJECT *, uintptr_t, cc_entry_type_t *, trampoline_type_t);
+static intptr_t make_redirection_trampoline
   (SCHEME_OBJECT *, trampoline_type_t, SCHEME_OBJECT);
-static long make_apply_trampoline
-  (SCHEME_OBJECT *, trampoline_type_t, SCHEME_OBJECT, unsigned long);
+static intptr_t make_apply_trampoline
+  (SCHEME_OBJECT *, trampoline_type_t, SCHEME_OBJECT, uintptr_t);
 
 #ifndef UTILITY_RESULT_DEFINED
 #ifdef CMPINT_USE_STRUCS
@@ -230,7 +230,7 @@ extern c_func_t ASM_ENTRY_POINT (interface_to_scheme_return);
      ((CC_RETURN_ADDRESS_PTR (c_)), (CC_RETURN_ADDRESS_PC (c_))));	\
 } while (false)
 
-extern long ASM_ENTRY_POINT (C_to_interface) (insn_t *, insn_t *);
+extern intptr_t ASM_ENTRY_POINT (C_to_interface) (insn_t *, insn_t *);
 
 #else /* !CMPINT_USE_STRUCS */
 
@@ -259,7 +259,7 @@ extern long ASM_ENTRY_POINT (C_to_interface) (insn_t *, insn_t *);
 
 extern utility_result_t interface_to_C_hook;
 extern void ASM_ENTRY_POINT (C_to_interface) (insn_t *);
-long C_return_value;
+intptr_t C_return_value;
 
 #endif /* !CMPINT_USE_STRUCS */
 #endif /* !UTILITY_RESULT_DEFINED */
@@ -304,7 +304,7 @@ long C_return_value;
 #define SAVE_LAST_RETURN_CODE(code) do					\
 {									\
   {									\
-    long SLRC_offset							\
+    intptr_t SLRC_offset							\
       = (STACK_LOCATIVE_DIFFERENCE (stack_pointer, last_return_code));	\
     assert (SLRC_offset > 0);						\
     STACK_PUSH (LONG_TO_FIXNUM (SLRC_offset));				\
@@ -358,7 +358,7 @@ make_compiler_utilities (void)
 {
   SCHEME_OBJECT h1;
   SCHEME_OBJECT h2;
-  unsigned long n_words;
+  uintptr_t n_words;
   SCHEME_OBJECT * block;
 
   COMPILER_UTILITIES_HEADERS ((&h1), (&h2), (&n_words));
@@ -405,7 +405,7 @@ compiler_reset (SCHEME_OBJECT new_block)
   /* Called after a disk restore */
   SCHEME_OBJECT h1;
   SCHEME_OBJECT h2;
-  unsigned long n_words;
+  uintptr_t n_words;
   SCHEME_OBJECT * nbp;
 
   COMPILER_UTILITIES_HEADERS ((&h1), (&h2), (&n_words));
@@ -433,7 +433,7 @@ compiler_reset (SCHEME_OBJECT new_block)
 
 /* Main compiled-code entry points */
 
-#define DEFINE_SCHEME_ENTRY(pname) long pname (void)
+#define DEFINE_SCHEME_ENTRY(pname) intptr_t pname (void)
 
 DEFINE_SCHEME_ENTRY (enter_compiled_expression)
 {
@@ -455,9 +455,9 @@ DEFINE_SCHEME_ENTRY (enter_compiled_expression)
 
 DEFINE_SCHEME_ENTRY (apply_compiled_procedure)
 {
-  unsigned long n_args = (POP_APPLY_FRAME_HEADER ());
+  uintptr_t n_args = (POP_APPLY_FRAME_HEADER ());
   SCHEME_OBJECT procedure = (STACK_POP ());
-  long code = (setup_compiled_invocation (procedure, n_args));
+  intptr_t code = (setup_compiled_invocation (procedure, n_args));
   if (code != PRIM_DONE)
     return (code);
   JUMP_TO_CC_ENTRY (procedure);
@@ -510,14 +510,14 @@ bad:	STACK_PUSH (cont);
 }
 
 void
-guarantee_cc_return (unsigned long offset)
+guarantee_cc_return (uintptr_t offset)
 {
   if (CC_RETURN_P (STACK_REF (offset)))
     return;
   assert (RETURN_CODE_P (CONT_RET (offset)));
   if (CHECK_RETURN_CODE (RC_REENTER_COMPILED_CODE, offset))
     {
-      unsigned long lrc = (FIXNUM_TO_ULONG (CONT_EXP (offset)));
+      uintptr_t lrc = (FIXNUM_TO_ULONG (CONT_EXP (offset)));
       close_stack_gap (offset, CONTINUATION_SIZE);
       last_return_code = (STACK_LOC (offset + lrc));
       CHECK_LAST_RETURN_CODE ();
@@ -535,7 +535,7 @@ guarantee_cc_return (unsigned long offset)
 void
 guarantee_interp_return (void)
 {
-  unsigned long offset = (1 + (APPLY_FRAME_SIZE ()));
+  uintptr_t offset = (1 + (APPLY_FRAME_SIZE ()));
   if (RETURN_CODE_P (CONT_RET (offset)))
     return;
   assert (CC_RETURN_P (STACK_REF (offset)));
@@ -558,7 +558,7 @@ guarantee_interp_return (void)
 }
 
 static void
-open_stack_gap (unsigned long offset, unsigned long n_words)
+open_stack_gap (uintptr_t offset, uintptr_t n_words)
 {
   SCHEME_OBJECT * scan_from = (STACK_LOC (0));
   SCHEME_OBJECT * scan_end = (STACK_LOC (offset));
@@ -569,7 +569,7 @@ open_stack_gap (unsigned long offset, unsigned long n_words)
 }
 
 static void
-close_stack_gap (unsigned long offset, unsigned long n_words)
+close_stack_gap (uintptr_t offset, uintptr_t n_words)
 {
   SCHEME_OBJECT * scan_from = (STACK_LOC (offset));
   SCHEME_OBJECT * scan_end = (STACK_LOC (0));
@@ -580,7 +580,7 @@ close_stack_gap (unsigned long offset, unsigned long n_words)
 }
 
 static void
-recover_from_apply_error (SCHEME_OBJECT procedure, unsigned long n_args)
+recover_from_apply_error (SCHEME_OBJECT procedure, uintptr_t n_args)
 {
   STACK_PUSH (procedure);
   PUSH_APPLY_FRAME_HEADER (n_args);
@@ -597,46 +597,46 @@ recover_from_apply_error (SCHEME_OBJECT procedure, unsigned long n_args)
 void									\
 ASM_ENTRY_POINT (pname)							\
      (utility_result_t * DSU_result,					\
-      unsigned long ignore1,						\
-      unsigned long ignore2,						\
-      unsigned long ignore3,						\
-      unsigned long ignore4)
+      uintptr_t ignore1,						\
+      uintptr_t ignore2,						\
+      uintptr_t ignore3,						\
+      uintptr_t ignore4)
 
 #define DEFINE_SCHEME_UTILITY_1(pname, av1)				\
 void									\
 ASM_ENTRY_POINT (pname)							\
      (utility_result_t * DSU_result,					\
-      unsigned long av1##_raw,						\
-      unsigned long ignore2,						\
-      unsigned long ignore3,						\
-      unsigned long ignore4)
+      uintptr_t av1##_raw,						\
+      uintptr_t ignore2,						\
+      uintptr_t ignore3,						\
+      uintptr_t ignore4)
 
 #define DEFINE_SCHEME_UTILITY_2(pname, av1, av2)			\
 void									\
 ASM_ENTRY_POINT (pname)							\
      (utility_result_t * DSU_result,					\
-      unsigned long av1##_raw,						\
-      unsigned long av2##_raw,						\
-      unsigned long ignore3,						\
-      unsigned long ignore4)
+      uintptr_t av1##_raw,						\
+      uintptr_t av2##_raw,						\
+      uintptr_t ignore3,						\
+      uintptr_t ignore4)
 
 #define DEFINE_SCHEME_UTILITY_3(pname, av1, av2, av3)			\
 void									\
 ASM_ENTRY_POINT (pname)							\
      (utility_result_t * DSU_result,					\
-      unsigned long av1##_raw,						\
-      unsigned long av2##_raw,						\
-      unsigned long av3##_raw,						\
-      unsigned long ignore4)
+      uintptr_t av1##_raw,						\
+      uintptr_t av2##_raw,						\
+      uintptr_t av3##_raw,						\
+      uintptr_t ignore4)
 
 #define DEFINE_SCHEME_UTILITY_4(pname, av1, av2, av3, av4)		\
 void									\
 ASM_ENTRY_POINT (pname)							\
      (utility_result_t * DSU_result,					\
-      unsigned long av1##_raw,						\
-      unsigned long av2##_raw,						\
-      unsigned long av3##_raw,						\
-      unsigned long av4##_raw)
+      uintptr_t av1##_raw,						\
+      uintptr_t av2##_raw,						\
+      uintptr_t av3##_raw,						\
+      uintptr_t av4##_raw)
 
 #define DECLARE_UTILITY_ARG(at1, av1) at1 av1 = ((at1) av1##_raw)
 
@@ -654,15 +654,15 @@ ASM_ENTRY_POINT (pname)							\
 
 #define TAIL_CALL_1(pname, a1) do					\
 {									\
-  pname (DSU_result, ((unsigned long) (a1)), 0, 0, 0);			\
+  pname (DSU_result, ((uintptr_t) (a1)), 0, 0, 0);			\
   return;								\
 } while (false)
 
 #define TAIL_CALL_2(pname, a1, a2) do					\
 {									\
   pname (DSU_result,							\
-	 ((unsigned long) (a1)),					\
-	 ((unsigned long) (a2)),					\
+	 ((uintptr_t) (a1)),					\
+	 ((uintptr_t) (a2)),					\
 	 0,								\
 	 0);								\
   return;								\
@@ -671,7 +671,7 @@ ASM_ENTRY_POINT (pname)							\
 DEFINE_SCHEME_UTILITY_2 (comutil_apply, procedure, frame_size)
 {
   DECLARE_UTILITY_ARG (SCHEME_OBJECT, procedure);
-  DECLARE_UTILITY_ARG (unsigned long, frame_size);
+  DECLARE_UTILITY_ARG (uintptr_t, frame_size);
 
   while (1)
     switch (OBJECT_TYPE (procedure))
@@ -713,7 +713,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_apply, procedure, frame_size)
       invoke_compiled_entry:
       case TC_COMPILED_ENTRY:
 	{
-	  long code
+	  intptr_t code
 	    = (setup_compiled_invocation (procedure, (frame_size - 1)));
 	  if (code != PRIM_DONE)
 	    RETURN_TO_C (code);
@@ -756,7 +756,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_apply, procedure, frame_size)
 DEFINE_SCHEME_UTILITY_2 (comutil_lexpr_apply, address, n_args)
 {
   DECLARE_UTILITY_ARG (insn_t *, address);
-  DECLARE_UTILITY_ARG (unsigned long, n_args);
+  DECLARE_UTILITY_ARG (uintptr_t, n_args);
   cc_entry_type_t cet;
 
   if (! ((!read_cc_entry_type ((&cet), address))
@@ -768,7 +768,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_lexpr_apply, address, n_args)
       RETURN_TO_C (ERR_COMPILED_CODE_ERROR);
     }
   {
-    long code
+    intptr_t code
       = (setup_lexpr_invocation ((MAKE_CC_ENTRY (address)),
 				 n_args,
 				 ((cet.args.for_procedure.n_required)
@@ -814,7 +814,7 @@ DEFINE_SCHEME_UTILITY_1 (comutil_primitive_lexpr_apply, primitive)
 
 DEFINE_SCHEME_UTILITY_1 (comutil_error, frame_size)
 {
-  DECLARE_UTILITY_ARG (unsigned long, frame_size);
+  DECLARE_UTILITY_ARG (uintptr_t, frame_size);
   TAIL_CALL_2 (comutil_apply,
 	       (VECTOR_REF (fixed_objects, CC_ERROR_PROCEDURE)),
 	       frame_size);
@@ -837,7 +837,7 @@ DEFINE_SCHEME_UTILITY_4 (comutil_link,
   DECLARE_UTILITY_ARG (insn_t *, return_addr);
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, block_addr);
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, constant_addr);
-  DECLARE_UTILITY_ARG (unsigned long, n_sections);
+  DECLARE_UTILITY_ARG (uintptr_t, n_sections);
   link_cc_state_t s;
 
   (s.return_address) = return_addr;
@@ -848,7 +848,7 @@ DEFINE_SCHEME_UTILITY_4 (comutil_link,
 
   start_linking_cc_block ();
   {
-    long result = (link_remaining_sections (&s));
+    intptr_t result = (link_remaining_sections (&s));
     end_linking_cc_block (&s);
     if (result != PRIM_DONE)
       RETURN_TO_C (result);
@@ -862,7 +862,7 @@ DEFINE_SCHEME_UTILITY_4 (comutil_link,
 DEFINE_SCHEME_ENTRY (comp_link_caches_restart)
 {
   link_cc_state_t s;
-  long result;
+  intptr_t result;
 
   restore_link_cc_state (&s);
   SET_ENV (cc_block_environment (MAKE_CC_BLOCK (s.block_address)));
@@ -880,14 +880,14 @@ DEFINE_SCHEME_ENTRY (comp_link_caches_restart)
   ENTER_SCHEME_CONTINUATION (s.return_address);
 }
 
-static long
+static intptr_t
 link_remaining_sections (link_cc_state_t * s)
 {
   while ((s->n_linked_sections) < (s->n_sections))
     {
       start_linking_section (s);
       {
-	long result = (link_section (s));
+	intptr_t result = (link_section (s));
 	if (result != PRIM_DONE)
 	  return (result);
       }
@@ -950,18 +950,18 @@ start_linking_section (link_cc_state_t * s)
   }
 }
 
-static long
+static intptr_t
 link_section (link_cc_state_t * s)
 {
   SCHEME_OBJECT * scan1 = ((s->scan0) + 1);
   SCHEME_OBJECT * scan = (s->scan);
   SCHEME_OBJECT * block_address = (s->block_address);
-  unsigned long n_linked = (s->n_linked_entries);
-  unsigned long n_entries = (s->n_entries);
+  uintptr_t n_linked = (s->n_linked_entries);
+  uintptr_t n_entries = (s->n_entries);
   cache_handler_t * handler;
   bool execute_p;
-  unsigned long entry_size;
-  long result = PRIM_DONE;
+  uintptr_t entry_size;
+  intptr_t result = PRIM_DONE;
   DECLARE_RELOCATION_REFERENCE (ref);
 
   if (!link_section_handler ((s->type), (&handler), (&execute_p)))
@@ -1081,8 +1081,8 @@ cc_block_linkage_info (SCHEME_OBJECT block)
   SCHEME_OBJECT * const_addr
     = (VECTOR_LOC (block, (1 + (VECTOR_LENGTH (MAKE_POINTER_OBJECT (TC_VECTOR, (VECTOR_LOC (block, 0))))))));
   SCHEME_OBJECT * block_end = (CC_BLOCK_END (block));
-  unsigned long n_sections;
-  unsigned long n_words;
+  uintptr_t n_sections;
+  uintptr_t n_words;
 
   count_linkage_sections (const_addr, block_end, (&n_sections), (&n_words));
   Primitive_GC_If_Needed (n_words);
@@ -1092,8 +1092,8 @@ cc_block_linkage_info (SCHEME_OBJECT block)
 static void
 count_linkage_sections (SCHEME_OBJECT * const_addr,
 			SCHEME_OBJECT * block_end,
-			unsigned long * n_sections,
-			unsigned long * n_words)
+			uintptr_t * n_sections,
+			uintptr_t * n_words)
 {
   SCHEME_OBJECT * scan = const_addr;
   (*n_sections) = 0;
@@ -1101,7 +1101,7 @@ count_linkage_sections (SCHEME_OBJECT * const_addr,
   while (unlinked_section_start_p (scan, block_end))
     {
       SCHEME_OBJECT h = (*scan++);
-      unsigned long count = (linkage_section_count (h));
+      uintptr_t count = (linkage_section_count (h));
       (*n_sections) += 1;
       /* One word for sections vector, one word for vector header,
 	 one word for type, rest for names.  */
@@ -1116,8 +1116,8 @@ count_linkage_sections (SCHEME_OBJECT * const_addr,
 static SCHEME_OBJECT
 read_linkage_sections (SCHEME_OBJECT * const_addr,
 		       SCHEME_OBJECT * block_end,
-		       unsigned long n_sections,
-		       unsigned long n_words)
+		       uintptr_t n_sections,
+		       uintptr_t n_words)
 {
   SCHEME_OBJECT * scan = const_addr;
   SCHEME_OBJECT sections = (make_vector (n_sections, SHARP_F, false));
@@ -1131,7 +1131,7 @@ read_linkage_sections (SCHEME_OBJECT * const_addr,
       SCHEME_OBJECT * p = (VECTOR_LOC (section, 0));
       SCHEME_OBJECT * pe = (VECTOR_LOC (section, (VECTOR_LENGTH (section))));
 
-      (*p++) = (ULONG_TO_FIXNUM ((unsigned long) (linkage_section_type (h))));
+      (*p++) = (ULONG_TO_FIXNUM ((uintptr_t) (linkage_section_type (h))));
       if (section_execute_p (h))
 	{
 	  scan += OPERATOR_RELOCATION_OFFSET;
@@ -1276,7 +1276,7 @@ DEFINE_SCHEME_UTILITY_3 (comutil_assignment_trap,
   DECLARE_UTILITY_ARG (SCHEME_OBJECT, new_val);
   SCHEME_OBJECT cache = (MAKE_POINTER_OBJECT (CACHE_TYPE, cache_addr));
   SCHEME_OBJECT old_val;
-  long code = (compiler_assignment_trap (cache, new_val, (&old_val)));
+  intptr_t code = (compiler_assignment_trap (cache, new_val, (&old_val)));
   if (code != PRIM_DONE)
     {
       SCHEME_OBJECT sra = (MAKE_CC_RETURN (ret_addr));
@@ -1301,7 +1301,7 @@ DEFINE_SCHEME_ENTRY (comp_assignment_trap_restart)
     SCHEME_OBJECT environment = (STACK_POP ());
     SCHEME_OBJECT new_val = (STACK_POP ());
     SCHEME_OBJECT old_val;
-    long code = (assign_variable (environment, name, new_val, (&old_val)));
+    intptr_t code = (assign_variable (environment, name, new_val, (&old_val)));
     if (code != PRIM_DONE)
       {
 	STACK_PUSH (new_val);
@@ -1320,10 +1320,10 @@ DEFINE_SCHEME_UTILITY_3 (comutil_cache_lookup_apply,
 {
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, cache_addr);
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, block_addr);
-  DECLARE_UTILITY_ARG (unsigned long, frame_size);
+  DECLARE_UTILITY_ARG (uintptr_t, frame_size);
   SCHEME_OBJECT cache = (MAKE_POINTER_OBJECT (CACHE_TYPE, cache_addr));
   SCHEME_OBJECT value;
-  long code = (compiler_lookup_trap (cache, (&value)));
+  intptr_t code = (compiler_lookup_trap (cache, (&value)));
   if (code != PRIM_DONE)
     {
       SCHEME_OBJECT block = (MAKE_CC_BLOCK (block_addr));
@@ -1348,7 +1348,7 @@ DEFINE_SCHEME_ENTRY (comp_cache_lookup_apply_restart)
     SCHEME_OBJECT block = (STACK_POP ());
     SCHEME_OBJECT value;
     {
-      long code = (lookup_variable (environment, name, (&value)));
+      intptr_t code = (lookup_variable (environment, name, (&value)));
       if (code != PRIM_DONE)
 	{
 	  STACK_PUSH (block);
@@ -1377,7 +1377,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_lookup_trap, ret_addr, cache_addr)
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, cache_addr);
   SCHEME_OBJECT cache = (MAKE_POINTER_OBJECT (CACHE_TYPE, cache_addr));
   SCHEME_OBJECT val;
-  long code = (compiler_lookup_trap (cache, (&val)));
+  intptr_t code = (compiler_lookup_trap (cache, (&val)));
   if (code != PRIM_DONE)
     {
       SCHEME_OBJECT sra = (MAKE_CC_RETURN (ret_addr));
@@ -1399,7 +1399,7 @@ DEFINE_SCHEME_ENTRY (comp_lookup_trap_restart)
     SCHEME_OBJECT name = (STACK_POP ());
     SCHEME_OBJECT environment = (STACK_POP ());
     SCHEME_OBJECT val;
-    long code = (lookup_variable (environment, name, (&val)));
+    intptr_t code = (lookup_variable (environment, name, (&val)));
     if (code != PRIM_DONE)
       {
 	STACK_PUSH (environment);
@@ -1418,7 +1418,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_safe_lookup_trap, ret_addr, cache_addr)
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, cache_addr);
   SCHEME_OBJECT cache = (MAKE_POINTER_OBJECT (CACHE_TYPE, cache_addr));
   SCHEME_OBJECT val;
-  long code = (compiler_safe_lookup_trap (cache, (&val)));
+  intptr_t code = (compiler_safe_lookup_trap (cache, (&val)));
   if (code != PRIM_DONE)
     {
       SCHEME_OBJECT sra = (MAKE_CC_RETURN (ret_addr));
@@ -1440,7 +1440,7 @@ DEFINE_SCHEME_ENTRY (comp_safe_lookup_trap_restart)
     SCHEME_OBJECT name = (STACK_POP ());
     SCHEME_OBJECT environment = (STACK_POP ());
     SCHEME_OBJECT val;
-    long code = (safe_lookup_variable (environment, name, (&val)));
+    intptr_t code = (safe_lookup_variable (environment, name, (&val)));
     if (code != PRIM_DONE)
       {
 	STACK_PUSH (environment);
@@ -1459,7 +1459,7 @@ DEFINE_SCHEME_UTILITY_2 (comutil_unassigned_p_trap, ret_addr, cache_addr)
   DECLARE_UTILITY_ARG (SCHEME_OBJECT *, cache_addr);
   SCHEME_OBJECT cache = (MAKE_POINTER_OBJECT (CACHE_TYPE, cache_addr));
   SCHEME_OBJECT val;
-  long code = (compiler_unassigned_p_trap (cache, (&val)));
+  intptr_t code = (compiler_unassigned_p_trap (cache, (&val)));
   if (code != PRIM_DONE)
     {
       SCHEME_OBJECT sra = (MAKE_CC_RETURN (ret_addr));
@@ -1481,7 +1481,7 @@ DEFINE_SCHEME_ENTRY (comp_unassigned_p_trap_restart)
     SCHEME_OBJECT name = (STACK_POP ());
     SCHEME_OBJECT environment = (STACK_POP ());
     SCHEME_OBJECT val;
-    long code = (variable_unassigned_p (environment, name, (&val)));
+    intptr_t code = (variable_unassigned_p (environment, name, (&val)));
     if (code != PRIM_DONE)
       {
 	STACK_PUSH (environment);
@@ -1540,7 +1540,7 @@ DEFINE_SCHEME_ENTRY (comp_error_restart)
 }
 
 void
-apply_compiled_from_primitive (unsigned long n_args, SCHEME_OBJECT procedure)
+apply_compiled_from_primitive (uintptr_t n_args, SCHEME_OBJECT procedure)
 {
   while (true)
     {
@@ -1552,7 +1552,7 @@ apply_compiled_from_primitive (unsigned long n_args, SCHEME_OBJECT procedure)
 
 	case TC_ENTITY:
 	  {
-	    unsigned long frame_size = (n_args + 1);
+	    uintptr_t frame_size = (n_args + 1);
 	    SCHEME_OBJECT data = (MEMORY_REF (procedure, ENTITY_DATA));
 	    if ((VECTOR_P (data))
 		&& (frame_size < (VECTOR_LENGTH (data)))
@@ -1590,9 +1590,9 @@ apply_compiled_from_primitive (unsigned long n_args, SCHEME_OBJECT procedure)
 }
 
 void
-compiled_with_interrupt_mask (unsigned long old_mask,
+compiled_with_interrupt_mask (uintptr_t old_mask,
 			      SCHEME_OBJECT receiver,
-			      unsigned long new_mask)
+			      uintptr_t new_mask)
 {
   STACK_PUSH (ULONG_TO_FIXNUM (old_mask));
   PUSH_REFLECTION (REFLECT_CODE_RESTORE_INTERRUPT_MASK);
@@ -1609,9 +1609,9 @@ compiled_with_stack_marker (SCHEME_OBJECT thunk)
 
 static void
 setup_compiled_invocation_from_primitive (SCHEME_OBJECT procedure,
-					  unsigned long n_args)
+					  uintptr_t n_args)
 {
-  long code = (setup_compiled_invocation (procedure, n_args));
+  intptr_t code = (setup_compiled_invocation (procedure, n_args));
   if (code != PRIM_DONE)
     {
       if (code != PRIM_APPLY_INTERRUPT)
@@ -1629,12 +1629,12 @@ setup_compiled_invocation_from_primitive (SCHEME_OBJECT procedure,
    PRIM_DONE when successful, otherwise sets up the call frame for
    application by the interpreter and returns the appropriate code.  */
 
-static long
-setup_compiled_invocation (SCHEME_OBJECT procedure, unsigned long n_args)
+static intptr_t
+setup_compiled_invocation (SCHEME_OBJECT procedure, uintptr_t n_args)
 {
   cc_entry_type_t cet;
-  unsigned long n_min;
-  unsigned long n_max;
+  uintptr_t n_min;
+  uintptr_t n_max;
 
   if (read_cc_entry_type ((&cet), (CC_ENTRY_ADDRESS (procedure))))
     {
@@ -1670,10 +1670,10 @@ setup_compiled_invocation (SCHEME_OBJECT procedure, unsigned long n_args)
   return (PRIM_DONE);
 }
 
-static long
+static intptr_t
 setup_lexpr_invocation (SCHEME_OBJECT procedure,
-			unsigned long n_args,
-			unsigned long n_max)
+			uintptr_t n_args,
+			uintptr_t n_max)
 {
   if (n_args <= n_max)
     {
@@ -1686,7 +1686,7 @@ setup_lexpr_invocation (SCHEME_OBJECT procedure,
       return (PRIM_DONE);
     }
   {
-    unsigned long n_words = ((n_args - n_max) * 2);
+    uintptr_t n_words = ((n_args - n_max) * 2);
     if (GC_NEEDED_P (n_words))
       {
 	REQUEST_GC (n_words);
@@ -1698,7 +1698,7 @@ setup_lexpr_invocation (SCHEME_OBJECT procedure,
     SCHEME_OBJECT rest_arg = (MAKE_POINTER_OBJECT (TC_LIST, Free));
     SCHEME_OBJECT * p1 = (STACK_LOC (n_max));
     {
-      unsigned long i;
+      uintptr_t i;
       for (i = n_max; (i < n_args); i += 1)
 	{
 	  (Free[0]) = (STACK_LOCATIVE_POP (p1));
@@ -1710,7 +1710,7 @@ setup_lexpr_invocation (SCHEME_OBJECT procedure,
     (STACK_LOCATIVE_PUSH (p1)) = rest_arg;
     {
       SCHEME_OBJECT * p2 = (STACK_LOC (n_max));
-      unsigned long i;
+      uintptr_t i;
       for (i = 0; (i < n_max); i += 1)
 	(STACK_LOCATIVE_PUSH (p1)) = (STACK_LOCATIVE_PUSH (p2));
     }
@@ -1720,9 +1720,9 @@ setup_lexpr_invocation (SCHEME_OBJECT procedure,
 }
 
 static bool
-open_gap (unsigned long n_args, unsigned long n_needed)
+open_gap (uintptr_t n_args, uintptr_t n_needed)
 {
-  unsigned long n_defaults = (n_needed - n_args);
+  uintptr_t n_defaults = (n_needed - n_args);
 
   STACK_CHECK (n_defaults);
   if (PENDING_INTERRUPTS_P)
@@ -1751,7 +1751,7 @@ make_compiled_procedure_type (cc_entry_type_t * cet,
 }
 
 void
-make_compiled_continuation_type (cc_entry_type_t * cet, unsigned long offset)
+make_compiled_continuation_type (cc_entry_type_t * cet, uintptr_t offset)
 {
   (cet->marker) = CET_CONTINUATION;
   (cet->args.for_continuation.offset) = offset;
@@ -1788,7 +1788,7 @@ cc_entry_address_to_block_address (insn_t * entry)
       p -= (ceo.offset);
       if (! (ceo.continued_p))
 	{
-	  assert ((((unsigned long) p) % (sizeof (SCHEME_OBJECT))) == 0);
+	  assert ((((uintptr_t) p) % (sizeof (SCHEME_OBJECT))) == 0);
 	  assert (((SCHEME_OBJECT *) entry)
 		  < (CC_BLOCK_ADDR_END ((SCHEME_OBJECT *) p)));
 	  return ((SCHEME_OBJECT *) p);
@@ -1864,13 +1864,13 @@ unlinked_section_start_p (SCHEME_OBJECT * mp, SCHEME_OBJECT * end)
   return
     ((FIXNUM_P (marker))
      && (((OBJECT_DATUM (marker)) >> 16) < N_LINKAGE_SECTION_TYPES)
-     && ((mp + 1 + ((OBJECT_DATUM (marker)) & 0xFFFFUL)) < end));
+     && ((mp + 1 + ((OBJECT_DATUM (marker)) & UINTPTR_C (0xFFFF))) < end));
 }
 
 linkage_section_type_t
 linkage_section_type (SCHEME_OBJECT marker)
 {
-  unsigned long type = ((OBJECT_DATUM (marker)) >> 16);
+  uintptr_t type = ((OBJECT_DATUM (marker)) >> 16);
   assert (type < N_LINKAGE_SECTION_TYPES);
   return ((linkage_section_type_t) type);
 }
@@ -1880,11 +1880,11 @@ linkage_section_type (SCHEME_OBJECT marker)
 #  define UUO_COUNT_TO_WORDS(nc) ((nc) * UUO_LINK_SIZE)
 #endif
 
-unsigned long
+uintptr_t
 linkage_section_count (SCHEME_OBJECT marker)
 {
   linkage_section_type_t type = (linkage_section_type (marker));
-  unsigned long n_words = ((OBJECT_DATUM (marker)) & 0xFFFFUL);
+  uintptr_t n_words = ((OBJECT_DATUM (marker)) & UINTPTR_C (0xFFFF));
   return (((type == LINKAGE_SECTION_TYPE_OPERATOR)
 	   || (type == LINKAGE_SECTION_TYPE_GLOBAL_OPERATOR))
 	  ? (UUO_WORDS_TO_COUNT (n_words))
@@ -1892,9 +1892,9 @@ linkage_section_count (SCHEME_OBJECT marker)
 }
 
 SCHEME_OBJECT
-make_linkage_section_marker (linkage_section_type_t type, unsigned long count)
+make_linkage_section_marker (linkage_section_type_t type, uintptr_t count)
 {
-  unsigned long n_words;
+  uintptr_t n_words;
 
   assert (type < N_LINKAGE_SECTION_TYPES);
   n_words
@@ -1904,7 +1904,7 @@ make_linkage_section_marker (linkage_section_type_t type, unsigned long count)
        : count);
   assert (n_words < 0x10000);
   return (MAKE_OBJECT (TC_LINKAGE_SECTION,
-		       ((((unsigned long) (type)) << 16) | n_words)));
+		       ((((uintptr_t) (type)) << 16) | n_words)));
 }
 
 /* Procedures to destructure compiled entries and closures. */
@@ -1931,14 +1931,14 @@ cc_block_environment (SCHEME_OBJECT block)
    (not instruction units -- the debug data (.bci files) generated by
    the compiler specify address units).  */
 
-unsigned long
+uintptr_t
 cc_entry_to_block_offset (SCHEME_OBJECT entry)
 {
   return (((const uint8_t *) (CC_ENTRY_ADDRESS (entry)))
 	  - ((const uint8_t *) (cc_entry_to_block_address (entry))));
 }
 
-unsigned long
+uintptr_t
 cc_return_to_block_offset (SCHEME_OBJECT ret)
 {
   return (((const uint8_t *)
@@ -1985,7 +1985,7 @@ declare_compiled_code_block (SCHEME_OBJECT block)
 void
 write_variable_cache (SCHEME_OBJECT cache,
 		      SCHEME_OBJECT block,
-		      unsigned long offset)
+		      uintptr_t offset)
 {
   MEMORY_SET (block, offset, ((SCHEME_OBJECT) (OBJECT_ADDRESS (cache))));
 }
@@ -1993,7 +1993,7 @@ write_variable_cache (SCHEME_OBJECT cache,
 /* Get a compiled procedure from a cached operator reference. */
 
 SCHEME_OBJECT
-read_uuo_link (SCHEME_OBJECT block, unsigned long offset)
+read_uuo_link (SCHEME_OBJECT block, uintptr_t offset)
 {
   return
     (MAKE_CC_ENTRY (read_uuo_target_no_reloc (MEMORY_LOC (block, offset))));
@@ -2016,7 +2016,7 @@ SCHEME_OBJECT *
 compiled_closure_objects (SCHEME_OBJECT * block)
 {
   insn_t * start = (compiled_closure_start (block));
-  unsigned long count = (compiled_closure_count (block));
+  uintptr_t count = (compiled_closure_count (block));
 
   /* Skip to end of entries.  */
   while (count > 0)
@@ -2108,7 +2108,7 @@ encode_old_style_format_word (cc_entry_type_t * cet, uint16_t * fw_r)
 
     case CET_CONTINUATION:
       {
-	unsigned long n = (cet->args.for_continuation.offset);
+	uintptr_t n = (cet->args.for_continuation.offset);
 	if (! (n < 0x3000))
 	  return (true);
 	high = ((n & 0x7F) | 0x80);
@@ -2213,7 +2213,7 @@ DEFINE_TRAMPOLINE (comutil_reflect_to_interface)
 
     case REFLECT_CODE_INTERNAL_APPLY:
       {
-	unsigned long frame_size = (OBJECT_DATUM (STACK_POP ()));
+	uintptr_t frame_size = (OBJECT_DATUM (STACK_POP ()));
 	SCHEME_OBJECT procedure = (STACK_POP ());
 	TAIL_CALL_2 (comutil_apply, procedure, frame_size);
       }
@@ -2237,7 +2237,7 @@ DEFINE_TRAMPOLINE (comutil_reflect_to_interface)
 	}
       {
 	insn_t * addr;
-	long code = (do_bkpt_proceed (&addr));
+	intptr_t code = (do_bkpt_proceed (&addr));
 	if (code != PRIM_DONE)
 	  {
 	    STACK_PUSH (code);
@@ -2403,9 +2403,9 @@ DEFINE_TRAMPOLINE (comutil_operator_lookup_trap)
 {
   INIT_TRAMPOLINE_3 (cache, block, offset);
   SCHEME_OBJECT * cache_addr = (MEMORY_LOC (block, (OBJECT_DATUM (offset))));
-  unsigned long frame_size = (read_uuo_frame_size (cache_addr));
+  uintptr_t frame_size = (read_uuo_frame_size (cache_addr));
   SCHEME_OBJECT procedure;
-  long code = (compiler_operator_reference_trap (cache, (&procedure)));
+  intptr_t code = (compiler_operator_reference_trap (cache, (&procedure)));
   if (code != PRIM_DONE)
     {
       STACK_PUSH (MAKE_CC_ENTRY (read_uuo_target_no_reloc (cache_addr)));
@@ -2433,7 +2433,7 @@ DEFINE_SCHEME_ENTRY (comp_op_lookup_trap_restart)
     SCHEME_OBJECT * store
       = (trampoline_storage (cc_entry_to_block_address (STACK_POP ())));
     SCHEME_OBJECT block = (store[1]);
-    unsigned long offset = (OBJECT_DATUM (store[2]));
+    uintptr_t offset = (OBJECT_DATUM (store[2]));
     ENTER_SCHEME_ENTRY (read_uuo_target_no_reloc (MEMORY_LOC (block, offset)));
   }
 }
@@ -2441,16 +2441,16 @@ DEFINE_SCHEME_ENTRY (comp_op_lookup_trap_restart)
 /* make_uuo_link is called by C and initializes a compiled procedure
    cache at a location given by a block and an offset.  */
 
-long
+intptr_t
 make_uuo_link (SCHEME_OBJECT procedure,
 	       SCHEME_OBJECT cache,
 	       SCHEME_OBJECT block,
-	       unsigned long offset)
+	       uintptr_t offset)
 {
   SCHEME_OBJECT * cache_address = (MEMORY_LOC (block, offset));
-  unsigned long frame_size = (read_uuo_frame_size (cache_address));
+  uintptr_t frame_size = (read_uuo_frame_size (cache_address));
   trampoline_type_t kind;
-  long result;
+  intptr_t result;
   SCHEME_OBJECT trampoline;
 
   if (REFERENCE_TRAP_P (procedure))
@@ -2462,10 +2462,10 @@ make_uuo_link (SCHEME_OBJECT procedure,
     case TC_COMPILED_ENTRY:
       {
 	insn_t * entry = (CC_ENTRY_ADDRESS (procedure));
-	unsigned long nargs = (frame_size - 1);
+	uintptr_t nargs = (frame_size - 1);
 	cc_entry_type_t cet;
-	unsigned long nmin;
-	unsigned long nmax;
+	uintptr_t nmin;
+	uintptr_t nmax;
 
 	if ((read_cc_entry_type ((&cet), entry))
 	    || ((cet.marker) != CET_PROCEDURE))
@@ -2516,8 +2516,8 @@ make_uuo_link (SCHEME_OBJECT procedure,
 
     case TC_PRIMITIVE:
       {
-	long arity = (PRIMITIVE_ARITY (procedure));
-	if (arity == ((long) (frame_size - 1)))
+	intptr_t arity = (PRIMITIVE_ARITY (procedure));
+	if (arity == ((intptr_t) (frame_size - 1)))
 	  {
 	    kind = TRAMPOLINE_K_PRIMITIVE;
 	    frame_size = 0;
@@ -2542,17 +2542,17 @@ make_uuo_link (SCHEME_OBJECT procedure,
   return (result);
 }
 
-static long
+static intptr_t
 make_fake_uuo_link (SCHEME_OBJECT cache,
 		    SCHEME_OBJECT block,
-		    unsigned long offset)
+		    uintptr_t offset)
 {
   cc_entry_type_t cet;
   SCHEME_OBJECT trampoline;
 
   make_cc_entry_type ((&cet), CET_TRAMPOLINE);
   {
-    long result = (make_trampoline ((&trampoline),
+    intptr_t result = (make_trampoline ((&trampoline),
 				    (&cet),
 				    TRAMPOLINE_K_LOOKUP,
 				    3,
@@ -2569,7 +2569,7 @@ make_fake_uuo_link (SCHEME_OBJECT cache,
   return (PRIM_DONE);
 }
 
-long
+intptr_t
 coerce_to_compiled (SCHEME_OBJECT procedure,
 		    unsigned int arity,
 		    SCHEME_OBJECT * location)
@@ -2595,7 +2595,7 @@ coerce_to_compiled (SCHEME_OBJECT procedure,
 			   (ULONG_TO_FIXNUM (arity + 1))));
 }
 
-static long
+static intptr_t
 make_trampoline (SCHEME_OBJECT * slot,
 		 cc_entry_type_t * cet,
 		 trampoline_type_t kind,
@@ -2604,7 +2604,7 @@ make_trampoline (SCHEME_OBJECT * slot,
 {
   SCHEME_OBJECT h1;
   SCHEME_OBJECT h2;
-  unsigned long n_words;
+  uintptr_t n_words;
   SCHEME_OBJECT * block;
 
   make_trampoline_headers (1, n_values, (&h1), (&h2), (&n_words));
@@ -2636,12 +2636,12 @@ make_trampoline (SCHEME_OBJECT * slot,
 }
 
 static void
-make_trampoline_headers (unsigned long n_entries, unsigned long n_store,
+make_trampoline_headers (uintptr_t n_entries, uintptr_t n_store,
 			 SCHEME_OBJECT * h1_r, SCHEME_OBJECT * h2_r,
-			 unsigned long * n_words_r)
+			 uintptr_t * n_words_r)
 {
-  unsigned long n1 = (trampoline_entry_size (n_entries));
-  unsigned long n2 = (1 + n1 + n_store);
+  uintptr_t n1 = (trampoline_entry_size (n_entries));
+  uintptr_t n2 = (1 + n1 + n_store);
   (*h1_r) = (MAKE_OBJECT (TC_TRAMPOLINE_HEADER, n2));
   (*h2_r) = (MAKE_OBJECT (TC_MANIFEST_NM_VECTOR, n1));
   (*n_words_r) = (1 + n2);
@@ -2649,7 +2649,7 @@ make_trampoline_headers (unsigned long n_entries, unsigned long n_store,
 
 static bool
 fill_trampoline (SCHEME_OBJECT * block,
-		 unsigned long index,
+		 uintptr_t index,
 		 cc_entry_type_t * cet,
 		 trampoline_type_t kind)
 {
@@ -2682,7 +2682,7 @@ trampoline_storage (SCHEME_OBJECT * block)
   return (block + 2 + (OBJECT_DATUM (block[1])));
 }
 
-static long
+static intptr_t
 make_redirection_trampoline (SCHEME_OBJECT * slot,
 			     trampoline_type_t kind,
 			     SCHEME_OBJECT procedure)
@@ -2692,11 +2692,11 @@ make_redirection_trampoline (SCHEME_OBJECT * slot,
   return (make_trampoline (slot, (&cet), kind, 1, procedure));
 }
 
-static long
+static intptr_t
 make_apply_trampoline (SCHEME_OBJECT * slot,
 		       trampoline_type_t kind,
 		       SCHEME_OBJECT procedure,
-		       unsigned long frame_size)
+		       uintptr_t frame_size)
 {
   cc_entry_type_t cet;
   make_cc_entry_type ((&cet), CET_TRAMPOLINE);
@@ -2758,7 +2758,7 @@ bkpt_proceed (insn_t * ep, SCHEME_OBJECT handle, SCHEME_OBJECT state)
   return (UNSPECIFIC);
 }
 
-long
+intptr_t
 do_bkpt_proceed (insn_t ** addr_r)
 {
   return (ERR_EXTERNAL_RETURN);
@@ -2907,7 +2907,7 @@ utility_proc_t * utility_table [] =
   comutil_compiled_closure_bkpt			/* 0x3d */
 };
 
-unsigned long max_trampoline
+uintptr_t max_trampoline
   = ((sizeof (utility_table)) / (sizeof (utility_proc_t *)));
 
 /* Support for trap handling. */
@@ -2919,32 +2919,32 @@ utility_index_to_name (unsigned int index)
 }
 
 int
-pc_to_utility_index (unsigned long pc)
+pc_to_utility_index (uintptr_t pc)
 {
   return (-1);
 }
 
 static unsigned int n_builtins = 0;
 static unsigned int s_builtins = 0;
-static unsigned long * builtins = 0;
+static uintptr_t * builtins = 0;
 static const char ** builtin_names = 0;
 
 void
-declare_builtin (unsigned long builtin, const char * name)
+declare_builtin (uintptr_t builtin, const char * name)
 {
   if (n_builtins == s_builtins)
     {
       if (s_builtins == 0)
 	{
 	  s_builtins = 30;
-	  builtins = (malloc (s_builtins * (sizeof (unsigned long))));
+	  builtins = (malloc (s_builtins * (sizeof (uintptr_t))));
 	  builtin_names = (malloc (s_builtins * (sizeof (char *))));
 	}
       else
 	{
 	  s_builtins += s_builtins;
 	  builtins
-	    = (realloc (builtins, (s_builtins * (sizeof (unsigned long)))));
+	    = (realloc (builtins, (s_builtins * (sizeof (uintptr_t)))));
 	  builtin_names
 	    = (realloc (builtin_names, (s_builtins * (sizeof (char *)))));
 	}
@@ -2997,7 +2997,7 @@ builtin_index_to_name (unsigned int index)
 }
 
 int
-pc_to_builtin_index (unsigned long pc)
+pc_to_builtin_index (uintptr_t pc)
 {
   if (! ((builtins != 0)
 	 && (n_builtins > 0)
@@ -3024,7 +3024,7 @@ pc_to_builtin_index (unsigned long pc)
 #ifdef __WIN32__
 #include "ntscmlib.h"
 
-extern unsigned long * win32_catatonia_block;
+extern uintptr_t * win32_catatonia_block;
 
 #ifndef REGBLOCK_LENGTH
 #  define REGBLOCK_LENGTH REGBLOCK_MINIMUM_LENGTH
@@ -3033,13 +3033,13 @@ extern unsigned long * win32_catatonia_block;
 typedef struct register_storage
 {
   /* The following must be allocated consecutively */
-  unsigned long catatonia_block [3];
+  uintptr_t catatonia_block [3];
   void * Regstart [32];		/* Negative byte offsets from &Registers[0] */
   SCHEME_OBJECT Registers [REGBLOCK_LENGTH];
 } REGMEM;
 
 SCHEME_OBJECT * RegistersPtr = 0;
-unsigned long * win32_catatonia_block = 0;
+uintptr_t * win32_catatonia_block = 0;
 static REGMEM regmem;
 
 void

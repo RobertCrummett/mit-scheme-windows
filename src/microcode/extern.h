@@ -43,14 +43,14 @@ USA.
 
 #define GET_REG_O(i) (Registers[REGBLOCK_##i])
 #define GET_REG_P(i) ((SCHEME_OBJECT *) (Registers[REGBLOCK_##i]))
-#define GET_REG_N(i) ((unsigned long) (Registers[REGBLOCK_##i]))
+#define GET_REG_N(i) ((uintptr_t) (Registers[REGBLOCK_##i]))
 
 #define SET_REG_O(i, v) ((Registers[REGBLOCK_##i]) = (v))
 #define SET_REG_P(i, v) (set_ptr_register ((REGBLOCK_##i), (v)))
 #define SET_REG_N(i, v) (set_ulong_register ((REGBLOCK_##i), (v)))
 
 extern void set_ptr_register (unsigned int, SCHEME_OBJECT *);
-extern void set_ulong_register (unsigned int, unsigned long);
+extern void set_ulong_register (unsigned int, uintptr_t);
 
 #define GET_MEMTOP		GET_REG_P (MEMTOP)
 #define GET_INT_MASK		GET_REG_N (INT_MASK)
@@ -162,14 +162,14 @@ extern SCHEME_OBJECT * last_return_code;
 extern SCHEME_OBJECT fixed_objects;
 
 extern SCHEME_OBJECT ephemeron_array;
-extern unsigned long ephemeron_count;
+extern uintptr_t ephemeron_count;
 
 extern const char * CONT_PRINT_RETURN_MESSAGE;
 extern const char * CONT_PRINT_EXPR_MESSAGE;
 extern const char * RESTORE_CONT_RETURN_MESSAGE;
 extern const char * RESTORE_CONT_EXPR_MESSAGE;
 
-extern unsigned long MAX_RETURN;
+extern uintptr_t MAX_RETURN;
 
 extern const char * Return_Names [];
 extern const char * type_names [];
@@ -188,37 +188,37 @@ extern const char * OS_Variant;
 extern struct obstack scratch_obstack;
 extern struct obstack ffi_obstack;
 
-extern unsigned long n_heap_blocks;
-extern unsigned long n_constant_blocks;
-extern unsigned long n_stack_blocks;
+extern uintptr_t n_heap_blocks;
+extern uintptr_t n_constant_blocks;
+extern uintptr_t n_stack_blocks;
 
 extern SCHEME_OBJECT * memory_block_start;
 extern SCHEME_OBJECT * memory_block_end;
 
-extern unsigned long heap_reserved;
+extern uintptr_t heap_reserved;
 
 /* Amount of space needed when GC requested */
-extern unsigned long gc_space_needed;
+extern uintptr_t gc_space_needed;
 
 /* Number of new ephemerons requested from the GC.  */
-extern unsigned long n_ephemerons_requested;
+extern uintptr_t n_ephemerons_requested;
 extern bool ephemeron_request_hard_p;
 
 /* Arithmetic utilities */
 extern SCHEME_OBJECT Mul (SCHEME_OBJECT, SCHEME_OBJECT);
-extern long fixnum_to_long (SCHEME_OBJECT);
+extern intptr_t fixnum_to_long (SCHEME_OBJECT);
 extern SCHEME_OBJECT double_to_fixnum (double);
 extern bool integer_to_long_p (SCHEME_OBJECT);
-extern long integer_to_long (SCHEME_OBJECT);
+extern intptr_t integer_to_long (SCHEME_OBJECT);
 extern bool integer_to_intmax_p (SCHEME_OBJECT);
 extern intmax_t integer_to_intmax (SCHEME_OBJECT);
-extern SCHEME_OBJECT long_to_integer (long);
+extern SCHEME_OBJECT long_to_integer (intptr_t);
 extern SCHEME_OBJECT intmax_to_integer (intmax_t);
 extern bool integer_to_ulong_p (SCHEME_OBJECT);
-extern unsigned long integer_to_ulong (SCHEME_OBJECT);
+extern uintptr_t integer_to_ulong (SCHEME_OBJECT);
 extern bool integer_to_uintmax_p (SCHEME_OBJECT);
 extern uintmax_t integer_to_uintmax (SCHEME_OBJECT);
-extern SCHEME_OBJECT ulong_to_integer (unsigned long);
+extern SCHEME_OBJECT ulong_to_integer (uintptr_t);
 extern SCHEME_OBJECT uintmax_to_integer (uintmax_t);
 extern bool integer_to_double_p (SCHEME_OBJECT);
 extern double integer_to_double (SCHEME_OBJECT);
@@ -267,57 +267,57 @@ extern SCHEME_OBJECT integer_bitwise_eqv (SCHEME_OBJECT, SCHEME_OBJECT);
 extern SCHEME_OBJECT integer_bitwise_orc2 (SCHEME_OBJECT, SCHEME_OBJECT);
 extern SCHEME_OBJECT integer_bitwise_orc1 (SCHEME_OBJECT, SCHEME_OBJECT);
 extern SCHEME_OBJECT integer_bitwise_nand (SCHEME_OBJECT, SCHEME_OBJECT);
-extern SCHEME_OBJECT integer_nonnegative_one_bits (unsigned long, unsigned long);
-extern SCHEME_OBJECT integer_negative_zero_bits (unsigned long, unsigned long);
-extern SCHEME_OBJECT integer_shift_left (SCHEME_OBJECT, unsigned long);
-extern SCHEME_OBJECT integer_shift_right (SCHEME_OBJECT, unsigned long);
+extern SCHEME_OBJECT integer_nonnegative_one_bits (uintptr_t, uintptr_t);
+extern SCHEME_OBJECT integer_negative_zero_bits (uintptr_t, uintptr_t);
+extern SCHEME_OBJECT integer_shift_left (SCHEME_OBJECT, uintptr_t);
+extern SCHEME_OBJECT integer_shift_right (SCHEME_OBJECT, uintptr_t);
 
 extern SCHEME_OBJECT double_to_flonum (double);
 extern bool real_number_to_double_p (SCHEME_OBJECT);
 extern double real_number_to_double (SCHEME_OBJECT);
 
 /* Character utilities */
-extern long char_downcase (long);
-extern long char_upcase (long);
+extern intptr_t char_downcase (intptr_t);
+extern intptr_t char_upcase (intptr_t);
 
 /* Allocation utilities */
 extern SCHEME_OBJECT cons (SCHEME_OBJECT, SCHEME_OBJECT);
-extern SCHEME_OBJECT system_pair_cons (long, SCHEME_OBJECT, SCHEME_OBJECT);
+extern SCHEME_OBJECT system_pair_cons (intptr_t, SCHEME_OBJECT, SCHEME_OBJECT);
 extern SCHEME_OBJECT hunk3_cons (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT);
 extern SCHEME_OBJECT allocate_vector
-  (unsigned int, unsigned int, unsigned long, SCHEME_OBJECT **);
+  (unsigned int, unsigned int, uintptr_t, SCHEME_OBJECT **);
 extern SCHEME_OBJECT allocate_non_marked_vector
-  (unsigned int, unsigned long, bool);
+  (unsigned int, uintptr_t, bool);
 extern SCHEME_OBJECT allocate_marked_vector
-  (unsigned int, unsigned long, bool);
-extern SCHEME_OBJECT make_vector (unsigned long, SCHEME_OBJECT, bool);
+  (unsigned int, uintptr_t, bool);
+extern SCHEME_OBJECT make_vector (uintptr_t, SCHEME_OBJECT, bool);
 extern SCHEME_OBJECT record_applicator (SCHEME_OBJECT);
-extern SCHEME_OBJECT allocate_string (unsigned long);
-extern SCHEME_OBJECT allocate_string_no_gc (unsigned long);
-extern SCHEME_OBJECT memory_to_string (unsigned long, const void *);
-extern SCHEME_OBJECT memory_to_string_no_gc (unsigned long, const void *);
+extern SCHEME_OBJECT allocate_string (uintptr_t);
+extern SCHEME_OBJECT allocate_string_no_gc (uintptr_t);
+extern SCHEME_OBJECT memory_to_string (uintptr_t, const void *);
+extern SCHEME_OBJECT memory_to_string_no_gc (uintptr_t, const void *);
 extern SCHEME_OBJECT char_pointer_to_string (const char *);
 extern SCHEME_OBJECT char_pointer_to_string_no_gc (const char *);
-extern unsigned char * string_to_char_pointer (SCHEME_OBJECT, unsigned long *);
-extern uint8_t * arg_bytevector (int, unsigned long *);
-extern SCHEME_OBJECT allocate_bytevector (unsigned long);
-extern SCHEME_OBJECT memory_to_bytevector (unsigned long, const void *);
-extern SCHEME_OBJECT allocate_bit_string (unsigned long);
+extern unsigned char * string_to_char_pointer (SCHEME_OBJECT, uintptr_t *);
+extern uint8_t * arg_bytevector (int, uintptr_t *);
+extern SCHEME_OBJECT allocate_bytevector (uintptr_t);
+extern SCHEME_OBJECT memory_to_bytevector (uintptr_t, const void *);
+extern SCHEME_OBJECT allocate_bit_string (uintptr_t);
 extern const char * arg_symbol (int);
 extern const char * arg_interned_symbol (int);
 extern SCHEME_OBJECT intern_symbol (SCHEME_OBJECT);
 extern SCHEME_OBJECT string_to_symbol (SCHEME_OBJECT);
 extern SCHEME_OBJECT char_pointer_to_symbol (const char *);
-extern SCHEME_OBJECT memory_to_symbol (unsigned long, const void *);
-extern SCHEME_OBJECT find_symbol (unsigned long, const char *);
+extern SCHEME_OBJECT memory_to_symbol (uintptr_t, const void *);
+extern SCHEME_OBJECT find_symbol (uintptr_t, const char *);
 extern void strengthen_symbol (SCHEME_OBJECT);
 extern void weaken_symbol (SCHEME_OBJECT);
-extern unsigned long compute_extra_ephemeron_space (unsigned long);
-extern void guarantee_extra_ephemeron_space (unsigned long);
+extern uintptr_t compute_extra_ephemeron_space (uintptr_t);
+extern void guarantee_extra_ephemeron_space (uintptr_t);
 
 /* Hashing */
 
-extern uint32_t memory_hash (unsigned long, const void *);
+extern uint32_t memory_hash (uintptr_t, const void *);
 extern bool hashable_object_p (SCHEME_OBJECT);
 extern uint32_t hash_object (SCHEME_OBJECT);
 extern uint32_t initial_hash (void);
@@ -337,34 +337,34 @@ extern bool interpreter_applicable_p (SCHEME_OBJECT);
 extern void add_reload_cleanup (void (*) (void));
 extern void execute_reload_cleanups (void);
 extern void clear_bit_string (SCHEME_OBJECT);
-extern void bit_string_set (SCHEME_OBJECT, long, int);
-extern unsigned char * lookup_external_string (SCHEME_OBJECT, unsigned long *);
+extern void bit_string_set (SCHEME_OBJECT, intptr_t, int);
+extern unsigned char * lookup_external_string (SCHEME_OBJECT, uintptr_t *);
 
 /* Memory management utilities */
 extern bool object_in_constant_space_p (SCHEME_OBJECT);
-extern SCHEME_OBJECT * copy_to_constant_space (SCHEME_OBJECT *, unsigned long);
+extern SCHEME_OBJECT * copy_to_constant_space (SCHEME_OBJECT *, uintptr_t);
 
-extern void setup_memory (unsigned long, unsigned long, unsigned long);
+extern void setup_memory (uintptr_t, uintptr_t, uintptr_t);
 extern void reset_memory (void);
 
 /* Utilities for primitives */
 
 typedef struct
 {
-  unsigned long * internal;
-  unsigned long * external;
-  unsigned long next_code;
+  uintptr_t * internal;
+  uintptr_t * external;
+  uintptr_t next_code;
 } prim_renumber_t;
 
 extern prim_renumber_t * make_prim_renumber (void);
 extern SCHEME_OBJECT renumber_primitive (SCHEME_OBJECT, prim_renumber_t *);
-extern unsigned long renumbered_primitives_export_length (prim_renumber_t *);
+extern uintptr_t renumbered_primitives_export_length (prim_renumber_t *);
 extern void export_renumbered_primitives (SCHEME_OBJECT *, prim_renumber_t *);
-extern unsigned long primitive_table_export_length (void);
+extern uintptr_t primitive_table_export_length (void);
 extern void export_primitive_table (SCHEME_OBJECT *);
 
 extern void import_primitive_table
-  (SCHEME_OBJECT *, unsigned long, SCHEME_OBJECT *);
+  (SCHEME_OBJECT *, uintptr_t, SCHEME_OBJECT *);
 
 extern void initialize_primitives (void);
 extern SCHEME_OBJECT make_primitive (const char *, int);
@@ -383,13 +383,13 @@ extern void termination_gc_out_of_space (void) NORETURN;
 extern void termination_eof (void) NORETURN;
 extern void termination_signal (const char * signal_name) NORETURN;
 
-extern void setup_interrupt (unsigned long);
+extern void setup_interrupt (uintptr_t);
 extern void preserve_interrupt_mask (void);
 extern void canonicalize_primitive_context (void);
 extern void back_out_of_primitive (void);
 
 extern void Interpret (void);
-extern void Do_Micro_Error (long, bool);
+extern void Do_Micro_Error (intptr_t, bool);
 extern void Stack_Death (void) NORETURN;
 extern SCHEME_OBJECT * control_point_start (SCHEME_OBJECT);
 extern SCHEME_OBJECT * control_point_end (SCHEME_OBJECT);

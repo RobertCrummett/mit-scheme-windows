@@ -31,7 +31,7 @@ USA.
 #include "prims.h"
 #include <ctype.h>
 
-long
+intptr_t
 arg_ascii_char (int n)
 {
   CHECK_ARG (n, CHARACTER_P);
@@ -43,7 +43,7 @@ arg_ascii_char (int n)
   }
 }
 
-long
+intptr_t
 arg_ascii_integer (int n)
 {
   return (arg_index_integer (n, MAX_ASCII));
@@ -92,14 +92,14 @@ DEFINE_PRIMITIVE ("INTEGER->CHAR", Prim_integer_to_char, 1, 1, 0)
     (MAKE_OBJECT (TC_CHARACTER, (arg_index_integer (1, MAX_MIT_ASCII))));
 }
 
-long
-char_downcase (long c)
+intptr_t
+char_downcase (intptr_t c)
 {
   return ((isupper (c)) ? ((c - 'A') + 'a') : c);
 }
 
-long
-char_upcase (long c)
+intptr_t
+char_upcase (intptr_t c)
 {
   return ((islower (c)) ? ((c - 'a') + 'A') : c);
 }

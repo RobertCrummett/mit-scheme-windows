@@ -128,7 +128,7 @@ maximum length is 31 bits for a 32-bit architecture, and 63 bits for a\n\
 {
   PRIMITIVE_HEADER (2);
   SCHEME_OBJECT object = (ARG_REF (1));
-  unsigned long path = (arg_ulong_integer (2));
+  uintptr_t path = (arg_ulong_integer (2));
   while (path > 1)
     {
       if (!PAIR_P (object))
@@ -148,7 +148,7 @@ DEFINE_PRIMITIVE ("system-pair?", Prim_sys_pair, 1, 1, 0)
 }
 
 SCHEME_OBJECT
-system_pair_cons (long type, SCHEME_OBJECT car, SCHEME_OBJECT cdr)
+system_pair_cons (intptr_t type, SCHEME_OBJECT car, SCHEME_OBJECT cdr)
 {
   Primitive_GC_If_Needed (2);
   (*Free++) = car;
@@ -159,7 +159,7 @@ system_pair_cons (long type, SCHEME_OBJECT car, SCHEME_OBJECT cdr)
 DEFINE_PRIMITIVE ("system-pair-cons", Prim_sys_pair_cons, 3, 3, 0)
 {
   PRIMITIVE_HEADER (3);
-  unsigned long type = (arg_ulong_index_integer (1, N_TYPE_CODES));
+  uintptr_t type = (arg_ulong_index_integer (1, N_TYPE_CODES));
   if ((GC_TYPE_CODE (type)) != GC_PAIR)
     error_bad_range_arg (1);
   PRIMITIVE_RETURN (system_pair_cons (type, (ARG_REF (2)), (ARG_REF (3))));

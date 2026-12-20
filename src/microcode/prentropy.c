@@ -33,7 +33,7 @@ DEFINE_PRIMITIVE ("GET-ENTROPY", Prim_get_entropy, 1, 1,
 Randomize the 32-byte vector BYTEVECTOR from the system entropy pool.")
 {
   PRIMITIVE_HEADER (1);
-  unsigned long nbytes;
+  uintptr_t nbytes;
   uint8_t * buf = (arg_bytevector (1, (&nbytes)));
   if (nbytes != 32)
     error_bad_range_arg (1);

@@ -30,16 +30,16 @@ USA.
 #include "scheme.h"
 #include "prims.h"
 
-static unsigned long
+static uintptr_t
 arg_type (int arg)
 {
-  return (arg_ulong_index_integer (arg, (1L << TYPE_CODE_LENGTH)));
+  return (arg_ulong_index_integer (arg, (INTPTR_C (1) << TYPE_CODE_LENGTH)));
 }
 
-static unsigned long
+static uintptr_t
 arg_datum (int arg)
 {
-  return (arg_ulong_index_integer (arg, (1L << DATUM_LENGTH)));
+  return (arg_ulong_index_integer (arg, (INTPTR_C (1) << DATUM_LENGTH)));
 }
 
 /* Low level object manipulation */
@@ -72,7 +72,7 @@ Return the address part of OBJECT as an unsigned integer.")
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN
-    (ulong_to_integer ((unsigned long) (OBJECT_ADDRESS (ARG_REF (1)))));
+    (ulong_to_integer ((uintptr_t) (OBJECT_ADDRESS (ARG_REF (1)))));
 }
 
 DEFINE_PRIMITIVE ("PRIMITIVE-DATUM->ADDRESS", Prim_prim_datum_to_addr, 1, 1,
@@ -81,7 +81,7 @@ Return the memory address corresponding to DATUM.")
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN
-    (ulong_to_integer ((unsigned long) (DATUM_TO_ADDRESS (arg_datum (1)))));
+    (ulong_to_integer ((uintptr_t) (DATUM_TO_ADDRESS (arg_datum (1)))));
 }
 
 DEFINE_PRIMITIVE ("PRIMITIVE-ADDRESS->DATUM", Prim_prim_addr_to_datum, 1, 1,
@@ -165,7 +165,7 @@ Fetches the object at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (2);
   SCHEME_OBJECT * address = (arg_address (1));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   PRIMITIVE_RETURN (address[index]);
 }
 
@@ -177,7 +177,7 @@ Fetches the type of the object at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (2);
   SCHEME_OBJECT * address = (arg_address (1));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   PRIMITIVE_RETURN (ulong_to_integer (OBJECT_TYPE (address[index])));
 }
 
@@ -189,7 +189,7 @@ Fetches the datum of the object at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (2);
   SCHEME_OBJECT * address = (arg_address (1));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   PRIMITIVE_RETURN (ulong_to_integer (OBJECT_DATUM (address[index])));
 }
 
@@ -214,8 +214,8 @@ Sets the type of the object at offset INDEX in OBJECT to TYPE.")
 {
   PRIMITIVE_HEADER (3);
   SCHEME_OBJECT * address = (arg_address (1));
-  unsigned long index = (arg_ulong_integer (2));
-  unsigned long type = (arg_type (3));
+  uintptr_t index = (arg_ulong_integer (2));
+  uintptr_t type = (arg_type (3));
   (address[index]) = (OBJECT_NEW_TYPE (type, (address[index])));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -229,8 +229,8 @@ Sets the datum of the object at offset INDEX in OBJECT to DATUM.")
 {
   PRIMITIVE_HEADER (3);
   SCHEME_OBJECT * address = (arg_address (1));
-  unsigned long index = (arg_ulong_integer (2));
-  unsigned long datum = (arg_datum (3));
+  uintptr_t index = (arg_ulong_integer (2));
+  uintptr_t datum = (arg_datum (3));
   (address[index]) = (OBJECT_NEW_DATUM ((address[index]), datum));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -243,7 +243,7 @@ Fetches the 8-bit unsigned integer at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (2);
   uint8_t * ptr = ((uint8_t *) (OBJECT_ADDRESS (ARG_REF (1))));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   PRIMITIVE_RETURN (ulong_to_integer (ptr[index]));
 }
 
@@ -256,7 +256,7 @@ Stores VALUE at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (3);
   uint8_t * ptr = ((uint8_t *) (OBJECT_ADDRESS (ARG_REF (1))));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   (ptr[index]) = (arg_ulong_index_integer (3, 0x100));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -269,7 +269,7 @@ Fetches the 16-bit unsigned integer at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (2);
   uint16_t * ptr = ((uint16_t *) (OBJECT_ADDRESS (ARG_REF (1))));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   PRIMITIVE_RETURN (ulong_to_integer (ptr[index]));
 }
 
@@ -282,7 +282,7 @@ Stores VALUE at offset INDEX in OBJECT.")
 {
   PRIMITIVE_HEADER (3);
   uint16_t * ptr = ((uint16_t *) (OBJECT_ADDRESS (ARG_REF (1))));
-  unsigned long index = (arg_ulong_integer (2));
+  uintptr_t index = (arg_ulong_integer (2));
   (ptr[index]) = (arg_ulong_index_integer (3, 0x10000));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -325,7 +325,7 @@ DEFINE_PRIMITIVE ("OBJECT-SET-TYPE", Prim_object_set_type, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   {
-    unsigned long type_code = (arg_type (1));
+    uintptr_t type_code = (arg_type (1));
     SCHEME_OBJECT object = (ARG_REF (2));
     gc_type_t gc_type = (GC_TYPE_CODE (type_code));
     if ((gc_type == GC_UNDEFINED)
@@ -443,12 +443,12 @@ DEFINE_PRIMITIVE ("primitive-memory-hash", Prim_primitive_memory_hash, 3, 3, 0)
   if (!((GC_TYPE_VECTOR (object))
 	&& ((OBJECT_TYPE (MEMORY_REF (object, 0))) == TC_MANIFEST_NM_VECTOR)))
     error_wrong_type_arg (1);
-  unsigned long nwords = (VECTOR_LENGTH (object));
-  unsigned long start = (arg_ulong_integer (2));
-  unsigned long end = (arg_ulong_integer (3));
+  uintptr_t nwords = (VECTOR_LENGTH (object));
+  uintptr_t start = (arg_ulong_integer (2));
+  uintptr_t end = (arg_ulong_integer (3));
 
-  unsigned long min_index = (sizeof (SCHEME_OBJECT));
-  unsigned long max_index = (min_index + (nwords * (sizeof (SCHEME_OBJECT))));
+  uintptr_t min_index = (sizeof (SCHEME_OBJECT));
+  uintptr_t max_index = (min_index + (nwords * (sizeof (SCHEME_OBJECT))));
 
   if (!((start >= min_index) && (start <= max_index)))
     error_bad_range_arg (2);

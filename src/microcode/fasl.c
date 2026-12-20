@@ -110,7 +110,7 @@ check_fasl_version (fasl_header_t * fh)
 
 fasl_read_status_t
 check_fasl_cc_version (fasl_header_t * fh,
-		       unsigned long version, unsigned long type)
+		       uintptr_t version, uintptr_t type)
 {
   return
     ((((FASLHDR_CC_VERSION (fh)) == 0)
@@ -134,13 +134,13 @@ encode_fasl_header (SCHEME_OBJECT * raw, fasl_header_t * h)
   }
 #ifdef DEBUG
 #ifdef HEAP_IN_LOW_MEMORY
-  fprintf (stderr, "\nmemory_base = %#lx\n",
-	   ((unsigned long) (FASLHDR_MEMORY_BASE (h))));
+  fprintf (stderr, "\nmemory_base = %#" PRIxPTR "\n",
+	   ((uintptr_t) (FASLHDR_MEMORY_BASE (h))));
 #endif
-  fprintf (stderr, "\nheap start %#lx\n",
-	   ((unsigned long) (FASLHDR_HEAP_START (h))));
-  fprintf (stderr, "\nroot object %#lx\n",
-	   ((unsigned long) (FASLHDR_ROOT_POINTER (h))));
+  fprintf (stderr, "\nheap start %#" PRIxPTR "\n",
+	   ((uintptr_t) (FASLHDR_HEAP_START (h))));
+  fprintf (stderr, "\nroot object %#" PRIxPTR "\n",
+	   ((uintptr_t) (FASLHDR_ROOT_POINTER (h))));
 #endif
 
   (raw[FASL_OFFSET_MARKER]) = FASL_FILE_MARKER;

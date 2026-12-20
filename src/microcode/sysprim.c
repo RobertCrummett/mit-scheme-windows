@@ -34,7 +34,7 @@ USA.
 #include "ostty.h"
 #include "ostop.h"
 
-extern long OS_set_trap_state (long);
+extern intptr_t OS_set_trap_state (intptr_t);
 extern double arg_flonum (int);
 
 /* Pretty random primitives */
@@ -73,7 +73,7 @@ DEFINE_PRIMITIVE ("UNDER-EMACS?", Prim_under_emacs_p, 0, 0, 0)
 
 DEFINE_PRIMITIVE ("SET-TRAP-STATE!", Prim_set_trap_state, 1, 1, 0)
 {
-  long result;
+  intptr_t result;
   PRIMITIVE_HEADER (1);
 
   result = (OS_set_trap_state (arg_nonnegative_integer (1)));
@@ -157,7 +157,7 @@ Read a word from memory at ADDRESS and return it as an unsigned integer.")
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN
-    (ulong_to_integer (* ((unsigned long *) (arg_ulong_integer (1)))));
+    (ulong_to_integer (* ((uintptr_t *) (arg_ulong_integer (1)))));
 }
 
 DEFINE_PRIMITIVE ("READ-FLOAT-FROM-MEMORY", Prim_read_float_from_memory, 1, 1,
@@ -183,7 +183,7 @@ DEFINE_PRIMITIVE ("WRITE-WORD-TO-MEMORY", Prim_write_word_to_memory, 2, 2,
 Write WORD to memory at ADDRESS.")
 {
   PRIMITIVE_HEADER (2);
-  (* ((unsigned long *) (arg_ulong_integer (2)))) = (arg_ulong_integer (1));
+  (* ((uintptr_t *) (arg_ulong_integer (2)))) = (arg_ulong_integer (1));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 

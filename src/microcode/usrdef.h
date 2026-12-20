@@ -38,6 +38,6 @@ extern int Static_Primitive_Arity_Table[];
 extern int Static_Primitive_Count_Table[];
 extern const char * Static_Primitive_Name_Table[];
 extern const char * Static_Primitive_Documentation_Table[];
-extern long MAX_STATIC_PRIMITIVE;
+extern intptr_t MAX_STATIC_PRIMITIVE;
 
 #endif /* SCM_USRDEF_H */

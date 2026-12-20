@@ -61,7 +61,7 @@ DEFINE_PRIMITIVE ("HUNK3-SET-CXR!", Prim_hunk3_set_cxr, 3, 3, 0)
   CHECK_ARG (1, HUNK3_P);
   {
     SCHEME_OBJECT hunk3 = (ARG_REF (1));
-    long index = (arg_index_integer (2, 3));
+    intptr_t index = (arg_index_integer (2, 3));
     SCHEME_OBJECT object = (ARG_REF (3));
     MEMORY_SET (hunk3, index, object);
   }

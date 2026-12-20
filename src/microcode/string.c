@@ -41,7 +41,7 @@ string_p (SCHEME_OBJECT object)
 }
 
 SCHEME_OBJECT
-allocate_string (unsigned long nbytes)
+allocate_string (uintptr_t nbytes)
 {
   SCHEME_OBJECT result
     = (allocate_non_marked_vector (TC_CHARACTER_STRING,
@@ -52,7 +52,7 @@ allocate_string (unsigned long nbytes)
 }
 
 SCHEME_OBJECT
-allocate_string_no_gc (unsigned long nbytes)
+allocate_string_no_gc (uintptr_t nbytes)
 {
   SCHEME_OBJECT result
     = (allocate_non_marked_vector (TC_CHARACTER_STRING,
@@ -63,7 +63,7 @@ allocate_string_no_gc (unsigned long nbytes)
 }
 
 SCHEME_OBJECT
-memory_to_string (unsigned long n_bytes, const void * vp)
+memory_to_string (uintptr_t n_bytes, const void * vp)
 {
   SCHEME_OBJECT result = (allocate_string (n_bytes));
   memcpy ((STRING_POINTER (result)), vp, n_bytes);
@@ -71,7 +71,7 @@ memory_to_string (unsigned long n_bytes, const void * vp)
 }
 
 SCHEME_OBJECT
-memory_to_string_no_gc (unsigned long n_bytes, const void * vp)
+memory_to_string_no_gc (uintptr_t n_bytes, const void * vp)
 {
   SCHEME_OBJECT result = (allocate_string_no_gc (n_bytes));
   memcpy ((STRING_POINTER (result)), vp, n_bytes);
@@ -97,7 +97,7 @@ char_pointer_to_string_no_gc (const char * cp)
 }
 
 unsigned char *
-string_to_char_pointer (SCHEME_OBJECT string, unsigned long * lp)
+string_to_char_pointer (SCHEME_OBJECT string, uintptr_t * lp)
 {
   if (lp != 0)
     (*lp) = (STRING_LENGTH (string));
@@ -153,7 +153,7 @@ DEFINE_PRIMITIVE ("SET-STRING-MAXIMUM-LENGTH!", Prim_set_string_maximum_length, 
   CHECK_ARG (1, STRING_P);
   {
     SCHEME_OBJECT string = (ARG_REF (1));
-    long length
+    intptr_t length
       = (arg_index_integer (2, ((MAXIMUM_STRING_LENGTH (string)) + 1)));
     if (length < (STRING_LENGTH (string)))
       SET_STRING_LENGTH (string, length);
@@ -207,8 +207,8 @@ DEFINE_PRIMITIVE ("VECTOR-8B-SET!", Prim_vec_8b_set, 3, 3, 0)
 
 #define SUBSTRING_MOVE_PREFIX()						\
   unsigned char *ptr1, *ptr2;						\
-  unsigned long len1, len2;						\
-  unsigned long start1, end1, start2, end2, length;			\
+  uintptr_t len1, len2;						\
+  uintptr_t start1, end1, start2, end2, length;			\
   unsigned char *scan1, *scan2, *limit;					\
   PRIMITIVE_HEADER (5);							\
   ptr1 = (arg_extended_string (1, (&len1)));				\
@@ -246,8 +246,8 @@ DEFINE_PRIMITIVE ("SUBSTRING-MOVE-LEFT!", Prim_substring_move_left, 5, 5, 0)
 #define SUBSTRING_MODIFIER(char_map)					\
 {									\
   SCHEME_OBJECT string;							\
-  long start, end;							\
-  long length;								\
+  intptr_t start, end;							\
+  intptr_t length;								\
   unsigned char *scan, temp;						\
   PRIMITIVE_HEADER (3);							\
   CHECK_ARG (1, STRING_P);						\
@@ -275,7 +275,7 @@ DEFINE_PRIMITIVE ("SUBSTRING-DOWNCASE!", Prim_substring_downcase, 3, 3, 0)
      SUBSTRING_MODIFIER (char_downcase)
 
 #define VECTOR_8B_SUBSTRING_PREFIX()					\
-  unsigned long start, end, length, ascii;				\
+  uintptr_t start, end, length, ascii;				\
   unsigned char *string_start, *scan, *limit;				\
   PRIMITIVE_HEADER (4);							\
   string_start = (arg_extended_string (1, (&length)));			\
@@ -348,7 +348,7 @@ DEFINE_PRIMITIVE ("VECTOR-8B-FIND-PREVIOUS-CHAR-CI", Prim_vec_8b_find_prev_char_
 }
 
 #define SUBSTR_FIND_CHAR_IN_SET_PREFIX()				\
-  unsigned long start, end, length;					\
+  uintptr_t start, end, length;					\
   unsigned char *char_set, *string_start, *scan, *limit;		\
   PRIMITIVE_HEADER (4);							\
   string_start = (arg_extended_string (1, (&length)));			\
@@ -386,7 +386,7 @@ DEFINE_PRIMITIVE ("SUBSTRING-FIND-PREVIOUS-CHAR-IN-SET", Prim_find_prev_char_in_
 }
 
 #define SUBSTRING_COMPARE_PREFIX()				\
-  long start1, end1, start2, end2;				\
+  intptr_t start1, end1, start2, end2;				\
   unsigned char *string1_start, *string2_start;			\
   PRIMITIVE_HEADER (6);						\
   CHECK_ARG (1, STRING_P);					\
@@ -439,8 +439,8 @@ DEFINE_PRIMITIVE ("SUBSTRING<?", Prim_substring_less, 6, 6, 0)
   {
     unsigned char * scan1 = (string1_start + start1);
     unsigned char * scan2 = (string2_start + start2);
-    long length1 = (end1 - start1);
-    long length2 = (end2 - start2);
+    intptr_t length1 = (end1 - start1);
+    intptr_t length2 = (end2 - start2);
     unsigned char * limit =
       (scan1 + ((length1 < length2) ? length1 : length2));
     while (scan1 < limit)
@@ -450,20 +450,20 @@ DEFINE_PRIMITIVE ("SUBSTRING<?", Prim_substring_less, 6, 6, 0)
   }
 }
 
-static long
-substring_length_min (long start1,
-       long end1,
-       long start2,
-       long end2)
+static intptr_t
+substring_length_min (intptr_t start1,
+       intptr_t end1,
+       intptr_t start2,
+       intptr_t end2)
 {
-  long length1 = (end1 - start1);
-  long length2 = (end2 - start2);
+  intptr_t length1 = (end1 - start1);
+  intptr_t length2 = (end2 - start2);
   return ((length1 < length2) ? length1 : length2);
 }
 
 #define SUBSTRING_MATCH_PREFIX()					\
   unsigned char *scan1, *scan2, *limit;					\
-  long length;								\
+  intptr_t length;								\
   unsigned char *scan1_start;						\
   SUBSTRING_COMPARE_PREFIX ();						\
   length = (substring_length_min (start1, end1, start2, end2))
@@ -532,18 +532,18 @@ typedef struct ht_record_s ht_record_t;
 struct ht_record_s
 {
   ht_record_t * next;
-  unsigned long n_bytes;
+  uintptr_t n_bytes;
 };
 
 #define HT_RECORD_PTR(record) ((void *) ((record) + 1))
-#define HT_RECORD_KEY(record) ((unsigned long) ((record) + 1))
+#define HT_RECORD_KEY(record) ((uintptr_t) ((record) + 1))
 #define HT_RECORD_NEXT(record) ((record) -> next)
 #define HT_RECORD_N_BYTES(record) ((record) -> n_bytes)
 
 typedef struct
 {
-  unsigned long n_records;
-  unsigned long n_buckets;
+  uintptr_t n_records;
+  uintptr_t n_buckets;
   ht_record_t ** buckets;
 } hash_table_t;
 
@@ -555,12 +555,12 @@ typedef struct
 #define HT_SHRINK_POINT(table) ((((HT_N_BUCKETS (table)) + 1) / 2) - 1)
 
 static hash_table_t * make_hash_table (void);
-static void ht_resize (hash_table_t *, unsigned long);
+static void ht_resize (hash_table_t *, uintptr_t);
 static void zero_ht_buckets (hash_table_t *);
 static ht_record_t * ht_records_list (hash_table_t *);
-static ht_record_t * ht_lookup (hash_table_t *, unsigned long);
-static unsigned long ht_insert (hash_table_t *, ht_record_t *);
-static ht_record_t * ht_delete (hash_table_t *, unsigned long);
+static ht_record_t * ht_lookup (hash_table_t *, uintptr_t);
+static uintptr_t ht_insert (hash_table_t *, ht_record_t *);
+static ht_record_t * ht_delete (hash_table_t *, uintptr_t);
 
 static hash_table_t * external_strings = 0;
 
@@ -568,7 +568,7 @@ DEFINE_PRIMITIVE ("ALLOCATE-EXTERNAL-STRING", Prim_alloc_external_string, 1, 1, 
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long n_bytes = (arg_ulong_integer (1));
+    uintptr_t n_bytes = (arg_ulong_integer (1));
     ht_record_t * result = (malloc (n_bytes + 1 + (sizeof (ht_record_t))));
     if (result == 0)
       error_bad_range_arg (1);
@@ -603,7 +603,7 @@ DEFINE_PRIMITIVE ("DEALLOCATE-EXTERNAL-STRING", Prim_dealloc_external_string, 1,
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long n = (arg_ulong_integer (1));
+    uintptr_t n = (arg_ulong_integer (1));
     ht_record_t * record;
     if (external_strings == 0)
       external_strings = (make_hash_table ());
@@ -619,14 +619,14 @@ DEFINE_PRIMITIVE ("EXTENDED-STRING-LENGTH", Prim_extended_string_length, 1, 1, 0
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long len;
+    uintptr_t len;
     arg_extended_string (1, (&len));
     PRIMITIVE_RETURN (ulong_to_integer (len));
   }
 }
 
 unsigned char *
-lookup_external_string (SCHEME_OBJECT descriptor, unsigned long * lp)
+lookup_external_string (SCHEME_OBJECT descriptor, uintptr_t * lp)
 {
   ht_record_t * record;
   if (external_strings == 0)
@@ -640,7 +640,7 @@ lookup_external_string (SCHEME_OBJECT descriptor, unsigned long * lp)
 }
 
 unsigned char *
-arg_extended_string (unsigned int n, unsigned long * lp)
+arg_extended_string (unsigned int n, uintptr_t * lp)
 {
   SCHEME_OBJECT object = (ARG_REF (n));
   if (STRING_P (object))
@@ -671,7 +671,7 @@ arg_extended_string (unsigned int n, unsigned long * lp)
 static hash_table_t *
 make_hash_table (void)
 {
-  unsigned long n = (EXPT_TO_N (HT_MIN_EXPT));
+  uintptr_t n = (EXPT_TO_N (HT_MIN_EXPT));
   hash_table_t * table = (malloc (sizeof (hash_table_t)));
   if (table == 0)
     abort ();
@@ -686,7 +686,7 @@ make_hash_table (void)
 
 static void
 ht_resize (hash_table_t * table,
-       unsigned long new_n_buckets)
+       uintptr_t new_n_buckets)
 {
   ht_record_t ** new_buckets
     = (malloc (new_n_buckets * (sizeof (ht_record_t *))));
@@ -738,9 +738,9 @@ ht_records_list (hash_table_t * table)
 
 static ht_record_t *
 ht_lookup (hash_table_t * table,
-       unsigned long key)
+       uintptr_t key)
 {
-  unsigned long index = (HT_BUCKET_INDEX (table, key));
+  uintptr_t index = (HT_BUCKET_INDEX (table, key));
   ht_record_t * record = (HT_BUCKET_REF (table, index));
   while (record != 0)
     {
@@ -751,11 +751,11 @@ ht_lookup (hash_table_t * table,
   return (0);
 }
 
-static unsigned long
+static uintptr_t
 ht_insert (hash_table_t * table,
        ht_record_t * record)
 {
-  unsigned long index = (HT_BUCKET_INDEX (table, (HT_RECORD_KEY (record))));
+  uintptr_t index = (HT_BUCKET_INDEX (table, (HT_RECORD_KEY (record))));
   ht_record_t * scan = (HT_BUCKET_REF (table, index));
   (HT_RECORD_NEXT (record)) = 0;
   if (scan == 0)
@@ -773,7 +773,7 @@ ht_insert (hash_table_t * table,
       unsigned int e = HT_MIN_EXPT;
       while (e <= HT_MAX_EXPT)
 	{
-	  unsigned long n = (EXPT_TO_N (e));
+	  uintptr_t n = (EXPT_TO_N (e));
 	  if (n > (HT_N_BUCKETS (table)))
 	    {
 	      ht_resize (table, n);
@@ -787,9 +787,9 @@ ht_insert (hash_table_t * table,
 
 static ht_record_t *
 ht_delete (hash_table_t * table,
-       unsigned long key)
+       uintptr_t key)
 {
-  unsigned long index = (HT_BUCKET_INDEX (table, key));
+  uintptr_t index = (HT_BUCKET_INDEX (table, key));
   ht_record_t * scan = (HT_BUCKET_REF (table, index));
   ht_record_t * prev = 0;
   while (1)
@@ -812,7 +812,7 @@ ht_delete (hash_table_t * table,
       unsigned int e = HT_MAX_EXPT;
       while (e >= HT_MIN_EXPT)
 	{
-	  unsigned long n = (EXPT_TO_N (e));
+	  uintptr_t n = (EXPT_TO_N (e));
 	  if (n < (HT_N_BUCKETS (table)))
 	    {
 	      ht_resize (table, n);

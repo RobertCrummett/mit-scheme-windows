@@ -51,7 +51,7 @@ USA.
 SCHEME_OBJECT
 allocate_vector (unsigned int type,
 		 unsigned int manifest_type,
-		 unsigned long length,
+		 uintptr_t length,
 		 SCHEME_OBJECT ** fp)
 {
   SCHEME_OBJECT result = (MAKE_POINTER_OBJECT (type, (*fp)));
@@ -62,7 +62,7 @@ allocate_vector (unsigned int type,
 
 SCHEME_OBJECT
 allocate_non_marked_vector (unsigned int type,
-			    unsigned long length,
+			    uintptr_t length,
 			    bool gc_check_p)
 {
   if (gc_check_p)
@@ -72,7 +72,7 @@ allocate_non_marked_vector (unsigned int type,
 
 SCHEME_OBJECT
 allocate_marked_vector (unsigned int type,
-			unsigned long length,
+			uintptr_t length,
 			bool gc_check_p)
 {
   if (gc_check_p)
@@ -82,7 +82,7 @@ allocate_marked_vector (unsigned int type,
 
 SCHEME_OBJECT
 make_marked_vector (unsigned int type,
-		    unsigned long length,
+		    uintptr_t length,
 		    SCHEME_OBJECT fill_value,
 		    bool gc_check_p)
 {
@@ -96,7 +96,7 @@ make_marked_vector (unsigned int type,
 }
 
 SCHEME_OBJECT
-make_vector (unsigned long length, SCHEME_OBJECT filler, bool gc_check_p)
+make_vector (uintptr_t length, SCHEME_OBJECT filler, bool gc_check_p)
 {
   return (make_marked_vector (TC_VECTOR, length, filler, gc_check_p));
 }
@@ -107,7 +107,7 @@ DEFINE_PRIMITIVE ("ALLOCATE-NM-VECTOR", Prim_allocate_nm_vector, 2, 2, 0)
   PRIMITIVE_RETURN
     (allocate_non_marked_vector
      ((arg_ulong_index_integer (1, N_TYPE_CODES)),
-      (arg_ulong_index_integer (2, (1UL << DATUM_LENGTH))),
+      (arg_ulong_index_integer (2, (UINTPTR_C (1) << DATUM_LENGTH))),
       true));
 }
 
@@ -138,7 +138,7 @@ DEFINE_PRIMITIVE ("%MAKE-RECORD", Prim_make_record, 2, 2, 0)
   PRIMITIVE_HEADER (2);
   PRIMITIVE_RETURN
     (make_marked_vector (TC_RECORD,
-			 (arg_ulong_index_integer (1, (1UL << DATUM_LENGTH))),
+			 (arg_ulong_index_integer (1, (UINTPTR_C (1) << DATUM_LENGTH))),
 			 (ARG_REF (2)),
 			 true));
 }
@@ -147,7 +147,7 @@ DEFINE_PRIMITIVE ("%RECORD", Prim_record, 0, LEXPR, 0)
 {
   PRIMITIVE_HEADER (LEXPR);
   {
-    unsigned long nargs = GET_LEXPR_ACTUALS;
+    uintptr_t nargs = GET_LEXPR_ACTUALS;
     if (nargs < 1)
       signal_error_from_primitive (ERR_WRONG_NUMBER_OF_ARGUMENTS);
     {
@@ -243,13 +243,13 @@ DEFINE_PRIMITIVE ("SYSTEM-VECTOR-SET!", Prim_sys_vec_set, 3, 3, 0)
 #define SUBVECTOR_TO_LIST_PRIMITIVE(arg_type)				\
 {									\
   SCHEME_OBJECT vector;							\
-  long start;								\
-  long end;								\
+  intptr_t start;								\
+  intptr_t end;								\
   PRIMITIVE_HEADER (3);							\
   vector = (arg_type (1));						\
   start = (arg_nonnegative_integer (2));				\
   end = (arg_nonnegative_integer (3));					\
-  if (end > ((long) (VECTOR_LENGTH (vector))))				\
+  if (end > ((intptr_t) (VECTOR_LENGTH (vector))))				\
     error_bad_range_arg (3);						\
   if (start > end)							\
     error_bad_range_arg (2);						\
@@ -257,7 +257,7 @@ DEFINE_PRIMITIVE ("SYSTEM-VECTOR-SET!", Prim_sys_vec_set, 3, 3, 0)
 }
 
 static SCHEME_OBJECT
-subvector_to_list (SCHEME_OBJECT vector, long start, long end)
+subvector_to_list (SCHEME_OBJECT vector, intptr_t start, intptr_t end)
 {
   SCHEME_OBJECT result;
   SCHEME_OBJECT *scan;
@@ -289,10 +289,10 @@ DEFINE_PRIMITIVE ("SYSTEM-SUBVECTOR-TO-LIST", Prim_sys_subvector_to_list, 3, 3, 
      SUBVECTOR_TO_LIST_PRIMITIVE (ARG_GC_VECTOR)
 
 static SCHEME_OBJECT
-list_to_vector (unsigned long result_type, long argument_number)
+list_to_vector (uintptr_t result_type, intptr_t argument_number)
 {
   SCHEME_OBJECT list;
-  unsigned long count;
+  uintptr_t count;
   SCHEME_OBJECT *result;
 
   list = (ARG_REF (argument_number));
@@ -320,7 +320,7 @@ DEFINE_PRIMITIVE ("LIST->VECTOR", Prim_list_to_vector, 1, 1, 0)
 
 DEFINE_PRIMITIVE ("SYSTEM-LIST-TO-VECTOR", Prim_sys_list_to_vector, 2, 2, 0)
 {
-  unsigned long type_code;
+  uintptr_t type_code;
   PRIMITIVE_HEADER (2);
 
   type_code = (arg_ulong_index_integer (1, N_TYPE_CODES));
@@ -333,8 +333,8 @@ DEFINE_PRIMITIVE ("SYSTEM-LIST-TO-VECTOR", Prim_sys_list_to_vector, 2, 2, 0)
 
 #define SUBVECTOR_MOVE_PREFIX()						\
   SCHEME_OBJECT vector1, vector2;					\
-  long start1, end1, start2, end2;					\
-  long length;								\
+  intptr_t start1, end1, start2, end2;					\
+  intptr_t length;								\
   SCHEME_OBJECT *scan1, *scan2;						\
   PRIMITIVE_HEADER (5);							\
   vector1 = (ARG_VECTOR (1));						\
@@ -342,13 +342,13 @@ DEFINE_PRIMITIVE ("SYSTEM-LIST-TO-VECTOR", Prim_sys_list_to_vector, 2, 2, 0)
   end1 = (arg_nonnegative_integer (3));					\
   vector2 = (ARG_VECTOR (4));						\
   start2 = (arg_nonnegative_integer (5));				\
-  if (end1 > ((long) (VECTOR_LENGTH (vector1))))			\
+  if (end1 > ((intptr_t) (VECTOR_LENGTH (vector1))))			\
     error_bad_range_arg (3);						\
   if (start1 > end1)							\
     error_bad_range_arg (2);						\
   length = (end1 - start1);						\
   end2 = (start2 + length);						\
-  if (end2 > ((long) (VECTOR_LENGTH (vector2))))			\
+  if (end2 > ((intptr_t) (VECTOR_LENGTH (vector2))))			\
     error_bad_range_arg (5);
 
 DEFINE_PRIMITIVE ("SUBVECTOR-MOVE-RIGHT!", Prim_subvector_move_right, 5, 5, 0)
@@ -374,16 +374,16 @@ DEFINE_PRIMITIVE ("SUBVECTOR-MOVE-LEFT!", Prim_subvector_move_left, 5, 5, 0)
 DEFINE_PRIMITIVE ("SUBVECTOR-FILL!", Prim_vector_fill, 4, 4, 0)
 {
   SCHEME_OBJECT vector;
-  long start, end;
+  intptr_t start, end;
   SCHEME_OBJECT fill_value;
   SCHEME_OBJECT *scan;
-  long length;
+  intptr_t length;
   PRIMITIVE_HEADER (4);
   vector = (ARG_VECTOR (1));
   start = (arg_nonnegative_integer (2));
   end = (arg_nonnegative_integer (3));
   fill_value = (ARG_REF (4));
-  if (end > ((long) (VECTOR_LENGTH (vector))))
+  if (end > ((intptr_t) (VECTOR_LENGTH (vector))))
     error_bad_range_arg (3);
   if (start > end)
     error_bad_range_arg (2);

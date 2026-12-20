@@ -45,7 +45,7 @@ struct restart_record
   struct condition_restart contents;
 };
 
-static unsigned long next_condition_type_index;
+static uintptr_t next_condition_type_index;
 static struct handler_record * current_handler_record;
 static struct restart_record * current_restart_record;
 
@@ -104,8 +104,8 @@ generalizations_union_2 (Tptrvec x, Tptrvec y)
   void ** scan_y = (PTRVEC_START (y));
   void ** end_y = (scan_y + (PTRVEC_LENGTH (y)));
   Tptrvec_length length = 0;
-  unsigned long ix;
-  unsigned long iy;
+  uintptr_t ix;
+  uintptr_t iy;
   Tptrvec result;
   void ** scan_result;
   while (1)

@@ -78,7 +78,7 @@ static fasl_header_t * fh;
 static env_mode_t current_env_mode;
 static prim_renumber_t * current_pr;
 static bool cc_seen_p;
-static unsigned long dumped_ephemeron_count;
+static uintptr_t dumped_ephemeron_count;
 
 static gc_table_t * fasdump_table (void);
 static gc_handler_t handle_primitive;
@@ -98,7 +98,7 @@ static void add_fixup (SCHEME_OBJECT *);
 static void run_fixups (void *);
 
 static void initialize_fasl_header (bool, bool);
-static void finalize_fasl_header (unsigned long);
+static void finalize_fasl_header (uintptr_t);
 static bool write_fasl_file
   (SCHEME_OBJECT *, SCHEME_OBJECT *, fasl_file_handle_t);
 
@@ -126,8 +126,8 @@ at by compiled code are ignored (and discarded).")
   fasl_file_info_t ff_info;
   SCHEME_OBJECT * new_heap_start;
   SCHEME_OBJECT * prim_table_start;
-  unsigned long prim_table_length;
-  unsigned long n_primitives;
+  uintptr_t prim_table_length;
+  uintptr_t n_primitives;
   bool ok;
   PRIMITIVE_HEADER (3);
 
@@ -357,7 +357,7 @@ DEFINE_GC_OBJECT_HANDLER (fasdump_cc_entry)
 #ifdef CC_SUPPORT_P
   SCHEME_OBJECT * old_addr;
   SCHEME_OBJECT * new_addr;
-  unsigned long length;
+  uintptr_t length;
   SCHEME_OBJECT * eptr;
 
   cc_seen_p = true;
@@ -488,8 +488,8 @@ add_fixup (SCHEME_OBJECT * addr)
 {
   if (fixups_next >= fixups_end)
     {
-      unsigned long n = ((fixups_end - fixups_start) * 2);
-      unsigned long m = (fixups_next - fixups_start);
+      uintptr_t n = ((fixups_end - fixups_start) * 2);
+      uintptr_t m = (fixups_next - fixups_start);
       fixup_t * data = (OS_realloc (fixups_start, (n * (sizeof (fixup_t)))));
       fixups_start = data;
       fixups_next = (data + m);
@@ -629,7 +629,7 @@ initialize_fasl_header (bool cc_p, bool band_p)
 }
 
 static void
-finalize_fasl_header (unsigned long ephemeron_count)
+finalize_fasl_header (uintptr_t ephemeron_count)
 {
   if (ephemeron_count != 0)
     {

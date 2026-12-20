@@ -40,7 +40,7 @@ extern int * Primitive_Arity_Table;
 extern int * Primitive_Count_Table;
 extern const char ** Primitive_Name_Table;
 extern const char ** Primitive_Documentation_Table;
-extern unsigned long MAX_PRIMITIVE;
+extern uintptr_t MAX_PRIMITIVE;
 
 extern SCHEME_OBJECT declare_primitive
   (const char *, primitive_procedure_t, int, int, const char *);

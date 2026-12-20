@@ -37,7 +37,7 @@ extern int executing_scheme_primitive_p (void);
 
 extern void debug_edit_flags (void);
 extern void debug_back_trace (outf_channel);
-extern void debug_examine_memory (long, const char *);
+extern void debug_examine_memory (intptr_t, const char *);
 
 extern void error_out_of_channels (void) NORETURN;
 extern void error_unimplemented_primitive (void) NORETURN;
@@ -51,8 +51,8 @@ extern void request_timer_interrupt (void);
 extern void request_suspend_interrupt (void);
 extern void deliver_pending_interrupts (void);
 extern int pending_interrupts_p (void);
-extern unsigned long get_interrupt_mask (void);
-extern void set_interrupt_mask (unsigned long mask);
+extern uintptr_t get_interrupt_mask (void);
+extern void set_interrupt_mask (uintptr_t mask);
 extern void signal_interrupt_for_primitive (void) NORETURN;
 
 #endif /* SCM_OSSCHEME_H */

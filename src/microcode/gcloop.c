@@ -142,7 +142,7 @@ static SCHEME_OBJECT ephemeron_queue = SHARP_F;
 static bool scanning_ephemerons_p = false;
 
 extern SCHEME_OBJECT ephemeron_array;
-extern unsigned long ephemeron_count;
+extern uintptr_t ephemeron_count;
 
 static void queue_ephemerons_for_key (SCHEME_OBJECT *);
 static SCHEME_OBJECT gc_transport_weak_pair (SCHEME_OBJECT);
@@ -172,11 +172,11 @@ static void tospace_open (void) NORETURN;
 
    static SCHEME_OBJECT gc_object_referenced = SHARP_F;
    static SCHEME_OBJECT gc_object_references = SHARP_F;
-   static unsigned long gc_object_references_count;
+   static uintptr_t gc_object_references_count;
    static SCHEME_OBJECT * gc_object_references_scan;
    static SCHEME_OBJECT * gc_object_references_end;
 
-   static unsigned long weak_chain_length;
+   static uintptr_t weak_chain_length;
 
    static void initialize_gc_history (void);
    static void handle_gc_trap (SCHEME_OBJECT *, SCHEME_OBJECT);
@@ -190,7 +190,7 @@ static void tospace_open (void) NORETURN;
 #endif
 
 void
-initialize_gc (unsigned long n_words,
+initialize_gc (uintptr_t n_words,
 	       SCHEME_OBJECT ** pf_start,
 	       SCHEME_OBJECT ** pf_end,
 	       gc_tospace_allocator_t * allocator,
@@ -207,7 +207,7 @@ initialize_gc (unsigned long n_words,
 }
 
 void
-resize_tospace (unsigned long n_words)
+resize_tospace (uintptr_t n_words)
 {
   GUARANTEE_TOSPACE_CLOSED ();
   (*gc_tospace_allocator) (n_words, (&tospace_start), (&tospace_end));
@@ -246,7 +246,7 @@ discard_tospace (void)
 }
 
 bool
-tospace_available_p (unsigned long n_words)
+tospace_available_p (uintptr_t n_words)
 {
   GUARANTEE_TOSPACE_OPEN ();
   return ((tospace_end - tospace_next) >= n_words);
@@ -275,7 +275,7 @@ write_tospace (SCHEME_OBJECT * addr, SCHEME_OBJECT object)
 }
 
 void
-increment_tospace_ptr (unsigned long n_words)
+increment_tospace_ptr (uintptr_t n_words)
 {
   GUARANTEE_TOSPACE_OPEN ();
   tospace_next += n_words;
@@ -508,7 +508,7 @@ DEFINE_GC_PRECHECK_FROM (gc_precheck_from)
 #if 0
 #ifdef ENABLE_GC_DEBUGGING_TOOLS
   if (!ADDRESS_IN_MEMORY_BLOCK_P (from))
-    std_gc_death ("out of range pointer: %#lx", ((unsigned long) from));
+    std_gc_death ("out of range pointer: %#" PRIxPTR "", ((uintptr_t) from));
 #endif
 #endif
   if (!ADDRESS_IN_FROMSPACE_P (from))
@@ -529,7 +529,7 @@ DEFINE_GC_PRECHECK_FROM (gc_precheck_from_no_transport)
 #if 0
 #ifdef ENABLE_GC_DEBUGGING_TOOLS
   if (!ADDRESS_IN_MEMORY_BLOCK_P (from))
-    std_gc_death ("out of range pointer: %#lx", ((unsigned long) from));
+    std_gc_death ("out of range pointer: %#" PRIxPTR "", ((uintptr_t) from));
 #endif
 #endif
   return (from);
@@ -554,14 +554,14 @@ DEFINE_GC_TRANSPORT_WORDS (gc_transport_words)
   {
     SCHEME_OBJECT * end = (tospace_next + n_words);
     if (end > tospace_end)
-      std_gc_death ("block overflows tospace: %#lx",
-		    ((unsigned long) end));
+      std_gc_death ("block overflows tospace: %#" PRIxPTR "",
+		    ((uintptr_t) end));
   }
   if (n_words == 0)
     std_gc_death ("gc_transport_words: attempt to transfer zero words.");
 #if 0
   if (n_words > 0x10000)
-      outf_error_line ("\nWarning: copying large block: %lu", n_words);
+      outf_error_line ("\nWarning: copying large block: %" PRIuPTR "", n_words);
 #endif
 #endif
   new_address = newspace_next;
@@ -656,7 +656,7 @@ DEFINE_GC_HANDLER (gc_handle_unaligned_vector)
 
 DEFINE_GC_HANDLER (gc_handle_broken_heart)
 {
-  std_gc_death ("broken heart in scan: %#lx", object);
+  std_gc_death ("broken heart in scan: %#" PRIxPTR "", object);
   return (scan);
 }
 
@@ -700,7 +700,7 @@ gc_cc_entry_to_raw_address (SCHEME_OBJECT entry)
 DEFINE_GC_HANDLER (gc_handle_linkage_section)
 {
 #ifdef CC_SUPPORT_P
-  unsigned long count = (linkage_section_count (object));
+  uintptr_t count = (linkage_section_count (object));
   scan += 1;
   switch (linkage_section_type (object))
     {
@@ -757,7 +757,7 @@ DEFINE_GC_HANDLER (gc_handle_manifest_closure)
   scan += 1;
   {
     insn_t * start = (compiled_closure_start (scan));
-    unsigned long count = (compiled_closure_count (scan));
+    uintptr_t count = (compiled_closure_count (scan));
     while (count > 0)
       {
 	insn_t * otarget = (READ_COMPILED_CLOSURE_TARGET (start, ref));
@@ -891,7 +891,7 @@ static void
 queue_ephemerons_for_key (SCHEME_OBJECT * addr)
 {
   SCHEME_OBJECT ht = ephemeron_array;
-  unsigned long index = (((unsigned long) addr) % (VECTOR_LENGTH (ht)));
+  uintptr_t index = (((uintptr_t) addr) % (VECTOR_LENGTH (ht)));
   SCHEME_OBJECT * entry_loc = (VECTOR_LOC (ht, index));
   SCHEME_OBJECT entry;
 
@@ -972,7 +972,7 @@ gc_transport_ephemeron (SCHEME_OBJECT old_ephemeron)
   WRITE_TOSPACE (new_addr, UNMARKED_EPHEMERON_MANIFEST);
 
   /* Map its key back to it.  */
-  index = (((unsigned long) old_key_addr) % (VECTOR_LENGTH (ht)));
+  index = (((uintptr_t) old_key_addr) % (VECTOR_LENGTH (ht)));
   WRITE_TOSPACE ((new_addr + EPHEMERON_NEXT), (VECTOR_REF (ht, index)));
   VECTOR_SET (ht, index, new_ephemeron);
 
@@ -1042,7 +1042,7 @@ scan_ephemerons (void)
 	SCHEME_OBJECT key = (READ_TOSPACE (ephemeron_addr + EPHEMERON_KEY));
 	if (SHARP_F == (weak_referent_forward (key, SHARP_F)))
 	  std_gc_death
-	    ("Ephemeron queued whose key has not been forwarded: %lx", key);
+	    ("Ephemeron queued whose key has not been forwarded: %" PRIxPTR "", key);
       }
 #endif
       ephemeron_queue = (READ_TOSPACE (ephemeron_addr + EPHEMERON_NEXT));
@@ -1092,7 +1092,7 @@ update_weak_pairs (void)
 {
 #if 0
 #ifdef ENABLE_GC_DEBUGGING_TOOLS
-  outf_console ("; **** Weak chain length = %lu\n", weak_chain_length);
+  outf_console ("; **** Weak chain length = %" PRIuPTR "\n", weak_chain_length);
   outf_flush_console ();
 #endif
 #endif
@@ -1128,9 +1128,9 @@ std_gc_death (const char * format, ...)
   outf_fatal ("\n");
   if (current_scan != 0)
     {
-      outf_fatal ("scan = 0x%lx", ((unsigned long) current_scan));
+      outf_fatal ("scan = 0x%" PRIxPTR "", ((uintptr_t) current_scan));
       if (tospace_next != 0)
-	outf_fatal ("; to = 0x%lx", ((unsigned long) tospace_next));
+	outf_fatal ("; to = 0x%" PRIxPTR "", ((uintptr_t) tospace_next));
       outf_fatal ("\n");
     }
   va_end (ap);
@@ -1160,7 +1160,7 @@ gc_no_cc_support (void)
 void
 gc_bad_type (SCHEME_OBJECT object)
 {
-  std_gc_death ("bad type code: %#02lx %#lx",
+  std_gc_death ("bad type code: %#02" PRIxPTR " %#" PRIxPTR "",
 		(OBJECT_TYPE (object)),
 		object);
 }
@@ -1200,9 +1200,9 @@ check_newspace_sync (void)
 {
   if ((newspace_next - newspace_start)
       != (tospace_next - tospace_start))
-    std_gc_death ("mismatch between newspace and tospace ptrs: %ld/%ld",
-		  ((long) (newspace_next - newspace_start)),
-		  ((long) (tospace_next - tospace_start)));
+    std_gc_death ("mismatch between newspace and tospace ptrs: %" PRIdPTR "/%" PRIdPTR "",
+		  ((intptr_t) (newspace_next - newspace_start)),
+		  ((intptr_t) (tospace_next - tospace_start)));
 }
 
 void

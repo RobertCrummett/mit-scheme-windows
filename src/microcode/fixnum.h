@@ -34,7 +34,7 @@ USA.
   (((number) > MAX_BIT_SHIFT)						\
    ? 0									\
    : ((source) < 0)							\
-   ? ((long) (~ ((~ ((unsigned long) (source))) >> (number))))		\
+   ? ((intptr_t) (~ ((~ ((uintptr_t) (source))) >> (number))))		\
    : ((source) >> (number)))
 
 #define LEFT_SHIFT(source, number)					\

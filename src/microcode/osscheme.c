@@ -102,14 +102,14 @@ deliver_pending_interrupts (void)
     signal_interrupt_from_primitive ();
 }
 
-unsigned long
+uintptr_t
 get_interrupt_mask (void)
 {
   return (GET_INT_MASK);
 }
 
 void
-set_interrupt_mask (unsigned long mask)
+set_interrupt_mask (uintptr_t mask)
 {
   SET_INTERRUPT_MASK (mask & INT_Mask);
 }
@@ -124,7 +124,7 @@ debug_back_trace (outf_channel stream)
 }
 
 void
-debug_examine_memory (long address, const char * label)
+debug_examine_memory (intptr_t address, const char * label)
 {
   Print_Expression ((* ((SCHEME_OBJECT *) address)), ((char *) label));
 }

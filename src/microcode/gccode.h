@@ -77,11 +77,11 @@ SCHEME_OBJECT *								\
 handler_name (SCHEME_OBJECT * from)
 
 typedef SCHEME_OBJECT * gc_transport_words_t
-  (SCHEME_OBJECT *, unsigned long, bool);
+  (SCHEME_OBJECT *, uintptr_t, bool);
 
 #define DEFINE_GC_TRANSPORT_WORDS(handler_name)				\
 SCHEME_OBJECT *								\
-handler_name (SCHEME_OBJECT * from, unsigned long n_words, bool align_p)
+handler_name (SCHEME_OBJECT * from, uintptr_t n_words, bool align_p)
 
 typedef bool gc_ignore_object_p_t (SCHEME_OBJECT);
 
@@ -190,21 +190,21 @@ extern gc_cc_entry_to_raw_address_t gc_cc_entry_to_raw_address;
 extern void initialize_gc_table (gc_table_t *, bool);
 
 typedef void gc_tospace_allocator_t
-  (unsigned long, SCHEME_OBJECT **, SCHEME_OBJECT **);
+  (uintptr_t, SCHEME_OBJECT **, SCHEME_OBJECT **);
 typedef void gc_abort_handler_t (void);
 typedef bool gc_walk_proc_t (SCHEME_OBJECT *, SCHEME_OBJECT *, void *);
 
 extern void initialize_gc
-  (unsigned long, SCHEME_OBJECT **, SCHEME_OBJECT **,
+  (uintptr_t, SCHEME_OBJECT **, SCHEME_OBJECT **,
    gc_tospace_allocator_t *, gc_abort_handler_t * NORETURN);
 
-extern void resize_tospace (unsigned long);
+extern void resize_tospace (uintptr_t);
 extern void open_tospace (SCHEME_OBJECT *);
-extern bool tospace_available_p (unsigned long);
+extern bool tospace_available_p (uintptr_t);
 extern void add_to_tospace (SCHEME_OBJECT);
 extern SCHEME_OBJECT read_tospace (SCHEME_OBJECT *);
 extern void write_tospace (SCHEME_OBJECT *, SCHEME_OBJECT);
-extern void increment_tospace_ptr (unsigned long);
+extern void increment_tospace_ptr (uintptr_t);
 extern SCHEME_OBJECT * get_newspace_ptr (void);
 extern void * tospace_to_newspace (void *);
 extern void * newspace_to_tospace (void *);

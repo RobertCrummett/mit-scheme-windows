@@ -109,14 +109,14 @@ struct cc_entry_type_s
 	{
 	  /* This number is in insn_t units.  A value of zero means
 	     that the offset is unknown.  */
-	  unsigned long offset;
+	  uintptr_t offset;
 	} for_continuation;
     } args;
 };
 
 extern void make_compiled_procedure_type
   (cc_entry_type_t *, unsigned int, unsigned int, bool);
-extern void make_compiled_continuation_type (cc_entry_type_t *, unsigned long);
+extern void make_compiled_continuation_type (cc_entry_type_t *, uintptr_t);
 extern void make_cc_entry_type (cc_entry_type_t *, cc_entry_type_marker_t);
 
 extern bool read_cc_entry_type (cc_entry_type_t *, insn_t *);
@@ -131,7 +131,7 @@ extern bool encode_old_style_format_word (cc_entry_type_t *, unsigned short *);
    */
 struct cc_entry_offset_s
 {
-  unsigned long offset;
+  uintptr_t offset;
   bool continued_p;
 };
 
@@ -214,11 +214,11 @@ CC_RETURN_NEW_BLOCK (SCHEME_OBJECT entry,
   return (CC_RETURN_NEW_ADDRESS (entry, (((insn_t *) new_block) + offset)));
 }
 
-extern unsigned long cc_entry_to_block_offset (SCHEME_OBJECT);
+extern uintptr_t cc_entry_to_block_offset (SCHEME_OBJECT);
 extern SCHEME_OBJECT cc_entry_to_block (SCHEME_OBJECT);
 extern SCHEME_OBJECT * cc_entry_to_block_address (SCHEME_OBJECT);
 extern SCHEME_OBJECT * cc_entry_address_to_block_address (insn_t *);
-extern unsigned long cc_return_to_block_offset (SCHEME_OBJECT);
+extern uintptr_t cc_return_to_block_offset (SCHEME_OBJECT);
 extern SCHEME_OBJECT cc_return_to_block (SCHEME_OBJECT);
 extern SCHEME_OBJECT * cc_return_to_block_address (SCHEME_OBJECT);
 extern SCHEME_OBJECT * cc_return_address_to_block_address (insn_t *);
@@ -267,14 +267,14 @@ typedef enum
 } linkage_section_type_t;
 
 extern linkage_section_type_t linkage_section_type (SCHEME_OBJECT);
-extern unsigned long linkage_section_count (SCHEME_OBJECT);
+extern uintptr_t linkage_section_count (SCHEME_OBJECT);
 extern SCHEME_OBJECT make_linkage_section_marker
-  (linkage_section_type_t, unsigned long);
+  (linkage_section_type_t, uintptr_t);
 
-extern long make_uuo_link
-  (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-extern long coerce_to_compiled (SCHEME_OBJECT, unsigned int, SCHEME_OBJECT *);
-extern SCHEME_OBJECT read_uuo_link (SCHEME_OBJECT, unsigned long);
+extern intptr_t make_uuo_link
+  (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+extern intptr_t coerce_to_compiled (SCHEME_OBJECT, unsigned int, SCHEME_OBJECT *);
+extern SCHEME_OBJECT read_uuo_link (SCHEME_OBJECT, uintptr_t);
 
 extern SCHEME_OBJECT read_uuo_symbol (SCHEME_OBJECT *);
 extern insn_t * read_uuo_target_no_reloc (SCHEME_OBJECT *);
@@ -282,7 +282,7 @@ extern void write_uuo_target (insn_t *, SCHEME_OBJECT *);
 
 extern unsigned int read_uuo_frame_size (SCHEME_OBJECT *);
 
-extern void write_variable_cache (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
+extern void write_variable_cache (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
 
 /* Compiled closures
 
@@ -310,7 +310,7 @@ extern void write_variable_cache (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
 /* Given the address of the word past the manifest closure header,
    returns the number of closure entries in the block.  The returned
    value must be positive.  */
-extern unsigned long compiled_closure_count (SCHEME_OBJECT *);
+extern uintptr_t compiled_closure_count (SCHEME_OBJECT *);
 
 /* Given the address of the word past the manifest closure header,
    returns the address of the first closure entry in the block.  */
@@ -374,15 +374,15 @@ extern SCHEME_OBJECT cc_closure_to_entry (SCHEME_OBJECT);
 
 /* Given the number of trampoline entries, returns the number of words
    needed to hold the instruction sequences for those entries.  */
-extern unsigned long trampoline_entry_size (unsigned long);
+extern uintptr_t trampoline_entry_size (uintptr_t);
 
 /* Given the address of a trampoline block and an entry index, returns
    the address of the specified entry point.  */
-extern insn_t * trampoline_entry_addr (SCHEME_OBJECT *, unsigned long);
+extern insn_t * trampoline_entry_addr (SCHEME_OBJECT *, uintptr_t);
 
 /* Given the address of a trampoline block and an entry index, returns
    the address of the specified entry point as a return address.  */
-extern insn_t * trampoline_return_addr (SCHEME_OBJECT *, unsigned long);
+extern insn_t * trampoline_return_addr (SCHEME_OBJECT *, uintptr_t);
 
 /* Given the address of a trampoline entry and the code for the
    trampoline to be invoked, stores the appropriate instruction
@@ -424,7 +424,7 @@ typedef struct
   void * interface_dispatch;
   union
     {
-      long code_to_interpreter;
+      intptr_t code_to_interpreter;
       struct
 	{
 	  insn_t * ptr;
@@ -436,14 +436,14 @@ typedef struct
 #else
 
 typedef insn_t * utility_result_t;
-extern long C_return_value;
+extern intptr_t C_return_value;
 
 #endif
 #endif
 
 typedef void ASM_ENTRY_POINT (utility_proc_t)
-  (utility_result_t *, unsigned long, unsigned long, unsigned long, 
-   unsigned long);
+  (utility_result_t *, uintptr_t, uintptr_t, uintptr_t, 
+   uintptr_t);
 extern utility_proc_t * utility_table [];
 
 #ifndef FLUSH_I_CACHE
@@ -456,7 +456,7 @@ extern utility_proc_t * utility_table [];
 
 extern unsigned int compiler_interface_version;
 extern cc_arch_t compiler_processor_type;
-extern unsigned long max_trampoline;
+extern uintptr_t max_trampoline;
 
 extern SCHEME_OBJECT compiler_utilities;
 extern SCHEME_OBJECT return_to_interpreter;
@@ -466,15 +466,15 @@ extern SCHEME_OBJECT cc_block_debugging_info (SCHEME_OBJECT);
 extern SCHEME_OBJECT cc_block_environment (SCHEME_OBJECT);
 extern SCHEME_OBJECT cc_block_linkage_info (SCHEME_OBJECT);
 
-extern long enter_compiled_expression (void);
-extern void guarantee_cc_return (unsigned long);
+extern intptr_t enter_compiled_expression (void);
+extern void guarantee_cc_return (uintptr_t);
 extern void guarantee_interp_return (void);
-extern long apply_compiled_procedure (void);
-extern long return_to_compiled_code (void);
+extern intptr_t apply_compiled_procedure (void);
+extern intptr_t return_to_compiled_code (void);
 
-extern void apply_compiled_from_primitive (unsigned long, SCHEME_OBJECT);
+extern void apply_compiled_from_primitive (uintptr_t, SCHEME_OBJECT);
 extern void compiled_with_interrupt_mask
-  (unsigned long, SCHEME_OBJECT, unsigned long);
+  (uintptr_t, SCHEME_OBJECT, uintptr_t);
 extern void compiled_with_stack_marker (SCHEME_OBJECT);
 
 extern void compiler_initialize (bool);
@@ -485,28 +485,28 @@ extern void declare_compiled_code_block (SCHEME_OBJECT);
 extern void compiler_interrupt_common
   (utility_result_t *, insn_t *, SCHEME_OBJECT);
 
-extern long comp_link_caches_restart (void);
-extern long comp_op_lookup_trap_restart (void);
-extern long comp_interrupt_restart (void);
-extern long comp_assignment_trap_restart (void);
-extern long comp_cache_lookup_apply_restart (void);
-extern long comp_lookup_trap_restart (void);
-extern long comp_safe_lookup_trap_restart (void);
-extern long comp_unassigned_p_trap_restart (void);
-extern long comp_error_restart (void);
+extern intptr_t comp_link_caches_restart (void);
+extern intptr_t comp_op_lookup_trap_restart (void);
+extern intptr_t comp_interrupt_restart (void);
+extern intptr_t comp_assignment_trap_restart (void);
+extern intptr_t comp_cache_lookup_apply_restart (void);
+extern intptr_t comp_lookup_trap_restart (void);
+extern intptr_t comp_safe_lookup_trap_restart (void);
+extern intptr_t comp_unassigned_p_trap_restart (void);
+extern intptr_t comp_error_restart (void);
 
 extern SCHEME_OBJECT bkpt_install (insn_t *);
 extern SCHEME_OBJECT bkpt_closure_install (insn_t *);
 extern bool bkpt_p (insn_t *);
 extern SCHEME_OBJECT bkpt_proceed (insn_t *, SCHEME_OBJECT, SCHEME_OBJECT);
-extern long do_bkpt_proceed (insn_t **);
+extern intptr_t do_bkpt_proceed (insn_t **);
 extern void bkpt_remove (insn_t *, SCHEME_OBJECT);
 
-extern int pc_to_utility_index (unsigned long);
+extern int pc_to_utility_index (uintptr_t);
 extern const char * utility_index_to_name (unsigned int);
-extern int pc_to_builtin_index (unsigned long);
+extern int pc_to_builtin_index (uintptr_t);
 extern const char * builtin_index_to_name (unsigned int);
-extern void declare_builtin (unsigned long, const char *);
+extern void declare_builtin (uintptr_t, const char *);
 
 extern utility_proc_t comutil_return_to_interpreter;
 extern utility_proc_t comutil_operator_apply_trap;

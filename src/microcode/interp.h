@@ -167,7 +167,7 @@ extern void abort_to_interpreter (int) NORETURN;
 extern int abort_to_interpreter_argument (void);
 
 extern interpreter_state_t interpreter_state;
-extern long prim_apply_error_code;
+extern intptr_t prim_apply_error_code;
 extern void bind_interpreter_state (interpreter_state_t);
 extern void unbind_interpreter_state (interpreter_state_t);
 

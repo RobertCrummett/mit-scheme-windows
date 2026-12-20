@@ -36,8 +36,8 @@ USA.
    extern void NT_initialize_fov (SCHEME_OBJECT);
 #endif
 
-extern void OS_syscall_names (unsigned long *, const char ***);
-extern void OS_syserr_names (unsigned long *, const char ***);
+extern void OS_syscall_names (uintptr_t *, const char ***);
+extern void OS_syserr_names (uintptr_t *, const char ***);
 extern SCHEME_OBJECT initialize_history (void);
 extern SCHEME_OBJECT initialize_interrupt_handler_vector (void);
 extern SCHEME_OBJECT initialize_interrupt_mask_vector (void);
@@ -45,7 +45,7 @@ extern SCHEME_OBJECT initialize_interrupt_mask_vector (void);
 static const char * cc_arch_name (void);
 static SCHEME_OBJECT fixed_objects_syscall_names (void);
 static SCHEME_OBJECT fixed_objects_syserr_names (void);
-static SCHEME_OBJECT names_to_vector (unsigned long, const char **);
+static SCHEME_OBJECT names_to_vector (uintptr_t, const char **);
 
 #define IDENTITY_LENGTH		20	/* Plenty of room */
 #define ID_RELEASE		0	/* System release (string) */
@@ -197,7 +197,7 @@ initialize_fixed_objects_vector (void)
 static SCHEME_OBJECT
 fixed_objects_syscall_names (void)
 {
-  unsigned long length;
+  uintptr_t length;
   const char ** names;
   OS_syscall_names ((&length), (&names));
   return (names_to_vector (length, names));
@@ -206,17 +206,17 @@ fixed_objects_syscall_names (void)
 static SCHEME_OBJECT
 fixed_objects_syserr_names (void)
 {
-  unsigned long length;
+  uintptr_t length;
   const char ** names;
   OS_syserr_names ((&length), (&names));
   return (names_to_vector (length, names));
 }
 
 static SCHEME_OBJECT
-names_to_vector (unsigned long length, const char ** names)
+names_to_vector (uintptr_t length, const char ** names)
 {
   SCHEME_OBJECT v = (allocate_marked_vector (TC_VECTOR, length, true));
-  unsigned long i;
+  uintptr_t i;
   for (i = 0; (i < length); i += 1)
     VECTOR_SET (v, i,
 		(((names[i]) == 0)

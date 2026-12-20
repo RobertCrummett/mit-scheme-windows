@@ -45,7 +45,7 @@ USA.
 
 #define RETURN_IF_ERROR(expression)					\
 {									\
-  long RIE_result = (expression);					\
+  intptr_t RIE_result = (expression);					\
   if (RIE_result != PRIM_DONE)						\
     return (RIE_result);						\
 }
@@ -132,27 +132,27 @@ USA.
 
 /***** Forward References *****/
 
-static long lookup_variable_cache
+static intptr_t lookup_variable_cache
   (SCHEME_OBJECT, SCHEME_OBJECT *);
-static long assign_variable_end
+static intptr_t assign_variable_end
   (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT *, int);
-static long assign_variable_cache
+static intptr_t assign_variable_cache
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *, int);
 static SCHEME_OBJECT * extend_environment
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT);
-static long guarantee_extension_space
+static intptr_t guarantee_extension_space
   (SCHEME_OBJECT);
-static long allocate_frame_extension
-  (unsigned long, SCHEME_OBJECT, SCHEME_OBJECT *);
-static long unbind_cached_variable
+static intptr_t allocate_frame_extension
+  (uintptr_t, SCHEME_OBJECT, SCHEME_OBJECT *);
+static intptr_t unbind_cached_variable
   (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT);
 static void unbind_variable_1
   (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT);
-static unsigned long update_cache_refs_space
+static uintptr_t update_cache_refs_space
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT);
-static unsigned long update_cache_refs_space_1
+static uintptr_t update_cache_refs_space_1
   (SCHEME_OBJECT, unsigned int, SCHEME_OBJECT, SCHEME_OBJECT);
-static long update_cache_references
+static intptr_t update_cache_references
   (SCHEME_OBJECT, SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT);
 static SCHEME_OBJECT * find_binding_cell
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
@@ -160,32 +160,32 @@ static SCHEME_OBJECT * scan_frame
   (SCHEME_OBJECT, SCHEME_OBJECT, int);
 static SCHEME_OBJECT * scan_procedure_bindings
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, int);
-static unsigned long count_references
+static uintptr_t count_references
   (SCHEME_OBJECT *);
 static void update_assignment_references
   (SCHEME_OBJECT);
-static long guarantee_cache
+static intptr_t guarantee_cache
   (SCHEME_OBJECT *);
 static void update_clone
   (SCHEME_OBJECT);
-static long make_cache
+static intptr_t make_cache
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
 
 #ifdef CC_SUPPORT_P
 
-static long update_uuo_links
+static intptr_t update_uuo_links
   (SCHEME_OBJECT, SCHEME_OBJECT);
 static void move_all_references
   (SCHEME_OBJECT, SCHEME_OBJECT, unsigned int);
-static long add_cache_reference
-  (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, unsigned long, unsigned int);
+static intptr_t add_cache_reference
+  (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t, unsigned int);
 static void add_reference
-  (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
+  (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
 static void install_cache
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long, unsigned int);
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t, unsigned int);
 static void install_operator_cache
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-static unsigned long ref_pairs_to_move
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+static uintptr_t ref_pairs_to_move
   (SCHEME_OBJECT *, SCHEME_OBJECT, SCHEME_OBJECT);
 static void delete_ref_pairs
   (SCHEME_OBJECT, unsigned int, SCHEME_OBJECT, SCHEME_OBJECT);
@@ -197,14 +197,14 @@ static int move_ref_pair_p
   (SCHEME_OBJECT, SCHEME_OBJECT);
 static SCHEME_OBJECT * find_references_named
   (SCHEME_OBJECT *, SCHEME_OBJECT);
-static long make_cache_reference
-  (SCHEME_OBJECT, unsigned long, SCHEME_OBJECT *);
+static intptr_t make_cache_reference
+  (SCHEME_OBJECT, uintptr_t, SCHEME_OBJECT *);
 
 #endif
 
 /***** Basic environment manipulation (lookup, assign, define).  *****/
 
-long
+intptr_t
 lookup_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		 SCHEME_OBJECT * value_ret)
 {
@@ -243,7 +243,7 @@ lookup_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
     }
 }
 
-static long
+static intptr_t
 lookup_variable_cache (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
 {
   SCHEME_OBJECT value = (GET_CACHE_VALUE (cache));
@@ -268,11 +268,11 @@ lookup_variable_cache (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
     }
 }
 
-long
+intptr_t
 safe_lookup_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		      SCHEME_OBJECT * value_ret)
 {
-  long result = (lookup_variable (environment, symbol, value_ret));
+  intptr_t result = (lookup_variable (environment, symbol, value_ret));
   if (result == ERR_UNASSIGNED_VARIABLE)
     {
       (*value_ret) = EXTERNAL_UNASSIGNED_OBJECT;
@@ -281,12 +281,12 @@ safe_lookup_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
   return (result);
 }
 
-long
+intptr_t
 variable_unassigned_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		       SCHEME_OBJECT * value_ret)
 {
   SCHEME_OBJECT dummy_value;
-  long result = (lookup_variable (environment, symbol, (&dummy_value)));
+  intptr_t result = (lookup_variable (environment, symbol, (&dummy_value)));
   switch (result)
     {
     case ERR_UNASSIGNED_VARIABLE:
@@ -302,12 +302,12 @@ variable_unassigned_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
     }
 }
 
-long
+intptr_t
 variable_unbound_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		    SCHEME_OBJECT * value_ret)
 {
   SCHEME_OBJECT dummy_value;
-  long result = (lookup_variable (environment, symbol, (&dummy_value)));
+  intptr_t result = (lookup_variable (environment, symbol, (&dummy_value)));
   switch (result)
     {
     case ERR_UNBOUND_VARIABLE:
@@ -325,12 +325,12 @@ variable_unbound_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
     }
 }
 
-long
+intptr_t
 variable_unreferenceable_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 			    SCHEME_OBJECT * value_ret)
 {
   SCHEME_OBJECT dummy_value;
-  long result = (lookup_variable (environment, symbol, (&dummy_value)));
+  intptr_t result = (lookup_variable (environment, symbol, (&dummy_value)));
   switch (result)
     {
     case ERR_UNBOUND_VARIABLE:
@@ -348,7 +348,7 @@ variable_unreferenceable_p (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
     }
 }
 
-long
+intptr_t
 assign_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		 SCHEME_OBJECT value, SCHEME_OBJECT * value_ret)
 {
@@ -362,7 +362,7 @@ assign_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
   }
 }
 
-static long
+static intptr_t
 assign_variable_end (SCHEME_OBJECT * cell, SCHEME_OBJECT value,
 		     SCHEME_OBJECT * value_ret, int force_p)
 {
@@ -396,7 +396,7 @@ assign_variable_end (SCHEME_OBJECT * cell, SCHEME_OBJECT value,
   return (PRIM_DONE);
 }
 
-static long
+static intptr_t
 assign_variable_cache (SCHEME_OBJECT cache, SCHEME_OBJECT value,
 		       SCHEME_OBJECT * value_ret, int force_p)
 {
@@ -432,7 +432,7 @@ assign_variable_cache (SCHEME_OBJECT cache, SCHEME_OBJECT value,
 }
 
 #ifdef CC_SUPPORT_P
-static long
+static intptr_t
 update_uuo_links (SCHEME_OBJECT cache, SCHEME_OBJECT new_value)
 {
   GC_CHECK
@@ -453,7 +453,7 @@ update_uuo_links (SCHEME_OBJECT cache, SCHEME_OBJECT new_value)
 }
 #endif
 
-long
+intptr_t
 define_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		 SCHEME_OBJECT value)
 {
@@ -514,19 +514,19 @@ extend_environment (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		    SCHEME_OBJECT value)
 {
   SCHEME_OBJECT pair = (cons (symbol, (MAP_TO_UNASSIGNED (value))));
-  unsigned long length = (GET_EXTENDED_FRAME_LENGTH (environment));
+  uintptr_t length = (GET_EXTENDED_FRAME_LENGTH (environment));
   ((GET_EXTENDED_FRAME_BINDINGS (environment)) [length]) = pair;
   SET_EXTENDED_FRAME_LENGTH (environment, (length + 1));
   return (PAIR_CDR_LOC (pair));
 }
 
-static long
+static intptr_t
 guarantee_extension_space (SCHEME_OBJECT environment)
 {
   if (EXTENDED_FRAME_P (environment))
     /* Guarantee that there is room in the extension for a binding.  */
     {
-      unsigned long length = (GET_EXTENDED_FRAME_LENGTH (environment));
+      uintptr_t length = (GET_EXTENDED_FRAME_LENGTH (environment));
       if (length == (GET_MAX_EXTENDED_FRAME_LENGTH (environment)))
 	{
 	  SCHEME_OBJECT extension;
@@ -555,11 +555,11 @@ guarantee_extension_space (SCHEME_OBJECT environment)
   return (PRIM_DONE);
 }
 
-static long
-allocate_frame_extension (unsigned long length, SCHEME_OBJECT procedure,
+static intptr_t
+allocate_frame_extension (uintptr_t length, SCHEME_OBJECT procedure,
 			  SCHEME_OBJECT * extension_ret)
 {
-  unsigned long n_words = (ENV_EXTENSION_MIN_SIZE + length);
+  uintptr_t n_words = (ENV_EXTENSION_MIN_SIZE + length);
   GC_CHECK (n_words);
   {
     SCHEME_OBJECT extension = (make_vector ((n_words - 1), SHARP_F, 0));
@@ -572,7 +572,7 @@ allocate_frame_extension (unsigned long length, SCHEME_OBJECT procedure,
   }
 }
 
-long
+intptr_t
 link_variables (SCHEME_OBJECT target_environment, SCHEME_OBJECT target_symbol,
 		SCHEME_OBJECT source_environment, SCHEME_OBJECT source_symbol)
 {
@@ -665,7 +665,7 @@ move_all_references (SCHEME_OBJECT from_cache, SCHEME_OBJECT to_cache,
 }
 #endif
 
-long
+intptr_t
 unbind_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 		 SCHEME_OBJECT * value_ret)
 {
@@ -720,7 +720,7 @@ unbind_variable (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
     }
 }
 
-static long
+static intptr_t
 unbind_cached_variable (SCHEME_OBJECT * cell, SCHEME_OBJECT frame,
 			SCHEME_OBJECT symbol)
 {
@@ -739,8 +739,8 @@ unbind_variable_1 (SCHEME_OBJECT * cell,
   if ((PROCEDURE_FRAME_P (frame)) && (EXTENDED_FRAME_P (frame)))
     {
       SCHEME_OBJECT * start = (GET_EXTENDED_FRAME_BINDINGS (frame));
-      unsigned long length = (GET_EXTENDED_FRAME_LENGTH (frame));
-      unsigned long index = 0;
+      uintptr_t length = (GET_EXTENDED_FRAME_LENGTH (frame));
+      uintptr_t index = 0;
       while (index < length)
 	{
 	  if ((PAIR_CAR (start[index])) == symbol)
@@ -761,9 +761,9 @@ unbind_variable_1 (SCHEME_OBJECT * cell,
 
 #ifdef CC_SUPPORT_P
 
-long
+intptr_t
 compiler_cache_lookup (SCHEME_OBJECT name, SCHEME_OBJECT block,
-		       unsigned long offset)
+		       uintptr_t offset)
 {
   return
     (add_cache_reference ((cc_block_environment (block)),
@@ -771,9 +771,9 @@ compiler_cache_lookup (SCHEME_OBJECT name, SCHEME_OBJECT block,
 			  CACHE_REFERENCES_LOOKUP));
 }
 
-long
+intptr_t
 compiler_cache_assignment (SCHEME_OBJECT name, SCHEME_OBJECT block,
-			   unsigned long offset)
+			   uintptr_t offset)
 {
   return
     (add_cache_reference ((cc_block_environment (block)),
@@ -781,9 +781,9 @@ compiler_cache_assignment (SCHEME_OBJECT name, SCHEME_OBJECT block,
 			  CACHE_REFERENCES_ASSIGNMENT));
 }
 
-long
+intptr_t
 compiler_cache_operator (SCHEME_OBJECT name, SCHEME_OBJECT block,
-			 unsigned long offset)
+			 uintptr_t offset)
 {
   return
     (add_cache_reference ((cc_block_environment (block)),
@@ -791,9 +791,9 @@ compiler_cache_operator (SCHEME_OBJECT name, SCHEME_OBJECT block,
 			  CACHE_REFERENCES_OPERATOR));
 }
 
-long
+intptr_t
 compiler_cache_global_operator (SCHEME_OBJECT name, SCHEME_OBJECT block,
-				unsigned long offset)
+				uintptr_t offset)
 {
   return
     (add_cache_reference (THE_GLOBAL_ENV,
@@ -817,16 +817,16 @@ compiler_var_error (SCHEME_OBJECT cache, SCHEME_OBJECT block,
   return (SHARP_F);
 }
 
-long
+intptr_t
 compiler_lookup_trap (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
 {
   return (lookup_variable_cache (cache, value_ret));
 }
 
-long
+intptr_t
 compiler_safe_lookup_trap (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
 {
-  long result = (lookup_variable_cache (cache, value_ret));
+  intptr_t result = (lookup_variable_cache (cache, value_ret));
   if (result == ERR_UNASSIGNED_VARIABLE)
     {
       (*value_ret) = EXTERNAL_UNASSIGNED_OBJECT;
@@ -835,11 +835,11 @@ compiler_safe_lookup_trap (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
   return (result);
 }
 
-long
+intptr_t
 compiler_unassigned_p_trap (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
 {
   SCHEME_OBJECT dummy_value;
-  long result = (lookup_variable_cache (cache, (&dummy_value)));
+  intptr_t result = (lookup_variable_cache (cache, (&dummy_value)));
   switch (result)
     {
     case ERR_UNASSIGNED_VARIABLE:
@@ -855,7 +855,7 @@ compiler_unassigned_p_trap (SCHEME_OBJECT cache, SCHEME_OBJECT * value_ret)
     }
 }
 
-long
+intptr_t
 compiler_assignment_trap (SCHEME_OBJECT cache, SCHEME_OBJECT value,
 			  SCHEME_OBJECT * value_ret)
 {
@@ -870,7 +870,7 @@ compiler_assignment_trap (SCHEME_OBJECT cache, SCHEME_OBJECT value,
       0));
 }
 
-long
+intptr_t
 compiler_operator_reference_trap (SCHEME_OBJECT cache,
 				  SCHEME_OBJECT * value_ret)
 {
@@ -917,9 +917,9 @@ compiler_operator_reference_trap (SCHEME_OBJECT cache,
    one is created and all the assignment references updated to point
    to it.  */
 
-static long
+static intptr_t
 add_cache_reference (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
-		     SCHEME_OBJECT block, unsigned long offset,
+		     SCHEME_OBJECT block, uintptr_t offset,
 		     unsigned int reference_kind)
 {
   SCHEME_OBJECT frame = 0;
@@ -955,7 +955,7 @@ add_cache_reference (SCHEME_OBJECT environment, SCHEME_OBJECT symbol,
 
 static void
 add_reference (SCHEME_OBJECT * palist,
-	       SCHEME_OBJECT symbol, SCHEME_OBJECT block, unsigned long offset)
+	       SCHEME_OBJECT symbol, SCHEME_OBJECT block, uintptr_t offset)
 {
   SCHEME_OBJECT * prefs = (find_references_named (palist, symbol));
   if (prefs != 0)
@@ -988,7 +988,7 @@ add_reference (SCHEME_OBJECT * palist,
 }
 
 static void
-install_cache (SCHEME_OBJECT cache, SCHEME_OBJECT block, unsigned long offset,
+install_cache (SCHEME_OBJECT cache, SCHEME_OBJECT block, uintptr_t offset,
 	       unsigned int reference_kind)
 {
   switch (reference_kind)
@@ -1018,7 +1018,7 @@ install_cache (SCHEME_OBJECT cache, SCHEME_OBJECT block, unsigned long offset,
 
 static void
 install_operator_cache (SCHEME_OBJECT cache,
-			SCHEME_OBJECT block, unsigned long offset)
+			SCHEME_OBJECT block, uintptr_t offset)
 {
   SCHEME_OBJECT value = (GET_CACHE_VALUE (cache));
   DIE_IF_ERROR (make_uuo_link (value, cache, block, offset));
@@ -1026,7 +1026,7 @@ install_operator_cache (SCHEME_OBJECT cache,
 
 #endif /* CC_SUPPORT_P */
 
-static unsigned long
+static uintptr_t
 update_cache_refs_space (SCHEME_OBJECT from_cache, SCHEME_OBJECT environment,
 			 SCHEME_OBJECT symbol)
 {
@@ -1046,13 +1046,13 @@ update_cache_refs_space (SCHEME_OBJECT from_cache, SCHEME_OBJECT environment,
 /* Generate a conservative estimate of the space needed to move some
    cache refs from one cache to another.  */
 
-static unsigned long
+static uintptr_t
 update_cache_refs_space_1 (SCHEME_OBJECT from_cache, unsigned int kind,
 			   SCHEME_OBJECT environment, SCHEME_OBJECT symbol)
 {
   SCHEME_OBJECT * from_palist = (GET_CACHE_REFERENCES (from_cache, kind));
-  unsigned long n_refs = (ref_pairs_to_move (from_palist, environment, symbol));
-  unsigned long result = 0;
+  uintptr_t n_refs = (ref_pairs_to_move (from_palist, environment, symbol));
+  uintptr_t result = 0;
   if (n_refs > 0)
     {
       /* Space for new cache and new alist entry, if needed.  */
@@ -1064,7 +1064,7 @@ update_cache_refs_space_1 (SCHEME_OBJECT from_cache, unsigned int kind,
   return (result);
 }
 
-static long
+static intptr_t
 update_cache_references (SCHEME_OBJECT from_cache, SCHEME_OBJECT * to_cell,
 			 SCHEME_OBJECT environment, SCHEME_OBJECT symbol)
 {
@@ -1104,12 +1104,12 @@ update_cache_references (SCHEME_OBJECT from_cache, SCHEME_OBJECT * to_cell,
 
 #ifdef CC_SUPPORT_P
 
-static unsigned long
+static uintptr_t
 ref_pairs_to_move (SCHEME_OBJECT * palist, SCHEME_OBJECT environment,
 		   SCHEME_OBJECT symbol)
 {
   SCHEME_OBJECT * prefs = (find_references_named (palist, symbol));
-  unsigned long n_refs = 0;
+  uintptr_t n_refs = 0;
   if (prefs != 0)
     while (PREFS_COND (prefs))
       {
@@ -1284,7 +1284,7 @@ get_trap_kind (SCHEME_OBJECT object)
 {
   if (REFERENCE_TRAP_P (object))
     {
-      unsigned long datum = (OBJECT_DATUM (object));
+      uintptr_t datum = (OBJECT_DATUM (object));
       return
 	((datum <= TRAP_MAX_IMMEDIATE)
 	 ? datum
@@ -1294,10 +1294,10 @@ get_trap_kind (SCHEME_OBJECT object)
     return (NON_TRAP_KIND);
 }
 
-static unsigned long
+static uintptr_t
 count_references (SCHEME_OBJECT * palist)
 {
-  unsigned long n_references = 0;
+  uintptr_t n_references = 0;
   WALK_REFERENCES (palist, reference, { n_references += 1; });
   return (n_references);
 }
@@ -1336,7 +1336,7 @@ update_assignment_references (SCHEME_OBJECT cache)
 #endif
 }
 
-static long
+static intptr_t
 guarantee_cache (SCHEME_OBJECT * cell)
 {
   SCHEME_OBJECT references;
@@ -1388,7 +1388,7 @@ update_clone (SCHEME_OBJECT cache)
     }
 }
 
-static long
+static intptr_t
 make_cache (SCHEME_OBJECT value, SCHEME_OBJECT clone, SCHEME_OBJECT references,
 	    SCHEME_OBJECT * cache_ret)
 {
@@ -1401,8 +1401,8 @@ make_cache (SCHEME_OBJECT value, SCHEME_OBJECT clone, SCHEME_OBJECT references,
 }
 
 #ifdef CC_SUPPORT_P
-static long
-make_cache_reference (SCHEME_OBJECT block, unsigned long offset,
+static intptr_t
+make_cache_reference (SCHEME_OBJECT block, uintptr_t offset,
 		      SCHEME_OBJECT * ref_ret)
 {
   GC_CHECK (2);

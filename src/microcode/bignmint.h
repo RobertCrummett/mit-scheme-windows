@@ -35,8 +35,8 @@ USA.
    definition is `CHAR_BIT', which is defined in the header file
    "limits.h".  */
 
-typedef long bignum_digit_type;
-typedef long bignum_length_type;
+typedef intptr_t bignum_digit_type;
+typedef intptr_t bignum_length_type;
 
 #ifdef MIT_SCHEME
 
@@ -57,9 +57,9 @@ typedef long bignum_length_type;
    space when a bignum's length is reduced from its original value. */
 #define BIGNUM_REDUCE_LENGTH(target, source, length)			\
 {									\
-  unsigned long new_gc_length = (BIGNUM_LENGTH_TO_GC_LENGTH (length));	\
-  unsigned long old_gc_length = (VECTOR_LENGTH (source));		\
-  unsigned long delta;							\
+  uintptr_t new_gc_length = (BIGNUM_LENGTH_TO_GC_LENGTH (length));	\
+  uintptr_t old_gc_length = (VECTOR_LENGTH (source));		\
+  uintptr_t delta;							\
   assert (new_gc_length <= old_gc_length);				\
   delta = (old_gc_length - new_gc_length);				\
   if (delta == 1)							\
@@ -103,10 +103,10 @@ extern void abort ();
 
 #define BIGNUM_DIGIT_LENGTH (((sizeof (bignum_digit_type)) * CHAR_BIT) - 2)
 #define BIGNUM_HALF_DIGIT_LENGTH (BIGNUM_DIGIT_LENGTH / 2)
-#define BIGNUM_RADIX		(1UL << BIGNUM_DIGIT_LENGTH)
-#define BIGNUM_RADIX_ROOT	(1UL << BIGNUM_HALF_DIGIT_LENGTH)
-#define BIGNUM_DIGIT_MASK	(BIGNUM_RADIX - 1UL)
-#define BIGNUM_HALF_DIGIT_MASK	(BIGNUM_RADIX_ROOT - 1UL)
+#define BIGNUM_RADIX		(UINTPTR_C (1) << BIGNUM_DIGIT_LENGTH)
+#define BIGNUM_RADIX_ROOT	(UINTPTR_C (1) << BIGNUM_HALF_DIGIT_LENGTH)
+#define BIGNUM_DIGIT_MASK	(BIGNUM_RADIX - UINTPTR_C (1))
+#define BIGNUM_HALF_DIGIT_MASK	(BIGNUM_RADIX_ROOT - UINTPTR_C (1))
 
 /* This limit guarantees that the number of bits in a bignum (in ones-
    or two's-complement) fits in a long.  Practically speaking, we won't

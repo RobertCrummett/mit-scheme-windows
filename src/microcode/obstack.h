@@ -135,15 +135,15 @@ struct _obstack_chunk		/* Lives at front of each chunk. */
 
 struct obstack		/* control current object in current chunk */
 {
-  long	chunk_size;		/* preferred size to allocate chunks in */
+  intptr_t	chunk_size;		/* preferred size to allocate chunks in */
   struct _obstack_chunk* chunk;	/* address of current struct obstack_chunk */
   char	*object_base;		/* address of object we are building */
   char	*next_free;		/* where to add next char to current object */
   char	*chunk_limit;		/* address of char after current chunk */
-  long	temp;			/* Temporary for some macros.  */
-  long  alignment_mask;		/* Mask of alignment for each object. */
+  intptr_t	temp;			/* Temporary for some macros.  */
+  intptr_t  alignment_mask;		/* Mask of alignment for each object. */
 				 /* User's fcn to allocate a chunk.  */
-  struct _obstack_chunk * (*chunkfun) (long);
+  struct _obstack_chunk * (*chunkfun) (intptr_t);
 				/* User's function to free a chunk.  */
   void (*freefun) (void *);
 };
@@ -153,7 +153,7 @@ struct obstack		/* control current object in current chunk */
 extern void _obstack_newchunk (struct obstack *, int);
 extern void _obstack_free (struct obstack *, void *);
 extern void _obstack_begin
-  (struct obstack *, int, long, void * (*) (size_t), void (*) (void *));
+  (struct obstack *, int, intptr_t, void * (*) (size_t), void (*) (void *));
 
 /* Do the function-declarations after the structs
    but before defining the macros.  */

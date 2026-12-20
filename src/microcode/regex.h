@@ -94,8 +94,8 @@ struct re_buffer
 
 struct re_registers
   {
-    long start[RE_NREGS];
-    long end[RE_NREGS];
+    intptr_t start[RE_NREGS];
+    intptr_t end[RE_NREGS];
   };
 
 /* These are the command codes that appear in compiled regular
@@ -190,8 +190,8 @@ enum regexpcode
 
 extern void
   re_buffer_initialize (struct re_buffer *, unsigned char *, SYNTAX_TABLE_TYPE,
-	  unsigned char *, unsigned long, unsigned long,
-	  unsigned long, unsigned long);
+	  unsigned char *, uintptr_t, uintptr_t,
+	  uintptr_t, uintptr_t);
 
 extern int
   re_compile_fastmap (unsigned char *, unsigned char *, unsigned char *,

@@ -31,7 +31,7 @@ USA.
 #include "prims.h"
 
 uint8_t *
-arg_bytevector (int n, unsigned long * len_r)
+arg_bytevector (int n, uintptr_t * len_r)
 {
   CHECK_ARG (n, BYTEVECTOR_P);
   (*len_r) = (BYTEVECTOR_LENGTH (ARG_REF (n)));
@@ -45,14 +45,14 @@ arg_byte (int n)
   SCHEME_OBJECT argument = (ARG_REF (n));
   if (!FIXNUM_TO_ULONG_P (argument))
     error_bad_range_arg (n);
-  unsigned long value = (FIXNUM_TO_ULONG (argument));
+  uintptr_t value = (FIXNUM_TO_ULONG (argument));
   if (value >= 0x100)
     error_bad_range_arg (n);
   return (uint8_t) value;
 }
 
 SCHEME_OBJECT
-allocate_bytevector (unsigned long nbytes)
+allocate_bytevector (uintptr_t nbytes)
 {
   SCHEME_OBJECT result
     = (allocate_non_marked_vector
@@ -65,7 +65,7 @@ allocate_bytevector (unsigned long nbytes)
 }
 
 SCHEME_OBJECT
-memory_to_bytevector (unsigned long n_bytes, const void * vp)
+memory_to_bytevector (uintptr_t n_bytes, const void * vp)
 {
   SCHEME_OBJECT result = (allocate_bytevector (n_bytes));
   memcpy ((BYTEVECTOR_POINTER (result)), vp, n_bytes);
@@ -94,18 +94,18 @@ DEFINE_PRIMITIVE ("bytevector-length", Prim_bytevector_length, 1, 1, 0)
 DEFINE_PRIMITIVE ("bytevector-u8-ref", Prim_bytevector_u8_ref, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
-  unsigned long length;
+  uintptr_t length;
   uint8_t * v = (arg_bytevector (1, (&length)));
-  unsigned long index = (arg_ulong_index_integer (2, length));
+  uintptr_t index = (arg_ulong_index_integer (2, length));
   PRIMITIVE_RETURN (ulong_to_integer (v[index]));
 }
 
 DEFINE_PRIMITIVE ("bytevector-u8-set!", Prim_bytevector_u8_set, 3, 3, 0)
 {
   PRIMITIVE_HEADER (3);
-  unsigned long length;
+  uintptr_t length;
   uint8_t * v = (arg_bytevector (1, (&length)));
-  unsigned long index = (arg_ulong_index_integer (2, length));
+  uintptr_t index = (arg_ulong_index_integer (2, length));
   (v[index]) = (arg_byte (3));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -113,11 +113,11 @@ DEFINE_PRIMITIVE ("bytevector-u8-set!", Prim_bytevector_u8_set, 3, 3, 0)
 DEFINE_PRIMITIVE ("bytevector-fill!", Prim_bytevector_fill, 4, 4, 0)
 {
   PRIMITIVE_HEADER (4);
-  unsigned long length;
+  uintptr_t length;
   uint8_t * v = (arg_bytevector (1, (&length)));
   uint8_t value = (arg_byte (2));
-  unsigned long end = (arg_ulong_index_integer (4, (length + 1)));
-  unsigned long start = (arg_ulong_index_integer (3, (end + 1)));
+  uintptr_t end = (arg_ulong_index_integer (4, (length + 1)));
+  uintptr_t start = (arg_ulong_index_integer (3, (end + 1)));
   memset ((v + start), value, (end - start));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -125,25 +125,25 @@ DEFINE_PRIMITIVE ("bytevector-fill!", Prim_bytevector_fill, 4, 4, 0)
 DEFINE_PRIMITIVE ("bytevector-copy", Prim_bytevector_copy, 3, 3, 0)
 {
   PRIMITIVE_HEADER (3);
-  unsigned long length;
+  uintptr_t length;
   uint8_t * v = (arg_bytevector (1, (&length)));
-  unsigned long end = (arg_ulong_index_integer (3, (length + 1)));
-  unsigned long start = (arg_ulong_index_integer (2, (end + 1)));
+  uintptr_t end = (arg_ulong_index_integer (3, (length + 1)));
+  uintptr_t start = (arg_ulong_index_integer (2, (end + 1)));
   PRIMITIVE_RETURN (memory_to_bytevector ((end - start), (v + start)));
 }
 
 DEFINE_PRIMITIVE ("bytevector-copy!", Prim_bytevector_copyx, 5, 5, 0)
 {
   PRIMITIVE_HEADER (5);
-  unsigned long to_length;
+  uintptr_t to_length;
   uint8_t * to_v = (arg_bytevector (1, (&to_length)));
-  unsigned long to_start = (arg_ulong_index_integer (2, (to_length + 1)));
-  unsigned long from_length;
+  uintptr_t to_start = (arg_ulong_index_integer (2, (to_length + 1)));
+  uintptr_t from_length;
   uint8_t * from_v = (arg_bytevector (3, (&from_length)));
-  unsigned long from_end = (arg_ulong_index_integer (5, (from_length + 1)));
-  unsigned long from_start = (arg_ulong_index_integer (4, (from_end + 1)));
-  unsigned long length = (from_end - from_start);
-  unsigned long to_end = (to_start + length);
+  uintptr_t from_end = (arg_ulong_index_integer (5, (from_length + 1)));
+  uintptr_t from_start = (arg_ulong_index_integer (4, (from_end + 1)));
+  uintptr_t length = (from_end - from_start);
+  uintptr_t to_end = (to_start + length);
   if (to_end > to_length)
     error_bad_range_arg (5);
   memmove ((to_v + to_start), (from_v + from_start), length);

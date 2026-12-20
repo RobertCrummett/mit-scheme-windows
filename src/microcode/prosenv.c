@@ -230,8 +230,8 @@ DEFINE_PRIMITIVE ("SETUP-TIMER-INTERRUPT", Prim_setup_timer_interrupt, 2, 2,
     OS_process_timer_clear ();
   else
     {
-      unsigned long days = (arg_nonnegative_integer (1));
-      unsigned long centisec = (arg_nonnegative_integer (2));
+      uintptr_t days = (arg_nonnegative_integer (1));
+      uintptr_t centisec = (arg_nonnegative_integer (2));
       OS_process_timer_set
 	((((days * 24 * 60 * 60 * 100) + centisec) * 10), 0);
     }

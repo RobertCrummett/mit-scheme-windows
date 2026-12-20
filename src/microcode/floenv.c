@@ -409,7 +409,7 @@ arg_float_exceptions (int n)
 {
   CHECK_ARG (n, UNSIGNED_FIXNUM_P);
   {
-    unsigned long scheme_exceptions = (FIXNUM_TO_ULONG (ARG_REF (n)));
+    uintptr_t scheme_exceptions = (FIXNUM_TO_ULONG (ARG_REF (n)));
     if (scheme_exceptions &~ (exceptions_machine_to_scheme (FE_ALL_EXCEPT)))
       error_bad_range_arg (n);
     return (exceptions_scheme_to_machine (scheme_exceptions));

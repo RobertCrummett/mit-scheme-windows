@@ -44,12 +44,12 @@ USA.
 
    extern BOOL win32_under_win32s_p (void);
 
-   extern char * NT_allocate_heap (unsigned long, unsigned long *);
-   extern void NT_release_heap (char *, unsigned long);
+   extern char * NT_allocate_heap (uintptr_t, uintptr_t *);
+   extern void NT_release_heap (char *, uintptr_t);
 #  define WIN32_ALLOCATE_HEAP NT_allocate_heap
 #  define WIN32_RELEASE_HEAP NT_release_heap
 
-   static unsigned long scheme_heap_handle;
+   static uintptr_t scheme_heap_handle;
 #endif
 
 #ifndef HEAP_FREE
@@ -68,15 +68,15 @@ USA.
 #  define DEFAULT_HEAP_RESERVED 4500
 #endif
 
-static unsigned long saved_heap_size;
-static unsigned long saved_constant_size;
-static unsigned long saved_stack_size;
+static uintptr_t saved_heap_size;
+static uintptr_t saved_constant_size;
+static uintptr_t saved_stack_size;
 
 static gc_tospace_allocator_t allocate_tospace;
 static gc_abort_handler_t abort_gc NORETURN;
 static gc_walk_proc_t save_tospace_copy;
 
-static unsigned long compute_ephemeron_array_length (unsigned long);
+static uintptr_t compute_ephemeron_array_length (uintptr_t);
 
 /* Memory Allocation, sequential processor:
 
@@ -108,9 +108,9 @@ oo
    currently in use).  */
 
 void
-setup_memory (unsigned long heap_size,
-	      unsigned long stack_size,
-	      unsigned long constant_size)
+setup_memory (uintptr_t heap_size,
+	      uintptr_t stack_size,
+	      uintptr_t constant_size)
 {
   ALLOCATE_REGISTERS ();
 
@@ -165,9 +165,9 @@ reset_memory (void)
 }
 
 bool
-allocations_ok_p (unsigned long n_constant,
-		  unsigned long n_heap,
-		  unsigned long n_reserved)
+allocations_ok_p (uintptr_t n_constant,
+		  uintptr_t n_heap,
+		  uintptr_t n_reserved)
 {
   return
     ((memory_block_start
@@ -178,7 +178,7 @@ allocations_ok_p (unsigned long n_constant,
 }
 
 void
-reset_allocator_parameters (unsigned long n_constant, unsigned long reserved)
+reset_allocator_parameters (uintptr_t n_constant, uintptr_t reserved)
 {
   heap_reserved = ((reserved == 0) ? DEFAULT_HEAP_RESERVED : reserved);
   gc_space_needed = 0;
@@ -196,7 +196,7 @@ reset_allocator_parameters (unsigned long n_constant, unsigned long reserved)
 }
 
 static void
-allocate_tospace (unsigned long n_words,
+allocate_tospace (uintptr_t n_words,
 		  SCHEME_OBJECT ** start_r, SCHEME_OBJECT ** end_r)
 {
   if (n_words > 0)
@@ -251,10 +251,10 @@ the primitive GC daemons before returning.")
     {
       outf_fatal ("\nGC has been delayed too long!\n");
       outf_fatal
-	("Free = %#lx; heap_alloc_limit = %#lx; heap_end = %#lx\n",
-	 ((unsigned long) Free),
-	 ((unsigned long) heap_alloc_limit),
-	 ((unsigned long) heap_end));
+	("Free = %#" PRIxPTR "; heap_alloc_limit = %#" PRIxPTR "; heap_end = %#" PRIxPTR "\n",
+	 ((uintptr_t) Free),
+	 ((uintptr_t) heap_alloc_limit),
+	 ((uintptr_t) heap_end));
       Microcode_Termination (TERM_NO_SPACE);
     }
 
@@ -339,7 +339,7 @@ std_gc_pt2 (void)
   saved_to = 0;
 
   {
-    unsigned long length
+    uintptr_t length
       = (compute_ephemeron_array_length
 	 (ephemeron_count + n_ephemerons_requested));
     if (!HEAP_AVAILABLE_P
@@ -403,7 +403,7 @@ DEFINE_PRIMITIVE ("GC-TRACE-REFERENCES", Prim_gc_trace_references, 2, 2, 0)
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
-static unsigned long primes [] =
+static uintptr_t primes [] =
   {
     /* A list of primes that approximately doubles, up to near 2^32.
        If you have that many ephemerons, collisions in the ephemeron
@@ -414,8 +414,8 @@ static unsigned long primes [] =
     1610612741,
   };
 
-static unsigned long
-compute_ephemeron_array_length (unsigned long n)
+static uintptr_t
+compute_ephemeron_array_length (uintptr_t n)
 {
   unsigned int start = 0, end = ((sizeof primes) / (sizeof (*primes)));
   unsigned int index;
@@ -437,7 +437,7 @@ compute_ephemeron_array_length (unsigned long n)
 }
 
 static bool
-ephemeron_array_big_enough_p (unsigned long n)
+ephemeron_array_big_enough_p (uintptr_t n)
 {
   return
     ((n == 0)
@@ -445,8 +445,8 @@ ephemeron_array_big_enough_p (unsigned long n)
 	 && (n <= (VECTOR_LENGTH (ephemeron_array)))));
 }
 
-unsigned long
-compute_extra_ephemeron_space (unsigned long n)
+uintptr_t
+compute_extra_ephemeron_space (uintptr_t n)
 {
   if (ephemeron_array_big_enough_p (n))
     return (0);
@@ -455,19 +455,19 @@ compute_extra_ephemeron_space (unsigned long n)
 }
 
 void
-guarantee_extra_ephemeron_space (unsigned long n)
+guarantee_extra_ephemeron_space (uintptr_t n)
 {
   ephemeron_count = n;
   if (!ephemeron_array_big_enough_p (n))
     {
-      unsigned long length = (compute_ephemeron_array_length (n));
+      uintptr_t length = (compute_ephemeron_array_length (n));
       assert (HEAP_AVAILABLE_P (VECTOR_DATA + length));
       ephemeron_array = (make_vector (length, SHARP_F, false));
     }
 }
 
 static void
-gc_if_needed_for_ephemeron (unsigned long extra_space)
+gc_if_needed_for_ephemeron (uintptr_t extra_space)
 {
   if (GC_NEEDED_P (EPHEMERON_SIZE + extra_space))
     {
@@ -485,7 +485,7 @@ DEFINE_PRIMITIVE ("MAKE-EPHEMERON", Prim_make_ephemeron, 2, 2, 0)
     gc_if_needed_for_ephemeron (0);
   else
     {
-      unsigned long length
+      uintptr_t length
 	= (compute_ephemeron_array_length (ephemeron_count));
       gc_if_needed_for_ephemeron (VECTOR_DATA + length);
       ephemeron_array = (make_vector (length, SHARP_F, false));

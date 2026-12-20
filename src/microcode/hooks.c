@@ -32,8 +32,8 @@ USA.
 #include "prims.h"
 #include "history.h"
 
-static SCHEME_OBJECT allocate_control_point (unsigned long, bool);
-static void with_new_interrupt_mask (unsigned long);
+static SCHEME_OBJECT allocate_control_point (uintptr_t, bool);
+static void with_new_interrupt_mask (uintptr_t);
 
 /* This is a kludge to compensate for the interpreter popping
    a primitive's frame off the stack after it returns.  */
@@ -46,7 +46,7 @@ Invokes PROCEDURE on the arguments in ARG-LIST.")
   {
     SCHEME_OBJECT procedure = (ARG_REF (1));
     SCHEME_OBJECT args = (ARG_REF (2));
-    unsigned long n_args = 0;
+    uintptr_t n_args = 0;
 
     /* Since this primitive must pop its own frame off and push a new
        frame on the stack, it has to be careful.  Its own stack frame
@@ -231,7 +231,7 @@ Invoke THUNK with CONTROL-POINT as its control stack.")
 }
 
 static SCHEME_OBJECT
-allocate_control_point (unsigned long n, bool gc_p)
+allocate_control_point (uintptr_t n, bool gc_p)
 {
   SCHEME_OBJECT cp
     = (allocate_marked_vector (TC_CONTROL_POINT, (n + 2), gc_p));
@@ -395,7 +395,7 @@ See `get-interrupt-enables' for more information on interrupts.")
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long previous = GET_INT_MASK;
+    uintptr_t previous = GET_INT_MASK;
     SET_INTERRUPT_MASK ((arg_ulong_integer (1)) & INT_Mask);
     PRIMITIVE_RETURN (ULONG_TO_FIXNUM (previous));
   }
@@ -420,7 +420,7 @@ See `get-interrupt-enables' for more information on interrupts.")
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long previous = GET_INT_MASK;
+    uintptr_t previous = GET_INT_MASK;
     SET_INTERRUPT_MASK (previous &~ ((arg_ulong_integer (1)) & INT_Mask));
     PRIMITIVE_RETURN (ULONG_TO_FIXNUM (previous));
   }
@@ -434,7 +434,7 @@ See `get-interrupt-enables' for more information on interrupts.")
 {
   PRIMITIVE_HEADER (1);
   {
-    unsigned long previous = GET_INT_MASK;
+    uintptr_t previous = GET_INT_MASK;
     SET_INTERRUPT_MASK (previous | ((arg_ulong_integer (1)) & INT_Mask));
     PRIMITIVE_RETURN (ULONG_TO_FIXNUM (previous));
   }
@@ -462,7 +462,7 @@ identified by the continuation parser.")
   PRIMITIVE_HEADER (LEXPR);
   canonicalize_primitive_context ();
   {
-    unsigned long nargs = GET_LEXPR_ACTUALS;
+    uintptr_t nargs = GET_LEXPR_ACTUALS;
     if (nargs < 2)
       signal_error_from_primitive (ERR_WRONG_NUMBER_OF_ARGUMENTS);
     {
@@ -533,7 +533,7 @@ DEFINE_PRIMITIVE ("WITH-INTERRUPTS-REDUCED", Prim_with_interrupts_reduced,
 		  2, 2, "(MASK RECEIVER)\n\
 Like WITH-INTERRUPT-MASK, but only disables interrupts.")
 {
-  unsigned long old_mask, new_mask;
+  uintptr_t old_mask, new_mask;
   PRIMITIVE_HEADER (2);
 
   old_mask = GET_INT_MASK;
@@ -544,14 +544,14 @@ Like WITH-INTERRUPT-MASK, but only disables interrupts.")
 }
 
 static void
-with_new_interrupt_mask (unsigned long new_mask)
+with_new_interrupt_mask (uintptr_t new_mask)
 {
   SCHEME_OBJECT receiver = (ARG_REF (2));
 
 #ifdef CC_SUPPORT_P
   if ((CC_RETURN_P (STACK_REF (2))) && (CC_ENTRY_P (receiver)))
     {
-      unsigned long current_mask = GET_INT_MASK;
+      uintptr_t current_mask = GET_INT_MASK;
       POP_PRIMITIVE_FRAME (2);
       compiled_with_interrupt_mask (current_mask, receiver, new_mask);
       UN_POP_PRIMITIVE_FRAME (2);

@@ -52,9 +52,9 @@ extern const char * option_band_file;
 extern const char * option_fasl_file;
 
 /* Numeric options */
-extern unsigned long option_heap_size;
-extern unsigned long option_constant_size;
-extern unsigned long option_stack_size;
+extern uintptr_t option_heap_size;
+extern uintptr_t option_constant_size;
+extern uintptr_t option_stack_size;
 
 extern void read_command_line_options (int argc, const char ** argv);
 

@@ -63,7 +63,7 @@ object_in_constant_space_p (SCHEME_OBJECT object)
 }
 
 SCHEME_OBJECT *
-copy_to_constant_space (SCHEME_OBJECT * source, unsigned long n_words)
+copy_to_constant_space (SCHEME_OBJECT * source, uintptr_t n_words)
 {
   SCHEME_OBJECT * result;
   SCHEME_OBJECT * limit;

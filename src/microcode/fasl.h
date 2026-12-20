@@ -36,11 +36,11 @@ USA.
 #include "object.h"
 #include "cmpint.h"
 
-#if (SIZEOF_UNSIGNED_LONG == 4)
-#  define FASL_FILE_MARKER 0xFAFAFAFAUL
+#if (SIZEOF_UINTPTR_T == 4)
+#  define FASL_FILE_MARKER UINTPTR_C (0xFAFAFAFA)
 #else
-#  if (SIZEOF_UNSIGNED_LONG == 8)
-#    define FASL_FILE_MARKER 0xFAFAFAFAFAFAFAFAUL
+#  if (SIZEOF_UINTPTR_T == 8)
+#    define FASL_FILE_MARKER UINTPTR_C (0xFAFAFAFAFAFAFAFA)
 #  endif
 #endif
 
@@ -75,15 +75,15 @@ USA.
 /* Version information encoding */
 
 #define FASL_ARCH_LENGTH (OBJECT_LENGTH / 2)
-#define FASL_ARCH(P) ((P) & ((1UL << FASL_ARCH_LENGTH) - 1))
+#define FASL_ARCH(P) ((P) & ((UINTPTR_C (1) << FASL_ARCH_LENGTH) - 1))
 
 #define FASL_VERSION_LENGTH (FASL_ARCH_LENGTH - TYPE_CODE_LENGTH)
 #define FASL_VERSION(P)						\
-  (((P) >> FASL_ARCH_LENGTH) & ((1UL << FASL_VERSION_LENGTH) - 1))
+  (((P) >> FASL_ARCH_LENGTH) & ((UINTPTR_C (1) << FASL_VERSION_LENGTH) - 1))
 
 /* The '1' here is for upwards compatibility.  */
 #define MAKE_FASL_VERSION(s, a)					\
-  (MAKE_OBJECT (1, ((((unsigned long) (s)) << FASL_ARCH_LENGTH) | (a))))
+  (MAKE_OBJECT (1, ((((uintptr_t) (s)) << FASL_ARCH_LENGTH) | (a))))
 
 #define CI_VERSION(P) (((P) >> HALF_DATUM_LENGTH) & HALF_DATUM_MASK)
 #define CI_PROCESSOR(P) ((cc_arch_t) ((P) & HALF_DATUM_MASK))
@@ -91,8 +91,8 @@ USA.
 
 #define MAKE_CI_VERSION(b, v, a)					\
   (MAKE_OBJECT (((b) ? TC_CONSTANT : TC_FALSE),				\
-		((((unsigned long) (v)) << HALF_DATUM_LENGTH)		\
-		 | ((unsigned long) (a)))))
+		((((uintptr_t) (v)) << HALF_DATUM_LENGTH)		\
+		 | ((uintptr_t) (a)))))
 
 typedef enum
 {
@@ -128,19 +128,19 @@ typedef struct
   SCHEME_OBJECT * root_pointer;
   SCHEME_OBJECT * heap_start;
   SCHEME_OBJECT * heap_end;
-  unsigned long heap_reserved;
+  uintptr_t heap_reserved;
   SCHEME_OBJECT * constant_start;
   SCHEME_OBJECT * constant_end;
   SCHEME_OBJECT * stack_start;
   SCHEME_OBJECT * stack_end;
-  unsigned long n_primitives;
-  unsigned long primitive_table_size;
-  unsigned long n_c_code_blocks;
-  unsigned long c_code_table_size;
+  uintptr_t n_primitives;
+  uintptr_t primitive_table_size;
+  uintptr_t n_c_code_blocks;
+  uintptr_t c_code_table_size;
   SCHEME_OBJECT utilities_vector;
   SCHEME_OBJECT * utilities_start;
   SCHEME_OBJECT * utilities_end;
-  unsigned long ephemeron_count;
+  uintptr_t ephemeron_count;
 } fasl_header_t;
 
 #define FASLHDR_VERSION(h) ((h)->version)
@@ -169,15 +169,15 @@ typedef struct
 #define FASLHDR_UTILITIES_END(h) (faslhdr_utilities_end (h))
 
 #define FASLHDR_HEAP_SIZE(h)						\
-  ((unsigned long)							\
+  ((uintptr_t)							\
    ((FASLHDR_HEAP_END (h)) - (FASLHDR_HEAP_START (h))))
 
 #define FASLHDR_CONSTANT_SIZE(h)					\
-  ((unsigned long)							\
+  ((uintptr_t)							\
    ((FASLHDR_CONSTANT_END (h)) - (FASLHDR_CONSTANT_START (h))))
 
 #define FASLHDR_STACK_SIZE(h)						\
-  ((unsigned long)							\
+  ((uintptr_t)							\
    ((FASLHDR_STACK_END (h)) - (FASLHDR_STACK_START (h))))
 
 typedef enum
@@ -211,6 +211,6 @@ extern SCHEME_OBJECT fasl_raw_address_to_cc_entry (insn_t *, fasl_header_t *);
 extern SCHEME_OBJECT * faslhdr_utilities_end (fasl_header_t *);
 extern fasl_read_status_t check_fasl_version (fasl_header_t *);
 extern fasl_read_status_t check_fasl_cc_version
-  (fasl_header_t *, unsigned long, unsigned long);
+  (fasl_header_t *, uintptr_t, uintptr_t);
 
 #endif /* not SCM_FASL_H */

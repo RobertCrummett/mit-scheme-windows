@@ -216,7 +216,7 @@ unbind_interpreter_state (interpreter_state_t s)
 {
   interpreter_state = s;
   {
-    unsigned long old_mask = GET_INT_MASK;
+    uintptr_t old_mask = GET_INT_MASK;
     SET_INTERRUPT_MASK (0);
     dstack_set_position (s -> dstack_position);
     SET_INTERRUPT_MASK (old_mask);
@@ -235,7 +235,7 @@ abort_to_interpreter (int argument)
 
   interpreter_throw_argument = argument;
   {
-    unsigned long old_mask = GET_INT_MASK;
+    uintptr_t old_mask = GET_INT_MASK;
     SET_INTERRUPT_MASK (0);
     dstack_set_position (interpreter_catch_dstack_position);
     SET_INTERRUPT_MASK (old_mask);
@@ -251,12 +251,12 @@ abort_to_interpreter_argument (void)
   return (interpreter_throw_argument);
 }
 
-long prim_apply_error_code;
+intptr_t prim_apply_error_code;
 
 void
 Interpret (void)
 {
-  long dispatch_code;
+  intptr_t dispatch_code;
   struct interpreter_state_s new_state;
 
   /* Primitives jump back here for errors, requests to evaluate an
@@ -453,7 +453,7 @@ Interpret (void)
 
     case TC_COMBINATION:
       {
-	long length = ((VECTOR_LENGTH (GET_EXP)) - 1);
+	intptr_t length = ((VECTOR_LENGTH (GET_EXP)) - 1);
 	Will_Push (length + 2 + CONTINUATION_SIZE);
 	stack_pointer = (STACK_LOC (-length));
         STACK_PUSH (MAKE_OBJECT (TC_MANIFEST_NM_VECTOR, length));
@@ -540,7 +540,7 @@ Interpret (void)
       {
 	SCHEME_OBJECT val = GET_VAL;
 	SCHEME_OBJECT name = (VARIABLE_SYMBOL (GET_EXP));
-	long temp = (lookup_variable (GET_ENV, name, (&val)));
+	intptr_t temp = (lookup_variable (GET_ENV, name, (&val)));
         if ((VARIABLE_SAFE_P (GET_EXP)) && (temp == ERR_UNASSIGNED_VARIABLE))
           val = UNASSIGNED_OBJECT;
 	else if (temp != PRIM_DONE)
@@ -605,7 +605,7 @@ Interpret (void)
 
     case RC_COMB_SAVE_VALUE:
       {
-	long Arg_Number;
+	intptr_t Arg_Number;
 
 	POP_ENV ();
 	Arg_Number = ((OBJECT_DATUM (STACK_REF (STACK_COMB_FINGER))) - 1);
@@ -708,7 +708,7 @@ Interpret (void)
     case RC_EXECUTE_ACCESS_FINISH:
       {
 	SCHEME_OBJECT val;
-	long code;
+	intptr_t code;
 
 	code = (lookup_variable (GET_VAL,
 				 (MEMORY_REF (GET_EXP, ACCESS_NAME)),
@@ -730,7 +730,7 @@ Interpret (void)
       {
 	SCHEME_OBJECT variable = (MEMORY_REF (GET_EXP, ASSIGN_NAME));
 	SCHEME_OBJECT old_val;
-	long code;
+	intptr_t code;
 
 	POP_ENV ();
 	if (TC_VARIABLE == (OBJECT_TYPE (variable)))
@@ -762,7 +762,7 @@ Interpret (void)
       {
 	SCHEME_OBJECT name = (MEMORY_REF (GET_EXP, DEFINE_NAME));
 	SCHEME_OBJECT value = GET_VAL;
-        long result;
+        intptr_t result;
 
         POP_ENV ();
         result = (define_variable (GET_ENV, name, value));
@@ -837,7 +837,7 @@ Interpret (void)
 	  && (!WITHIN_CRITICAL_SECTION_P ())
 	  && ((FETCH_APPLY_TRAPPER ()) != SHARP_F))
 	{
-	  unsigned long frame_size = (APPLY_FRAME_SIZE ());
+	  uintptr_t frame_size = (APPLY_FRAME_SIZE ());
 	  (* (STACK_LOC (0))) = (FETCH_APPLY_TRAPPER ());
 	  PUSH_APPLY_FRAME_HEADER (frame_size);
 	  trapping = false;
@@ -847,7 +847,7 @@ Interpret (void)
     Apply_Non_Trapping:
       if (PENDING_INTERRUPTS_P)
 	{
-	  unsigned long interrupts = (PENDING_INTERRUPTS ());
+	  uintptr_t interrupts = (PENDING_INTERRUPTS ());
 	  PREPARE_APPLY_INTERRUPT ();
 	  SIGNAL_INTERRUPT (interrupts);
 	}
@@ -864,7 +864,7 @@ Interpret (void)
 	  {
 	  case TC_ENTITY:
 	    {
-	      unsigned long frame_size = (APPLY_FRAME_SIZE ());
+	      uintptr_t frame_size = (APPLY_FRAME_SIZE ());
 	      SCHEME_OBJECT data = (MEMORY_REF (Function, ENTITY_DATA));
 	      if ((VECTOR_P (data))
 		  && (frame_size < (VECTOR_LENGTH (data)))
@@ -893,7 +893,7 @@ Interpret (void)
 	      SCHEME_OBJECT applicator = record_applicator(Function);
 	      if (applicator == SHARP_F)
 		APPLICATION_ERROR (ERR_INAPPLICABLE_OBJECT);
-	      unsigned long frame_size = (APPLY_FRAME_SIZE ());
+	      uintptr_t frame_size = (APPLY_FRAME_SIZE ());
 	      (STACK_REF (0)) = applicator;
 	      PUSH_APPLY_FRAME_HEADER (frame_size);
 	      goto entity_apply;
@@ -901,7 +901,7 @@ Interpret (void)
 
 	    case TC_PROCEDURE:
 	      {
-		unsigned long frame_size = (APPLY_FRAME_SIZE ());
+		uintptr_t frame_size = (APPLY_FRAME_SIZE ());
 		Function = (MEMORY_REF (Function, PROCEDURE_LAMBDA_EXPR));
 		{
 		  SCHEME_OBJECT formals
@@ -945,7 +945,7 @@ Interpret (void)
 	      if (!IMPLEMENTED_PRIMITIVE_P (Function))
 		APPLICATION_ERROR (ERR_UNIMPLEMENTED_PRIMITIVE);
 	      {
-		unsigned long n_args = (APPLY_FRAME_N_ARGS ());
+		uintptr_t n_args = (APPLY_FRAME_N_ARGS ());
 
 		/* Note that the first test below will fail for lexpr
 		   primitives.  */
@@ -967,14 +967,14 @@ Interpret (void)
 	      {
 		SCHEME_OBJECT lambda;
 		SCHEME_OBJECT temp;
-		unsigned long nargs;
-		unsigned long nparams;
-		unsigned long formals;
-		unsigned long params;
-		unsigned long auxes;
-		long rest_flag;
-		long size;
-		long i;
+		uintptr_t nargs;
+		uintptr_t nparams;
+		uintptr_t formals;
+		uintptr_t params;
+		uintptr_t auxes;
+		intptr_t rest_flag;
+		intptr_t size;
+		intptr_t i;
 		SCHEME_OBJECT * scan;
 
 		nargs = (POP_APPLY_FRAME_HEADER ());

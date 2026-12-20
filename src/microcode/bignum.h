@@ -37,7 +37,7 @@ typedef SCHEME_OBJECT bignum_type;
 
 #else
 
-typedef long * bignum_type;
+typedef intptr_t * bignum_type;
 #define BIGNUM_OUT_OF_BAND ((bignum_type) 0)
 
 #endif
@@ -65,22 +65,22 @@ extern int bignum_divide
 		   bignum_type * remainder);
 extern bignum_type bignum_quotient (bignum_type, bignum_type);
 extern bignum_type bignum_remainder (bignum_type, bignum_type);
-extern bignum_type long_to_bignum (long);
-extern bignum_type ulong_to_bignum (unsigned long);
-extern long bignum_to_long (bignum_type);
-extern unsigned long bignum_to_ulong (bignum_type);
+extern bignum_type long_to_bignum (intptr_t);
+extern bignum_type ulong_to_bignum (uintptr_t);
+extern intptr_t bignum_to_long (bignum_type);
+extern uintptr_t bignum_to_ulong (bignum_type);
 extern bignum_type intmax_to_bignum (intmax_t);
 extern bignum_type uintmax_to_bignum (uintmax_t);
 extern intmax_t bignum_to_intmax (bignum_type);
 extern uintmax_t bignum_to_uintmax (bignum_type);
 extern bignum_type double_to_bignum (double);
 extern double bignum_to_double (bignum_type);
-extern int bignum_fits_in_word_p (bignum_type, long, int);
-extern unsigned long bignum_length_in_bits (bignum_type);
-extern unsigned long bignum_integer_length (bignum_type);
-extern long bignum_first_set_bit (bignum_type);
-extern unsigned long bignum_bit_count (bignum_type);
-extern long bignum_hamming_distance (bignum_type, bignum_type);
+extern int bignum_fits_in_word_p (bignum_type, intptr_t, int);
+extern uintptr_t bignum_length_in_bits (bignum_type);
+extern uintptr_t bignum_integer_length (bignum_type);
+extern intptr_t bignum_first_set_bit (bignum_type);
+extern uintptr_t bignum_bit_count (bignum_type);
+extern intptr_t bignum_hamming_distance (bignum_type, bignum_type);
 extern bignum_type bignum_bitwise_not (bignum_type);
 extern bignum_type bignum_bitwise_and (bignum_type, bignum_type);
 extern bignum_type bignum_bitwise_andc2 (bignum_type, bignum_type);
@@ -94,20 +94,20 @@ extern bignum_type bignum_bitwise_orc1 (bignum_type, bignum_type);
 extern bignum_type bignum_bitwise_nand (bignum_type, bignum_type);
 #if 0
 extern bignum_type bignum_edit_bit_field
-  (bignum_type, unsigned long,
-   bignum_type, unsigned long,
-   bignum_type, unsigned long);
+  (bignum_type, uintptr_t,
+   bignum_type, uintptr_t,
+   bignum_type, uintptr_t);
 extern bignum_type bignum_splice_bit_field
-  (bignum_type, unsigned long,
-   bignum_type, unsigned long,
-   unsigned long);
+  (bignum_type, uintptr_t,
+   bignum_type, uintptr_t,
+   uintptr_t);
 #endif
-extern bignum_type bignum_nonnegative_one_bits (unsigned long, unsigned long);
-extern bignum_type bignum_negative_zero_bits (unsigned long, unsigned long);
-extern bignum_type bignum_shift_right (bignum_type, unsigned long);
-extern bignum_type bignum_shift_left (bignum_type, unsigned long);
+extern bignum_type bignum_nonnegative_one_bits (uintptr_t, uintptr_t);
+extern bignum_type bignum_negative_zero_bits (uintptr_t, uintptr_t);
+extern bignum_type bignum_shift_right (bignum_type, uintptr_t);
+extern bignum_type bignum_shift_left (bignum_type, uintptr_t);
 extern bignum_type unsigned_long_to_shifted_bignum
-  (unsigned long, unsigned long, int);
+  (uintptr_t, uintptr_t, int);
 extern bignum_type digit_stream_to_bignum
   (unsigned int n_digits,
     unsigned int (*producer) (bignum_procedure_context),
@@ -116,8 +116,8 @@ extern bignum_type digit_stream_to_bignum
     int negative_p);
 extern void bignum_to_digit_stream
   (bignum_type, unsigned int radix,
-    void (*consumer) (bignum_procedure_context, long),
+    void (*consumer) (bignum_procedure_context, intptr_t),
     bignum_procedure_context context);
-extern long bignum_max_digit_stream_radix (void);
+extern intptr_t bignum_max_digit_stream_radix (void);
 
 #endif /* !SCM_BIGNUM_H_INCLUDED */

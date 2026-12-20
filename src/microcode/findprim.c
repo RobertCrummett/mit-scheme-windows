@@ -461,7 +461,7 @@ dump (bool check)
 	   '*', ((built_in_p) ? "Built in" : "User defined" ), '*');
   fprintf (output, "#include \"usrdef.h\"\n\n");
   fprintf (output,
-	   "long %s = %d; /%c = 0x%x %c/\n\n",
+	   "intptr_t %s = %d; /%c = 0x%x %c/\n\n",
 	   the_variable, max_index, '*', max_index, '*');
 
   if (built_in_p)

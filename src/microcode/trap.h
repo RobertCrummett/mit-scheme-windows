@@ -37,7 +37,7 @@ USA.
    The odd-numbered traps used to be "dangerous" versions of the
    even-numbered ones, but all that complexity has been flushed.  */
 
-typedef unsigned long trap_kind_t;
+typedef uintptr_t trap_kind_t;
 
 /* The following are immediate traps: */
 #define TRAP_UNASSIGNED				0
@@ -83,7 +83,7 @@ typedef unsigned long trap_kind_t;
 #define CACHE_TYPE				TC_HUNK3
 #define CACHE_REFERENCES_TYPE			TC_HUNK3
 
-#if (SIZEOF_UNSIGNED_LONG == 4)	/* 32 bit objects */
+#if (SIZEOF_UINTPTR_T == 4)	/* 32 bit objects */
 #  if (TYPE_CODE_LENGTH == 8)
 #    define UNASSIGNED_OBJECT	0x32000000
 #    define UNBOUND_OBJECT	0x32000002

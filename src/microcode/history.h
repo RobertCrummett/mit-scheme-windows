@@ -42,7 +42,7 @@ USA.
 #define RIB_MARK		2
 
 #define HISTORY_MARK_TYPE (UNMARKED_HISTORY_TYPE ^ MARKED_HISTORY_TYPE)
-#define HISTORY_MARK_MASK (((unsigned long) HISTORY_MARK_TYPE) << DATUM_LENGTH)
+#define HISTORY_MARK_MASK (((uintptr_t) HISTORY_MARK_TYPE) << DATUM_LENGTH)
 
 #if ((UNMARKED_HISTORY_TYPE | HISTORY_MARK_TYPE) != MARKED_HISTORY_TYPE)
 #include "error: Bad history types in types.h and history.h"
@@ -77,11 +77,11 @@ USA.
 #endif
 
 extern SCHEME_OBJECT * history_register;
-extern unsigned long prev_restore_history_offset;
+extern uintptr_t prev_restore_history_offset;
 
 extern void reset_history (void);
 extern SCHEME_OBJECT * make_dummy_history (void);
-extern void save_history (unsigned long);
+extern void save_history (uintptr_t);
 extern bool restore_history (SCHEME_OBJECT);
 extern void stop_history (void);
 extern void new_subproblem (SCHEME_OBJECT, SCHEME_OBJECT);

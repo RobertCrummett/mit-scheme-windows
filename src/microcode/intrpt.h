@@ -29,35 +29,35 @@ USA.
 
 /* Interrupt bits -- scanned from LSB (1) to MSB (16) */
 
-#define INT_Stack_Overflow	0x0001UL /* Local interrupt */
-#define INT_Global_GC		0x0002UL
-#define INT_GC			0x0004UL /* Local interrupt */
-#define INT_Global_1		0x0008UL
-#define INT_Character		0x0010UL /* Local interrupt */
-#define INT_AFTER_GC		0x0020UL /* Local interrupt */
-#define INT_Timer		0x0040UL /* Local interrupt */
-#define INT_Global_3		0x0080UL
-#define INT_Suspend		0x0100UL /* Local interrupt */
+#define INT_Stack_Overflow	UINTPTR_C (0x0001) /* Local interrupt */
+#define INT_Global_GC		UINTPTR_C (0x0002)
+#define INT_GC			UINTPTR_C (0x0004) /* Local interrupt */
+#define INT_Global_1		UINTPTR_C (0x0008)
+#define INT_Character		UINTPTR_C (0x0010) /* Local interrupt */
+#define INT_AFTER_GC		UINTPTR_C (0x0020) /* Local interrupt */
+#define INT_Timer		UINTPTR_C (0x0040) /* Local interrupt */
+#define INT_Global_3		UINTPTR_C (0x0080)
+#define INT_Suspend		UINTPTR_C (0x0100) /* Local interrupt */
 
 /* Descartes profiling interrupts */
 
-#define INT_IPPB_Flush		0x0200UL /* Local interrupt */
-#define INT_IPPB_Extend		0x0400UL /* Local interrupt */
-#define INT_PCBPB_Flush		0x0800UL /* Local interrupt */
-#define INT_PCBPB_Extend	0x1000UL /* Local interrupt */
-#define INT_HCBPB_Flush		0x2000UL /* Local interrupt */
-#define INT_HCBPB_Extend	0x4000UL /* Local interrupt */
+#define INT_IPPB_Flush		UINTPTR_C (0x0200) /* Local interrupt */
+#define INT_IPPB_Extend		UINTPTR_C (0x0400) /* Local interrupt */
+#define INT_PCBPB_Flush		UINTPTR_C (0x0800) /* Local interrupt */
+#define INT_PCBPB_Extend	UINTPTR_C (0x1000) /* Local interrupt */
+#define INT_HCBPB_Flush		UINTPTR_C (0x2000) /* Local interrupt */
+#define INT_HCBPB_Extend	UINTPTR_C (0x4000) /* Local interrupt */
 
-#define INT_Step_CC		0x8000UL
+#define INT_Step_CC		UINTPTR_C (0x8000)
 
 #define INT_Global_Mask (INT_Global_GC | INT_Global_1 | INT_Global_3)
 
-#define Global_GC_Level		0x1UL
-#define Global_1_Level		0x3UL
-#define Global_3_Level		0x7UL
-#define MAX_INTERRUPT_NUMBER	0xFUL	/* 2^15 = INT_Step_CC */
+#define Global_GC_Level		UINTPTR_C (0x1)
+#define Global_1_Level		UINTPTR_C (0x3)
+#define Global_3_Level		UINTPTR_C (0x7)
+#define MAX_INTERRUPT_NUMBER	UINTPTR_C (0xF)	/* 2^15 = INT_Step_CC */
 
-#define INT_Mask		((1UL << (MAX_INTERRUPT_NUMBER + 1)) - 1)
+#define INT_Mask		((UINTPTR_C (1) << (MAX_INTERRUPT_NUMBER + 1)) - 1)
 
 /* Utility macros. */
 

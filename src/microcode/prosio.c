@@ -38,7 +38,7 @@ USA.
 Tchannel
 arg_to_channel (SCHEME_OBJECT argument, int arg_number)
 {
-  unsigned long channel = (arg_ulong_integer (arg_number));
+  uintptr_t channel = (arg_ulong_integer (arg_number));
   if (! (channel < OS_channel_table_size))
     error_wrong_type_arg (arg_number);
   return (channel);
@@ -113,7 +113,7 @@ DEFINE_PRIMITIVE ("CHANNEL-TYPE", Prim_channel_type, 1, 1,
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN
-    (long_to_integer ((long) (OS_channel_type (arg_channel (1)))));
+    (long_to_integer ((intptr_t) (OS_channel_type (arg_channel (1)))));
 }
 
 /* Must match definition of `enum channel_type' in "osio.h".  */
@@ -161,11 +161,11 @@ Return the number of characters actually read from CHANNEL.")
 {
   PRIMITIVE_HEADER (4);
   {
-    unsigned long length;
+    uintptr_t length;
     unsigned char * buffer = (arg_extended_string (2, (&length)));
-    unsigned long end = (arg_ulong_index_integer (4, (length + 1)));
-    unsigned long start = (arg_ulong_index_integer (3, (end + 1)));
-    long nread =
+    uintptr_t end = (arg_ulong_index_integer (4, (length + 1)));
+    uintptr_t start = (arg_ulong_index_integer (3, (end + 1)));
+    intptr_t nread =
       (OS_channel_read ((arg_channel (1)),
 			(buffer + start),
 			(end - start)));
@@ -179,11 +179,11 @@ Third and fourth args START and END specify the substring to use.")
 {
   PRIMITIVE_HEADER (4);
   {
-    unsigned long length;
+    uintptr_t length;
     const unsigned char * buffer = (arg_extended_string (2, (&length)));
-    unsigned long end = (arg_ulong_index_integer (4, (length + 1)));
-    unsigned long start = (arg_ulong_index_integer (3, (end + 1)));
-    long nwritten =
+    uintptr_t end = (arg_ulong_index_integer (4, (length + 1)));
+    uintptr_t start = (arg_ulong_index_integer (3, (end + 1)));
+    intptr_t nwritten =
       (OS_channel_write ((arg_channel (1)),
 			 (buffer + start),
 			 (end - start)));
@@ -265,7 +265,7 @@ arg_select_registry (int arg_number)
 static unsigned int
 arg_sr_mode (int arg_number)
 {
-  unsigned long n = (arg_ulong_integer (arg_number));
+  uintptr_t n = (arg_ulong_integer (arg_number));
   if (! ((n >= 1) && (n <= 3)))
     error_bad_range_arg (arg_number);
   return (n);
@@ -282,7 +282,7 @@ DEFINE_PRIMITIVE ("ALLOCATE-SELECT-REGISTRY", Prim_alloc_selreg, 0, 0, 0)
   PRIMITIVE_HEADER (0);
   PRIMITIVE_RETURN
     (ulong_to_integer
-     ((unsigned long) (OS_allocate_select_registry ())));
+     ((uintptr_t) (OS_allocate_select_registry ())));
 }
 
 DEFINE_PRIMITIVE ("DEALLOCATE-SELECT-REGISTRY", Prim_dealloc_selreg, 1, 1, 0)

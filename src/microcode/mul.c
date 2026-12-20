@@ -53,8 +53,8 @@ SCHEME_OBJECT
 Mul (SCHEME_OBJECT Arg1,
        SCHEME_OBJECT Arg2)
 {
-  long A = (FIXNUM_TO_LONG (Arg1));
-  long B = (FIXNUM_TO_LONG (Arg2));
+  intptr_t A = (FIXNUM_TO_LONG (Arg1));
+  intptr_t B = (FIXNUM_TO_LONG (Arg2));
 #if __GNUC__
 #if FALSE
   /* GCC isn't yet efficient enough with `long long' -- KR.  */
@@ -64,7 +64,7 @@ Mul (SCHEME_OBJECT Arg1,
     return
       ((((X & (-1 << 23)) == 0) ||
 	((X & (-1 << 23)) == (-1 << 23)))
-       ? (LONG_TO_FIXNUM ((long) X))
+       ? (LONG_TO_FIXNUM ((intptr_t) X))
        : SHARP_F);
   }
 #else
@@ -72,8 +72,8 @@ Mul (SCHEME_OBJECT Arg1,
   {
     struct
       {
-	long low;
-	long high;
+	intptr_t low;
+	intptr_t high;
       } X;
     asm ("emul %1,%2,$0,%0" : "=g" (X) : "g" (A), "g" (B));
     B = (X . low);
@@ -109,7 +109,7 @@ Mul (SCHEME_OBJECT Arg1,
 
 #ifndef MC68010 /* MC68020, MC68030, or MC68040 */
 
-static long Fixnum_Range[2] = {SMALLEST_FIXNUM , BIGGEST_FIXNUM};
+static intptr_t Fixnum_Range[2] = {SMALLEST_FIXNUM , BIGGEST_FIXNUM};
 
 	asm("	text");
 	asm("	global _Mul");
@@ -195,9 +195,9 @@ static long Fixnum_Range[2] = {SMALLEST_FIXNUM , BIGGEST_FIXNUM};
 
 #ifndef MUL_HANDLED
 
-#define ONE		((unsigned long) 1)
+#define ONE		((uintptr_t) 1)
 
-#define HALF_WORD_SIZE	(((sizeof (long)) * CHAR_BIT) / 2)
+#define HALF_WORD_SIZE	(((sizeof (intptr_t)) * CHAR_BIT) / 2)
 #define HALF_WORD_MASK	((ONE << HALF_WORD_SIZE) - 1)
 #define MAX_MIDDLE	(ONE << ((DATUM_LENGTH - 1) - HALF_WORD_SIZE))
 #define MAX_FIXNUM	(ONE << DATUM_LENGTH)
@@ -207,8 +207,8 @@ SCHEME_OBJECT
 Mul (SCHEME_OBJECT Arg1,
        SCHEME_OBJECT Arg2)
 {
-  long A, B, C;
-  unsigned long Hi_A, Hi_B, Lo_A, Lo_B, Lo_C, Middle_C;
+  intptr_t A, B, C;
+  uintptr_t Hi_A, Hi_B, Lo_A, Lo_B, Lo_C, Middle_C;
   bool Sign;
 
   A = (FIXNUM_TO_LONG (Arg1));

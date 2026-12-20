@@ -32,48 +32,48 @@ USA.
 
 #include "trap.h"
 
-extern long lookup_variable
+extern intptr_t lookup_variable
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long safe_lookup_variable
+extern intptr_t safe_lookup_variable
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long variable_unassigned_p
+extern intptr_t variable_unassigned_p
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long variable_unbound_p
+extern intptr_t variable_unbound_p
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long variable_unreferenceable_p
+extern intptr_t variable_unreferenceable_p
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long assign_variable
+extern intptr_t assign_variable
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long define_variable
+extern intptr_t define_variable
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT);
-extern long link_variables
+extern intptr_t link_variables
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT);
-extern long unbind_variable
+extern intptr_t unbind_variable
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
 
 extern trap_kind_t get_trap_kind (SCHEME_OBJECT);
 
-extern long compiler_cache_lookup
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-extern long compiler_cache_assignment
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-extern long compiler_cache_operator
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
-extern long compiler_cache_global_operator
-  (SCHEME_OBJECT, SCHEME_OBJECT, unsigned long);
+extern intptr_t compiler_cache_lookup
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+extern intptr_t compiler_cache_assignment
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+extern intptr_t compiler_cache_operator
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
+extern intptr_t compiler_cache_global_operator
+  (SCHEME_OBJECT, SCHEME_OBJECT, uintptr_t);
 
 extern SCHEME_OBJECT compiler_var_error
   (SCHEME_OBJECT, SCHEME_OBJECT, unsigned int);
 
-extern long compiler_lookup_trap
+extern intptr_t compiler_lookup_trap
   (SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long compiler_operator_reference_trap
+extern intptr_t compiler_operator_reference_trap
   (SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long compiler_safe_lookup_trap
+extern intptr_t compiler_safe_lookup_trap
   (SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long compiler_unassigned_p_trap
+extern intptr_t compiler_unassigned_p_trap
   (SCHEME_OBJECT, SCHEME_OBJECT *);
-extern long compiler_assignment_trap
+extern intptr_t compiler_assignment_trap
   (SCHEME_OBJECT, SCHEME_OBJECT, SCHEME_OBJECT *);
 
 #define UNCOMPILED_VARIABLE (MAKE_OBJECT (TC_CONSTANT, 0))

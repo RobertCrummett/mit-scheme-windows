@@ -64,13 +64,13 @@ typedef void (*cleanup_t) (void);
 
 static const char * reload_band_name = 0;
 static Tptrvec reload_cleanups = 0;
-static unsigned long reload_heap_size = 0;
-static unsigned long reload_constant_size = 0;
+static uintptr_t reload_heap_size = 0;
+static uintptr_t reload_constant_size = 0;
 
 static void init_fasl_file (const char *, bool, fasl_file_handle_t *);
 static void close_fasl_file (void *);
 
-static SCHEME_OBJECT load_file (fasl_file_handle_t, unsigned long);
+static SCHEME_OBJECT load_file (fasl_file_handle_t, uintptr_t);
 static void * read_from_file (void *, size_t, fasl_file_handle_t);
 static bool primitive_numbers_unchanged_p (SCHEME_OBJECT *);
 
@@ -100,10 +100,10 @@ for the heap and/or the pure area.  The value returned is the object\n\
 that was dumped.")
 {
   fasl_file_handle_t handle;
-  static unsigned long failed_heap_length = 0;
-  unsigned long heap_length;
-  unsigned long n_ephemerons = 0;
-  unsigned long extra_ephemeron_space = 0;
+  static uintptr_t failed_heap_length = 0;
+  uintptr_t heap_length;
+  uintptr_t n_ephemerons = 0;
+  uintptr_t extra_ephemeron_space = 0;
   SCHEME_OBJECT result;
   PRIMITIVE_HEADER (1);
 
@@ -309,9 +309,9 @@ terminate_band_load (void * ap)
 	   ? (Error_Names[abort_value])
 	   : 0);
       if (message == 0)
-	outf_fatal ("Unknown error %#lx", ((unsigned long) abort_value));
+	outf_fatal ("Unknown error %#" PRIxPTR "", ((uintptr_t) abort_value));
       else
-	outf_fatal ("Error %#lx (%s)", ((unsigned long) abort_value), message);
+	outf_fatal ("Error %#" PRIxPTR " (%s)", ((uintptr_t) abort_value), message);
     }
   else
     {
@@ -342,7 +342,7 @@ The result is a string, or #F if the system was not restored.")
 }
 
 void
-get_band_parameters (unsigned long * heap_size, unsigned long * const_size)
+get_band_parameters (uintptr_t * heap_size, uintptr_t * const_size)
 {
   (*heap_size) = reload_heap_size;
   (*const_size) = reload_constant_size;
@@ -371,7 +371,7 @@ execute_reload_cleanups (void)
 }
 
 static SCHEME_OBJECT
-load_file (fasl_file_handle_t handle, unsigned long old_ephemeron_count)
+load_file (fasl_file_handle_t handle, uintptr_t old_ephemeron_count)
 {
   new_heap_start = Free;
   new_constant_start = constant_alloc_next;
@@ -471,7 +471,7 @@ read_from_file (void * p, size_t n_words, fasl_file_handle_t handle)
 static bool
 primitive_numbers_unchanged_p (SCHEME_OBJECT * table)
 {
-  unsigned long count;
+  uintptr_t count;
 
   for (count = 0; (count < (FASLHDR_N_PRIMITIVES (fh))); count += 1)
     if ((table[count]) != (MAKE_PRIMITIVE_OBJECT (count)))
@@ -509,8 +509,8 @@ relocate_block_table (void)
 static
 DEFINE_GC_HANDLER (handle_primitive)
 {
-  unsigned long datum = (OBJECT_DATUM (object));
-  unsigned long high_bits = (datum >> HALF_DATUM_LENGTH);
+  uintptr_t datum = (OBJECT_DATUM (object));
+  uintptr_t high_bits = (datum >> HALF_DATUM_LENGTH);
   (*scan)
     = (MAKE_OBJECT_FROM_OBJECTS
        (object,
@@ -611,14 +611,14 @@ relocate_address (void * vaddr)
 	  ((uint8_t *) new_stack_end)));
   else
     {
-      outf_fatal ("Pointer out of range: %#lx\n", ((unsigned long) caddr));
-      outf_fatal ("Heap: %#lx-%#lx, Constant: %#lx-%#lx, Stack: %#lx-%#lx\n",
-		  ((unsigned long) (FASLHDR_HEAP_START (fh))),
-		  ((unsigned long) (FASLHDR_HEAP_END (fh))),
-		  ((unsigned long) (FASLHDR_CONSTANT_START (fh))),
-		  ((unsigned long) (FASLHDR_CONSTANT_END (fh))),
-		  ((unsigned long) (FASLHDR_STACK_START (fh))),
-		  ((unsigned long) (FASLHDR_STACK_END (fh))));
+      outf_fatal ("Pointer out of range: %#" PRIxPTR "\n", ((uintptr_t) caddr));
+      outf_fatal ("Heap: %#" PRIxPTR "-%#" PRIxPTR ", Constant: %#" PRIxPTR "-%#" PRIxPTR ", Stack: %#" PRIxPTR "-%#" PRIxPTR "\n",
+		  ((uintptr_t) (FASLHDR_HEAP_START (fh))),
+		  ((uintptr_t) (FASLHDR_HEAP_END (fh))),
+		  ((uintptr_t) (FASLHDR_CONSTANT_START (fh))),
+		  ((uintptr_t) (FASLHDR_CONSTANT_END (fh))),
+		  ((uintptr_t) (FASLHDR_STACK_START (fh))),
+		  ((uintptr_t) (FASLHDR_STACK_END (fh))));
       signal_error_from_primitive (ERR_FASL_FILE_BAD_DATA);
     }
   return (result);

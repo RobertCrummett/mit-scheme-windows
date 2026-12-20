@@ -32,7 +32,7 @@ USA.
 #include "trap.h"
 
 static SCHEME_OBJECT *
-find_symbol_internal (unsigned long length, const char * name)
+find_symbol_internal (uintptr_t length, const char * name)
 {
   SCHEME_OBJECT obarray = (VECTOR_REF (fixed_objects, OBARRAY));
   SCHEME_OBJECT * bucket
@@ -67,7 +67,7 @@ static void
 replace_symbol_bucket_type (SCHEME_OBJECT symbol, unsigned int type)
 {
   SCHEME_OBJECT obarray, name, *bucket;
-  long length;
+  intptr_t length;
   const char *char_pointer;
 
   if (UNINTERNED_SYMBOL_P (symbol)) return;
@@ -130,14 +130,14 @@ make_symbol (SCHEME_OBJECT name, SCHEME_OBJECT * cell)
 }
 
 SCHEME_OBJECT
-find_symbol (unsigned long length, const char * name)
+find_symbol (uintptr_t length, const char * name)
 {
   SCHEME_OBJECT * cell = (find_symbol_internal (length, name));
   return ((INTERNED_SYMBOL_P (*cell)) ? (*cell) : SHARP_F);
 }
 
 SCHEME_OBJECT
-memory_to_symbol (unsigned long length, const void * name)
+memory_to_symbol (uintptr_t length, const void * name)
 {
   SCHEME_OBJECT * cell = (find_symbol_internal (length, name));
   return

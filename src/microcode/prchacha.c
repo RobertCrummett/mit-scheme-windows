@@ -34,24 +34,24 @@ do_chacha_core (void (*core) (uint8_t *, const uint8_t *, const uint8_t *,
 		int (*selftest) (void),
 		bool * selftestedp)
 {
-  unsigned long noutput;
+  uintptr_t noutput;
   uint8_t * output = (arg_bytevector (1, (&noutput)));
   if (noutput < 64)
     error_bad_range_arg (1);
 
-  unsigned long offset = (arg_ulong_index_integer (2, (noutput - 64 + 1)));
+  uintptr_t offset = (arg_ulong_index_integer (2, (noutput - 64 + 1)));
 
-  unsigned long ninput;
+  uintptr_t ninput;
   const uint8_t * input = (arg_bytevector (3, (&ninput)));
   if (ninput != 16)
     error_bad_range_arg (3);
 
-  unsigned long nkey;
+  uintptr_t nkey;
   const uint8_t * key = (arg_bytevector (4, (&nkey)));
   if (nkey != 32)
     error_bad_range_arg (4);
 
-  unsigned long nconstant;
+  uintptr_t nconstant;
   const uint8_t * constant = (arg_bytevector (5, (&nconstant)));
   if (nconstant != 16)
     error_bad_range_arg (5);

@@ -129,12 +129,12 @@ write_compiled_closure_target (insn_t * target, insn_t * start)
     (target - ((insn_t *) (tospace_to_newspace (addr))));
 }
 
-unsigned long
+uintptr_t
 compiled_closure_count (SCHEME_OBJECT * block)
 {
   /* `block' is a pointer to the first object after the manifest.  The
      first object following it is the entry count.  */
-  return ((unsigned long) (* ((uint32_t *) block)));
+  return ((uintptr_t) (* ((uint32_t *) block)));
 }
 
 insn_t *
@@ -264,21 +264,21 @@ write_uuo_target (insn_t * target, SCHEME_OBJECT * saddr)
   ((COMPILER_REGBLOCK_N_FIXED + (2 * COMPILER_HOOK_SIZE))		\
    * SIZEOF_SCHEME_OBJECT)
 
-unsigned long
-trampoline_entry_size (unsigned long n_entries)
+uintptr_t
+trampoline_entry_size (uintptr_t n_entries)
 {
   return (n_entries * OBJECTS_PER_TRAMPOLINE_ENTRY);
 }
 
 insn_t *
-trampoline_entry_addr (SCHEME_OBJECT * block, unsigned long index)
+trampoline_entry_addr (SCHEME_OBJECT * block, uintptr_t index)
 {
   return (((insn_t *) (block + 2 + (index * OBJECTS_PER_TRAMPOLINE_ENTRY)))
 	  + BYTES_PER_TRAMPOLINE_ENTRY_PADDING + CC_ENTRY_HEADER_SIZE);
 }
 
 insn_t *
-trampoline_return_addr (SCHEME_OBJECT * block, unsigned long index)
+trampoline_return_addr (SCHEME_OBJECT * block, uintptr_t index)
 {
   return (trampoline_entry_addr (block, index));
 }
@@ -303,10 +303,10 @@ store_trampoline_insns (insn_t * entry, uint8_t code)
 
 #define SETUP_REGISTER(hook) do						\
 {									\
-  (* ((unsigned long *) (rsi_value + offset)))				\
-    = ((unsigned long) (hook));						\
+  (* ((uintptr_t *) (rsi_value + offset)))				\
+    = ((uintptr_t) (hook));						\
   offset += (COMPILER_HOOK_SIZE * (sizeof (SCHEME_OBJECT)));		\
-  declare_builtin (((unsigned long) hook), #hook);			\
+  declare_builtin (((uintptr_t) hook), #hook);			\
 } while (0)
 
 void
@@ -409,9 +409,9 @@ x86_64_reset_hook (void)
 	  {
 	    outf_fatal (
 			"compiler_reset: inadequate protection for Heap.\n");
-	    outf_fatal ( "maximum = 0x%lx; desired = 0x%lx\n",
-			((unsigned long) (max_prot & VM_PROT_SCHEME)),
-			((unsigned long) VM_PROT_SCHEME));
+	    outf_fatal ( "maximum = 0x%" PRIxPTR "; desired = 0x%" PRIxPTR "\n",
+			((uintptr_t) (max_prot & VM_PROT_SCHEME)),
+			((uintptr_t) VM_PROT_SCHEME));
 	    Microcode_Termination (TERM_EXIT);
 	    /*NOTREACHED*/
 	  }
@@ -421,9 +421,9 @@ x86_64_reset_hook (void)
 	    != KERN_SUCCESS)
 	  {
 	    outf_fatal ("Unable to change protection for Heap.\n");
-	    outf_fatal ("actual = 0x%lx; desired = 0x%lx\n",
-			((unsigned long) (prot & VM_PROT_SCHEME)),
-			((unsigned long) VM_PROT_SCHEME));
+	    outf_fatal ("actual = 0x%" PRIxPTR "; desired = 0x%" PRIxPTR "\n",
+			((uintptr_t) (prot & VM_PROT_SCHEME)),
+			((uintptr_t) VM_PROT_SCHEME));
 	    Microcode_Termination (TERM_EXIT);
 	    /*NOTREACHED*/
 	  }

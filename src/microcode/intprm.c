@@ -172,7 +172,7 @@ DEFINE_PRIMITIVE ("INTEGER->FLONUM", Prim_integer_to_flonum, 2, 2, 0)
   CHECK_ARG (1, INTEGER_P);
   {
     SCHEME_OBJECT integer = (ARG_REF (1));
-    long control = (arg_index_integer (2, 4));
+    intptr_t control = (arg_index_integer (2, 4));
     if (FIXNUM_P (integer))
       {
 	double d = (FIXNUM_TO_DOUBLE (integer));
@@ -260,10 +260,10 @@ Converts the list to an integer.  NEGATIVE? specifies the sign.")
   CHECK_ARG (1, PAIR_P);
   {
     SCHEME_OBJECT digits = (ARG_REF (1));
-    unsigned long radix = (arg_ulong_integer (2));
+    uintptr_t radix = (arg_ulong_integer (2));
     unsigned int n_digits;
     if ((radix < 2)
-	|| (radix >= ((unsigned long) (bignum_max_digit_stream_radix ()))))
+	|| (radix >= ((uintptr_t) (bignum_max_digit_stream_radix ()))))
       error_bad_range_arg (2);
     {
       SCHEME_OBJECT scan = digits;
@@ -273,7 +273,7 @@ Converts the list to an integer.  NEGATIVE? specifies the sign.")
 	  SCHEME_OBJECT digit = (PAIR_CAR (scan));
 	  if (!UNSIGNED_FIXNUM_P (digit))
 	    error_wrong_type_arg (1);
-	  if (((unsigned long) (UNSIGNED_FIXNUM_TO_LONG (digit))) >= radix)
+	  if (((uintptr_t) (UNSIGNED_FIXNUM_TO_LONG (digit))) >= radix)
 	    error_bad_range_arg (1);
 	  n_digits += 1;
 	  scan = (PAIR_CDR (scan));

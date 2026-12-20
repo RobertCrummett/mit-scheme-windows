@@ -456,7 +456,7 @@ NAME (TYPE n)								\
   }									\
 }
 
-DEFINE_INT_TO_BIGNUM (long_to_bignum, long, unsigned long)
+DEFINE_INT_TO_BIGNUM (long_to_bignum, intptr_t, uintptr_t)
 DEFINE_INT_TO_BIGNUM (intmax_to_bignum, intmax_t, uintmax_t)
 
 #define DEFINE_BIGNUM_TO_INT(NAME, TYPE, UTYPE)				\
@@ -478,7 +478,7 @@ NAME (bignum_type bignum)						\
   }									\
 }
 
-DEFINE_BIGNUM_TO_INT (bignum_to_long, long, unsigned long)
+DEFINE_BIGNUM_TO_INT (bignum_to_long, intptr_t, uintptr_t)
 DEFINE_BIGNUM_TO_INT (bignum_to_intmax, intmax_t, uintmax_t)
 
 #define DEFINE_UINT_TO_BIGNUM(NAME, TYPE)				\
@@ -500,7 +500,7 @@ NAME (TYPE n)								\
   }									\
 }
 
-DEFINE_UINT_TO_BIGNUM (ulong_to_bignum, unsigned long)
+DEFINE_UINT_TO_BIGNUM (ulong_to_bignum, uintptr_t)
 DEFINE_UINT_TO_BIGNUM (uintmax_to_bignum, uintmax_t)
 
 #define DEFINE_BIGNUM_TO_UINT(NAME, TYPE)				\
@@ -520,12 +520,12 @@ NAME (bignum_type bignum)						\
   }									\
 }
 
-DEFINE_BIGNUM_TO_UINT (bignum_to_ulong, unsigned long)
+DEFINE_BIGNUM_TO_UINT (bignum_to_ulong, uintptr_t)
 DEFINE_BIGNUM_TO_UINT (bignum_to_uintmax, uintmax_t)
 
 #define DTB_WRITE_DIGIT(n_bits) do					\
 {									\
-  significand *= (1UL << (n_bits));					\
+  significand *= (UINTPTR_C (1) << (n_bits));					\
   digit = ((bignum_digit_type) significand);				\
   (*--scan) = digit;							\
   significand -= ((double) digit);					\
@@ -564,11 +564,11 @@ double_to_bignum (double x)
 	  DTB_WRITE_DIGIT (BIGNUM_DIGIT_LENGTH);
 	else
 	  {
-	    significand *= (1UL << BIGNUM_DIGIT_LENGTH);
+	    significand *= (UINTPTR_C (1) << BIGNUM_DIGIT_LENGTH);
 	    digit = ((bignum_digit_type) significand);
 	    (*--scan)
 	      = (digit
-		 & (((1UL << n_valid_bits) - 1UL)
+		 & (((UINTPTR_C (1) << n_valid_bits) - UINTPTR_C (1))
 		    << (BIGNUM_DIGIT_LENGTH - n_valid_bits)));
 	    significand = 0.0;
 	    n_valid_bits = 0;
@@ -624,8 +624,8 @@ bignum_to_double (bignum_type bignum)
 
     while (1) {
       if (current_digit_bit_count > bits_to_get) {
-	guard_bit_mask = (1UL << (current_digit_bit_count - bits_to_get - 1));
-	mask &= ~((guard_bit_mask << 1) - 1UL);
+	guard_bit_mask = (UINTPTR_C (1) << (current_digit_bit_count - bits_to_get - 1));
+	mask &= ~((guard_bit_mask << 1) - UINTPTR_C (1));
 	current_digit_bit_count = bits_to_get;
 	bits_to_get = 0;
       } else {
@@ -639,7 +639,7 @@ bignum_to_double (bignum_type bignum)
 	if (current_digit_bit_count == BIGNUM_DIGIT_LENGTH) {
 	  if (index == 0) /* there is no guard bit */
 	    goto finished;
-	  guard_bit_mask = (1UL << (BIGNUM_DIGIT_LENGTH - 1));
+	  guard_bit_mask = (UINTPTR_C (1) << (BIGNUM_DIGIT_LENGTH - 1));
 	  rounding_correction = 1;
 	  index -= 1;
 	} else {
@@ -665,7 +665,7 @@ bignum_to_double (bignum_type bignum)
 
     /* cases 110000 and 1101xx: test "odd?", i.e. round-to-even rounds up */
     if ((guard_bit_mask << 1) == BIGNUM_RADIX) {
-      if (((BIGNUM_REF (bignum, index+1)) & 1UL) != 0)  /* "odd?" */
+      if (((BIGNUM_REF (bignum, index+1)) & UINTPTR_C (1)) != 0)  /* "odd?" */
 	goto round_up;
     } else {
       if (((BIGNUM_REF (bignum, index)) & (guard_bit_mask << 1)) != 0)
@@ -739,7 +739,7 @@ bignum_to_double (bignum_type bignum)
 */
 
 int
-bignum_fits_in_word_p (bignum_type bignum, long word_length,
+bignum_fits_in_word_p (bignum_type bignum, intptr_t word_length,
 		       int twos_complement_p)
 {
   unsigned int n_bits;
@@ -764,7 +764,7 @@ bignum_fits_in_word_p (bignum_type bignum, long word_length,
     {
       bignum_digit_type msd = (BIGNUM_REF (bignum, (length - 1)));
       bignum_digit_type max
-	= (1UL << (n_bits - ((length - 1) * BIGNUM_DIGIT_LENGTH)));
+	= (UINTPTR_C (1) << (n_bits - ((length - 1) * BIGNUM_DIGIT_LENGTH)));
       return
 	(((msd < max)
 	  || (twos_complement_p
@@ -926,9 +926,9 @@ DEFINE_BITWISE (bignum_bitwise_nand, (BIGNUM_ONE (1)), (BIGNUM_ONE (1)),
 
 #if 0
 bignum_type
-bignum_edit_bit_field (bignum_type x, unsigned long x_position,
-		       bignum_type y, unsigned long y_position,
-		       bignum_type selector, unsigned long size)
+bignum_edit_bit_field (bignum_type x, uintptr_t x_position,
+		       bignum_type y, uintptr_t y_position,
+		       bignum_type selector, uintptr_t size)
 {
   BIGNUM_ASSERT (!BIGNUM_NEGATIVE_P (x));
   BIGNUM_ASSERT (!BIGNUM_NEGATIVE_P (y));
@@ -1009,9 +1009,9 @@ bignum_edit_bit_field (bignum_type x, unsigned long x_position,
 
 #if 0
 bignum_type
-bignum_splice_bit_field (bignum_type x, unsigned long x_position,
-			 bignum_type y, unsigned long y_position,
-			 unsigned long size)
+bignum_splice_bit_field (bignum_type x, uintptr_t x_position,
+			 bignum_type y, uintptr_t y_position,
+			 uintptr_t size)
 {
   ...
 }
@@ -1019,7 +1019,7 @@ bignum_splice_bit_field (bignum_type x, unsigned long x_position,
 
 /* Ones-complement length.  */
 
-unsigned long
+uintptr_t
 bignum_length_in_bits (bignum_type bignum)
 {
   if (BIGNUM_ZERO_P (bignum))
@@ -1034,10 +1034,10 @@ bignum_length_in_bits (bignum_type bignum)
 
 /* Two's-complement length.  */
 
-unsigned long
+uintptr_t
 bignum_integer_length (bignum_type bignum)
 {
-  unsigned long length_in_bits = (bignum_length_in_bits (bignum));
+  uintptr_t length_in_bits = (bignum_length_in_bits (bignum));
   if ((BIGNUM_ZERO_P (bignum)) || (BIGNUM_POSITIVE_P (bignum)))
     return (length_in_bits);
   /* else if (BIGNUM_NEGATIVE_P (bignum)) */
@@ -1058,7 +1058,7 @@ bignum_integer_length (bignum_type bignum)
   }
 }
 
-long
+intptr_t
 bignum_first_set_bit (bignum_type bignum)
 {
   if (BIGNUM_ZERO_P (bignum))
@@ -1079,22 +1079,22 @@ bignum_first_set_bit (bignum_type bignum)
   }
 }
 
-static inline unsigned long
-digits_bit_count (bignum_digit_type **scan_loc, unsigned long count)
+static inline uintptr_t
+digits_bit_count (bignum_digit_type **scan_loc, uintptr_t count)
 {
-  unsigned long bit_count = 0;
+  uintptr_t bit_count = 0;
   bignum_digit_type *end = ((*scan_loc) + count);
   while ((*scan_loc) < end)
     bit_count += (ulong_bit_count (* ((*scan_loc) ++)));
   return (bit_count);
 }
 
-static inline unsigned long
+static inline uintptr_t
 digits_hamming_distance (bignum_digit_type **x_scan_loc,
 			 bignum_digit_type **y_scan_loc,
-			 unsigned long count)
+			 uintptr_t count)
 {
-  unsigned long hamming_distance = 0;
+  uintptr_t hamming_distance = 0;
   bignum_digit_type *end = ((*x_scan_loc) + count);
   while ((*x_scan_loc) < end)
     hamming_distance
@@ -1104,7 +1104,7 @@ digits_hamming_distance (bignum_digit_type **x_scan_loc,
 
 /* Hamming distance: the easy case.  */
 
-static unsigned long
+static uintptr_t
 bignum_positive_hamming_distance (bignum_type x, bignum_type y)
 {
   BIGNUM_ASSERT (!BIGNUM_ZERO_P (x));
@@ -1118,7 +1118,7 @@ bignum_positive_hamming_distance (bignum_type x, bignum_type y)
   {
     bignum_digit_type *x_scan = (BIGNUM_START_PTR (x));
     bignum_digit_type *y_scan = (BIGNUM_START_PTR (y));
-    unsigned long hamming_distance
+    uintptr_t hamming_distance
       = (digits_hamming_distance
 	 ((&x_scan), (&y_scan), (BIGNUM_LENGTH (y))));
     hamming_distance
@@ -1135,7 +1135,7 @@ bignum_positive_hamming_distance (bignum_type x, bignum_type y)
 
 #define MIN(A,B) (((A) < (B)) ? (A) : (B))
 
-static unsigned long
+static uintptr_t
 bignum_negative_hamming_distance (bignum_type x, bignum_type y)
 {
   BIGNUM_ASSERT (!BIGNUM_ZERO_P (x));
@@ -1148,7 +1148,7 @@ bignum_negative_hamming_distance (bignum_type x, bignum_type y)
     bignum_digit_type *x_end = (x_scan + (BIGNUM_LENGTH (x)));
     bignum_digit_type *y_end = (y_scan + (BIGNUM_LENGTH (y)));
     bignum_digit_type x_digit, y_digit;
-    unsigned long hamming_distance;
+    uintptr_t hamming_distance;
     /* Find the position of the first nonzero digit of x or y, and
        maybe exchange x and y to guarantee that x's is nonzero.  */
     while (1)
@@ -1211,14 +1211,14 @@ bignum_negative_hamming_distance (bignum_type x, bignum_type y)
 }
 #endif /* 0 */
 
-static unsigned long
+static uintptr_t
 bignum_bit_count_unsigned (bignum_type x)
 {
   bignum_digit_type *scan = (BIGNUM_START_PTR (x));
   return (digits_bit_count ((&scan), (BIGNUM_LENGTH (x))));
 }
 
-static unsigned long
+static uintptr_t
 bignum_negative_hamming_distance (bignum_type x, bignum_type y)
 {
   x = (bignum_bitwise_not (x));
@@ -1228,7 +1228,7 @@ bignum_negative_hamming_distance (bignum_type x, bignum_type y)
   return (bignum_positive_hamming_distance (x, y));
 }
 
-unsigned long
+uintptr_t
 bignum_bit_count (bignum_type x) /* a.k.a. Hamming weight, pop count */
 {
   if (BIGNUM_ZERO_P (x))
@@ -1240,7 +1240,7 @@ bignum_bit_count (bignum_type x) /* a.k.a. Hamming weight, pop count */
     return (bignum_bit_count_unsigned (x));
 }
 
-long
+intptr_t
 bignum_hamming_distance (bignum_type x, bignum_type y)
 {
   if (x == y)
@@ -1262,12 +1262,12 @@ bignum_hamming_distance (bignum_type x, bignum_type y)
 #if 0
 
 bignum_type
-bignum_nonnegative_one_bits (unsigned long size, unsigned long position)
+bignum_nonnegative_one_bits (uintptr_t size, uintptr_t position)
 {
   if (size == 0)
     return (BIGNUM_ZERO ());
   {
-    unsigned long total = (size + position);
+    uintptr_t total = (size + position);
     bignum_length_type total_digits = (total / BIGNUM_DIGIT_LENGTH);
     bignum_length_type total_bits = (total % BIGNUM_DIGIT_LENGTH);
     bignum_length_type zero_digits = (position / BIGNUM_DIGIT_LENGTH);
@@ -1302,7 +1302,7 @@ bignum_nonnegative_one_bits (unsigned long size, unsigned long position)
 #endif
 
 bignum_type
-bignum_nonnegative_one_bits (unsigned long size, unsigned long position)
+bignum_nonnegative_one_bits (uintptr_t size, uintptr_t position)
 {
   return
     (bignum_shift_left
@@ -1311,15 +1311,15 @@ bignum_nonnegative_one_bits (unsigned long size, unsigned long position)
 }
 
 bignum_type
-bignum_negative_zero_bits (unsigned long n, unsigned long m)
+bignum_negative_zero_bits (uintptr_t n, uintptr_t m)
 {
   return (bignum_bitwise_not (bignum_nonnegative_one_bits (n, m)));
 }
 
 static bignum_type
 bignum_shift_right_unsigned (bignum_type n,
-			     unsigned long digits,
-			     unsigned long bits)
+			     uintptr_t digits,
+			     uintptr_t bits)
 {
   bignum_length_type n_length = (BIGNUM_LENGTH (n));
   bignum_digit_type *n_start = (BIGNUM_START_PTR (n));
@@ -1352,10 +1352,10 @@ bignum_shift_right_unsigned (bignum_type n,
 }
 
 bignum_type
-bignum_shift_right (bignum_type n, unsigned long m)
+bignum_shift_right (bignum_type n, uintptr_t m)
 {
-  unsigned long digits = (m / BIGNUM_DIGIT_LENGTH);
-  unsigned long bits = (m % BIGNUM_DIGIT_LENGTH);
+  uintptr_t digits = (m / BIGNUM_DIGIT_LENGTH);
+  uintptr_t bits = (m % BIGNUM_DIGIT_LENGTH);
 
   if (digits >= (BIGNUM_LENGTH (n)))
     return ((BIGNUM_NEGATIVE_P (n)) ? (BIGNUM_ONE (1)) : (BIGNUM_ZERO ()));
@@ -1369,19 +1369,19 @@ bignum_shift_right (bignum_type n, unsigned long m)
 }
 
 bignum_type
-bignum_shift_left (bignum_type n, unsigned long m)
+bignum_shift_left (bignum_type n, uintptr_t m)
 {
-  unsigned long ln = (BIGNUM_LENGTH (n));
-  unsigned long delta = 0;
+  uintptr_t ln = (BIGNUM_LENGTH (n));
+  uintptr_t delta = 0;
   if ((m == 0) || (BIGNUM_ZERO_P (n)))
     return (n);
 
   delta = (ulong_length_in_bits (BIGNUM_REF (n, (ln - 1))));
 
   {
-    unsigned long zeroes = (m / BIGNUM_DIGIT_LENGTH);
-    unsigned long shift = (m % BIGNUM_DIGIT_LENGTH);
-    unsigned long ln2
+    uintptr_t zeroes = (m / BIGNUM_DIGIT_LENGTH);
+    uintptr_t shift = (m % BIGNUM_DIGIT_LENGTH);
+    uintptr_t ln2
       = (((ln - 1) + ((delta + m) / BIGNUM_DIGIT_LENGTH))
 	 + (((delta + m) % BIGNUM_DIGIT_LENGTH) != 0));
     bignum_type result = (bignum_allocate (ln2, (BIGNUM_NEGATIVE_P (n))));
@@ -1395,7 +1395,7 @@ bignum_shift_left (bignum_type n, unsigned long m)
 	(*scan_result++) = (*scan_n++);
     else
       {
-	unsigned long temp = 0;
+	uintptr_t temp = 0;
 	while (scan_n < end_n)
 	  {
 	    bignum_digit_type digit = (*scan_n++);
@@ -1410,18 +1410,18 @@ bignum_shift_left (bignum_type n, unsigned long m)
 }
 
 bignum_type
-unsigned_long_to_shifted_bignum (unsigned long n, unsigned long m, int sign)
+unsigned_long_to_shifted_bignum (uintptr_t n, uintptr_t m, int sign)
 {
-  unsigned long delta = 0;
+  uintptr_t delta = 0;
   if (n == 0)
     return (BIGNUM_ZERO ());
 
   delta = (ulong_length_in_bits (n));
 
   {
-    unsigned long zeroes = (m / BIGNUM_DIGIT_LENGTH);
-    unsigned long shift = (m % BIGNUM_DIGIT_LENGTH);
-    unsigned long ln
+    uintptr_t zeroes = (m / BIGNUM_DIGIT_LENGTH);
+    uintptr_t shift = (m % BIGNUM_DIGIT_LENGTH);
+    uintptr_t ln
       = (((delta + m) / BIGNUM_DIGIT_LENGTH)
 	 + (((delta + m) % BIGNUM_DIGIT_LENGTH) != 0));
     bignum_type result = (bignum_allocate (ln, sign));
@@ -1451,7 +1451,7 @@ digit_stream_to_bignum (unsigned int n_digits,
     return (BIGNUM_ZERO ());
   if (n_digits == 1)
     {
-      long digit = ((long) ((*producer) (context)));
+      intptr_t digit = ((intptr_t) ((*producer) (context)));
       return (long_to_bignum (negative_p ? (- digit) : digit));
     }
   {
@@ -1475,7 +1475,7 @@ digit_stream_to_bignum (unsigned int n_digits,
 void
 bignum_to_digit_stream (bignum_type bignum,
 			unsigned int radix,
-			void (*consumer) (bignum_procedure_context, long),
+			void (*consumer) (bignum_procedure_context, intptr_t),
 			bignum_procedure_context context)
 {
   BIGNUM_ASSERT ((radix > 1) && (radix <= BIGNUM_RADIX_ROOT));
@@ -1497,7 +1497,7 @@ bignum_to_digit_stream (bignum_type bignum,
   return;
 }
 
-long
+intptr_t
 bignum_max_digit_stream_radix (void)
 {
   return (BIGNUM_RADIX_ROOT);
@@ -2103,7 +2103,7 @@ bignum_destructive_normalization (bignum_type source, bignum_type target,
   bignum_digit_type * end_source = (scan_source + (BIGNUM_LENGTH (source)));
   bignum_digit_type * end_target = (scan_target + (BIGNUM_LENGTH (target)));
   int shift_right = (BIGNUM_DIGIT_LENGTH - shift_left);
-  bignum_digit_type mask = ((1UL << shift_right) - 1UL);
+  bignum_digit_type mask = ((UINTPTR_C (1) << shift_right) - UINTPTR_C (1));
   while (scan_source < end_source)
     {
       digit = (*scan_source++);
@@ -2125,7 +2125,7 @@ bignum_destructive_unnormalization (bignum_type bignum, int shift_right)
   bignum_digit_type digit;
   bignum_digit_type carry = 0;
   int shift_left = (BIGNUM_DIGIT_LENGTH - shift_right);
-  bignum_digit_type mask = ((1UL << shift_right) - 1UL);
+  bignum_digit_type mask = ((UINTPTR_C (1) << shift_right) - UINTPTR_C (1));
   while (start < scan)
     {
       digit = (*--scan);

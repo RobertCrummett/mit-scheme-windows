@@ -88,26 +88,26 @@ SCHEME_OBJECT fn_name (void)
 #define ARG_LOC(argument) (STACK_LOC (argument - 1))
 #define ARG_REF(argument) (STACK_REF (argument - 1))
 
-extern void signal_error_from_primitive (long) NORETURN;
+extern void signal_error_from_primitive (intptr_t) NORETURN;
 extern void signal_interrupt_from_primitive (void) NORETURN;
 extern void error_wrong_type_arg (int) NORETURN;
 extern void error_bad_range_arg (int) NORETURN;
 extern void error_external_return (void) NORETURN;
 extern void error_with_argument (SCHEME_OBJECT) NORETURN;
-extern long arg_integer (int);
+extern intptr_t arg_integer (int);
 extern intmax_t arg_integer_to_intmax (int);
-extern long arg_nonnegative_integer (int);
-extern long arg_index_integer (int, long);
+extern intptr_t arg_nonnegative_integer (int);
+extern intptr_t arg_index_integer (int, intptr_t);
 extern intmax_t arg_index_integer_to_intmax (int, intmax_t);
-extern long arg_integer_in_range (int, long, long);
-extern unsigned long arg_ulong_integer (int);
-extern unsigned long arg_ulong_index_integer (int, unsigned long);
-extern unsigned long arg_ulong_integer_in_range
-  (int, unsigned long, unsigned long);
+extern intptr_t arg_integer_in_range (int, intptr_t, intptr_t);
+extern uintptr_t arg_ulong_integer (int);
+extern uintptr_t arg_ulong_index_integer (int, uintptr_t);
+extern uintptr_t arg_ulong_integer_in_range
+  (int, uintptr_t, uintptr_t);
 extern double arg_real_number (int);
 extern double arg_real_in_range (int, double, double);
-extern long arg_ascii_char (int);
-extern long arg_ascii_integer (int);
+extern intptr_t arg_ascii_char (int);
+extern intptr_t arg_ascii_integer (int);
 
 #define UNSIGNED_FIXNUM_ARG(arg)					\
   ((FIXNUM_P (ARG_REF (arg)))						\
@@ -119,7 +119,7 @@ extern long arg_ascii_integer (int);
    ? (STRING_POINTER (ARG_REF (arg)))					\
    : ((error_wrong_type_arg (arg)), ((char *) 0)))
 
-extern unsigned char * arg_extended_string (unsigned int, unsigned long *);
+extern unsigned char * arg_extended_string (unsigned int, uintptr_t *);
 
 #define BOOLEAN_ARG(arg) ((ARG_REF (arg)) != SHARP_F)
 

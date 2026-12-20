@@ -30,11 +30,11 @@ USA.
 /* Determine default alignment.  */
 struct fooalign {char x; double d;};
 #define DEFAULT_ALIGNMENT	\
-  ((long) ((char *)&((struct fooalign *) 0)->d - (char *)0))
+  ((intptr_t) ((char *)&((struct fooalign *) 0)->d - (char *)0))
 /* If malloc were really smart, it would round addresses to DEFAULT_ALIGNMENT.
    But in fact it might be less smart and round addresses to as much as
    DEFAULT_ROUNDING.  So we prepare for it to do that.  */
-union fooround {long x; double d;};
+union fooround {intptr_t x; double d;};
 #define DEFAULT_ROUNDING (sizeof (union fooround))
 
 /* When we copy a long block of data, this is the unit to do it with.
@@ -58,7 +58,7 @@ struct obstack *_obstack;
 void
 _obstack_begin (struct obstack * h,
 		int size,
-		long alignment,
+		intptr_t alignment,
 		void * (*chunkfun) (size_t),
 		void (*freefun) (void *))
 {
@@ -83,7 +83,7 @@ _obstack_begin (struct obstack * h,
       size = 4096 - extra;
     }
 
-  h->chunkfun = (struct _obstack_chunk * (*)(long)) chunkfun;
+  h->chunkfun = (struct _obstack_chunk * (*)(intptr_t)) chunkfun;
   h->freefun = freefun;
   h->chunk_size = size;
   h->alignment_mask = alignment - 1;
@@ -106,7 +106,7 @@ _obstack_newchunk (struct obstack * h, int length)
 {
   struct _obstack_chunk*	old_chunk = h->chunk;
   struct _obstack_chunk*	new_chunk;
-  long	new_size;
+  intptr_t	new_size;
   int obj_size = h->next_free - h->object_base;
   int i;
   int already;

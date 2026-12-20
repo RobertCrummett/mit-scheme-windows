@@ -45,7 +45,7 @@ Copy OBJECT from the heap into constant/pure space.\n\
 PURE? is ignored.")
 {
   SCHEME_OBJECT object;
-  unsigned long safety_margin;
+  uintptr_t safety_margin;
   SCHEME_OBJECT daemon;
   PRIMITIVE_HEADER (3);
 
