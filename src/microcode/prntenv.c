@@ -475,7 +475,7 @@ DEFINE_PRIMITIVE ("win32-query-registry-value", Prim_win32_query_registry_value,
       {
       case REG_DWORD_LITTLE_ENDIAN:
       case REG_DWORD_BIG_ENDIAN:
-	data = (& (dword_converter . bytes));
+	data = (dword_converter . bytes);
 	break;
 
       case REG_SZ:

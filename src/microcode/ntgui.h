@@ -54,7 +54,11 @@ USA.
 # define CATATONIA_BLOCK_FLAG    	(CATATONIA_BLOCK_COUNTER + 2)
 #endif
 
+/* Defined in cmpint.c.  */
+extern uintptr_t * win32_catatonia_block;
+
 #define WM_CATATONIC (WM_USER)
 #define WM_SCHEME_INTERRUPT (WM_USER + 1)
+#define WM_SCHEME_INPUT (WM_USER + 2)
 
 #endif /* SCM_NTGUI_H */

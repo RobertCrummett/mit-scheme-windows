@@ -109,6 +109,15 @@ USA.
    typedef short gid_t;
 #endif
 
+/* Every error the microcode signals, and every hardware trap, ends in
+   a longjmp to the interpreter, often from a frame whose stack pointer
+   is in Scheme's stack (see nttrap.c).  Win64's longjmp normally
+   unwinds the stack through SEH, which cannot walk such frames, so ask
+   for the plain register-restoring setjmp/longjmp.  */
+#ifdef __MINGW32__
+#  define __USE_MINGW_SETJMP_NON_SEH 1
+#endif
+
 #include <sys/types.h>
 #include <time.h>
 

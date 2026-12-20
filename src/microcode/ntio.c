@@ -30,6 +30,7 @@ USA.
 #include "nt.h"
 #include "ntio.h"
 #include "ntgui.h"
+#include "ntconsole.h"
 #include "osterm.h"
 #include "osfile.h"
 #include "osproc.h"
@@ -52,6 +53,7 @@ channel_class_t * NT_channel_class_screen;
 channel_class_t * NT_channel_class_anonymous_pipe;
 channel_class_t * NT_channel_class_named_pipe;
 
+struct select_registry_s;
 static Tchannel channel_allocate (void);
 static long cooked_channel_write (Tchannel, const void *, unsigned long) ;
 static int wait_on_multiple_objects (struct select_registry_s *);
@@ -113,7 +115,7 @@ NT_open_handle (HANDLE handle)
   return (channel);
 }
 
-long
+intptr_t
 OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 {
   return
@@ -123,7 +125,7 @@ OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 	(channel, buffer, n_bytes)));
 }
 
-long
+intptr_t
 OS_channel_write (Tchannel channel, const void * buffer, size_t n_bytes)
 {
   return
@@ -557,6 +559,8 @@ OS_terminal_raw_output (Tchannel channel)
 void
 OS_terminal_flush_input (Tchannel channel)
 {
+  if ((CHANNEL_CLASS (channel)) == NT_channel_class_console)
+    NT_console_flush_input ();
 }
 
 void
@@ -665,6 +669,9 @@ NT_reset_channels (void)
 void
 NT_restore_channels (void)
 {
+#ifdef _WIN64
+  NT_restore_console ();
+#endif
   if (master_tty_window != ((HANDLE) NULL))
     Screen_Destroy (TRUE, master_tty_window);
   master_tty_window = ((HANDLE) NULL);
@@ -673,7 +680,10 @@ NT_restore_channels (void)
 void
 NT_initialize_channels (void)
 {
+#ifndef _WIN64
+  /* The 64-bit port's terminal is the console (ntconsole.c).  */
   master_tty_window = (Screen_Create (NULL, "MIT/GNU Scheme", SW_SHOWNORMAL));
+#endif
   if (win32_under_win32s_p ())
     OS_have_select_p = 0;
   else
@@ -952,9 +962,9 @@ test_single_object_1 (Tchannel channel, unsigned int qmode)
 {
   unsigned int rmode = (qmode & SELECT_MODE_WRITE);
   if (((qmode & SELECT_MODE_READ) != 0)
-      && ((channel == (OS_tty_input_channel ()))
+      && (((channel == (OS_tty_input_channel ())) && (master_tty_window != 0))
 	  ? (test_for_pending_event ())
-	  : ((NT_channel_n_read (channel)) > 0)))
+	  : ((NT_channel_n_read (channel)) >= 0)))
     rmode |= SELECT_MODE_READ;
   return (rmode);
 }

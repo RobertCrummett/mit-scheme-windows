@@ -41,6 +41,9 @@ BOOL InitInstance(HANDLE, int);
 
 static SCHEME_OBJECT parse_event (SCREEN_EVENT *);
 
+#ifndef _WIN64
+/* The 64-bit port is a console program; its entry point is main.  */
+
 int WINAPI
 WinMain (HINSTANCE hInst, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCmdShow)
 {
@@ -123,6 +126,8 @@ WinMain (HINSTANCE hInst, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCmdShow)
     return (0);
 }
 
+#endif /* not _WIN64 */
+
 BOOL
 InitApplication (HANDLE hInstance)
 {
@@ -155,7 +160,6 @@ nt_gui_default_poll (void)
 
 extern HANDLE master_tty_window;
 extern void catatonia_trigger (void);
-extern unsigned long * win32_catatonia_block;
 
 void
 catatonia_trigger (void)
@@ -269,7 +273,7 @@ scheme_object_to_windows_object (SCHEME_OBJECT thing)
 /* first scheme window procedure requires every procedure to be purified    */
 /****************************************************************************/
 
-extern SCHEME_OBJECT C_call_scheme (SCHEME_OBJECT, long, SCHEME_OBJECT *);
+extern SCHEME_OBJECT C_call_scheme (SCHEME_OBJECT, intptr_t, SCHEME_OBJECT *);
 
 static SCHEME_OBJECT
 apply4 (SCHEME_OBJECT procedure, SCHEME_OBJECT arg1, SCHEME_OBJECT arg2,
@@ -292,17 +296,17 @@ C_to_Scheme_WndProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     if (message==WM_CREATE || message==WM_NCCREATE) {
       /*install thunk*/
       LPCREATESTRUCT lpcs = (LPCREATESTRUCT) lParam;
-      SetWindowLong(hwnd, 0, (LONG)lpcs->lpCreateParams);
+      SetWindowLongPtr(hwnd, 0, (LONG_PTR)lpcs->lpCreateParams);
     }
 
-    thunk = GetWindowLong (hwnd, 0);
+    thunk = GetWindowLongPtr (hwnd, 0);
 
     if (thunk==0)
       return  DefWindowProc (hwnd, message, wParam, lParam);
 
     result
       = (apply4 (thunk,
-		 (ulong_to_integer ((unsigned long) hwnd)),
+		 (ulong_to_integer ((uintptr_t) hwnd)),
 		 (ulong_to_integer (message)),
 		 (ulong_to_integer (wParam)),
 		 (ulong_to_integer (lParam))));
@@ -317,10 +321,10 @@ DEFINE_PRIMITIVE ("GET-SCHEME-WINDOW-PROCEDURE", Prim_get_scheme_window_procedur
     HWND hWnd = (HWND)arg_integer (1);
     SCHEME_OBJECT  result;
 
-    if (GetWindowLong(hWnd, GWL_WNDPROC) != (LONG) C_to_Scheme_WndProc)
+    if (GetWindowLongPtr(hWnd, GWLP_WNDPROC) != (LONG_PTR) C_to_Scheme_WndProc)
       result = SHARP_F;
     else
-      result = (SCHEME_OBJECT) GetWindowLong(hWnd, 0);
+      result = (SCHEME_OBJECT) GetWindowLongPtr(hWnd, 0);
 
     PRIMITIVE_RETURN (result);
   }
@@ -366,7 +370,7 @@ C_to_Scheme_WndProc_2 (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 
     result
       = (apply4 (general_scheme_wndproc,
-		 (ulong_to_integer ((unsigned long) hwnd)),
+		 (ulong_to_integer ((uintptr_t) hwnd)),
 		 (ulong_to_integer (message)),
 		 (ulong_to_integer (wParam)),
 		 (ulong_to_integer (lParam))));
@@ -931,7 +935,7 @@ parse_event (SCREEN_EVENT * event)
 }
 
 /* Primitives for Edwin Screens */
-#define GETSCREEN(x) ((SCREEN) (GetWindowLong (x, 0)))
+#define GETSCREEN(x) ((SCREEN) (GetWindowLongPtr (x, 0)))
 
 DEFINE_PRIMITIVE ("WIN32-SCREEN-CLEAR-RECTANGLE!", Prim_win32_screen_clear_rectangle, 6, 6,
   "(hwnd xl xh yl yh attribute)")

@@ -25,251 +25,74 @@ USA.
 
 */
 
+/* Hardware traps on 64-bit Windows (x86-64).
+
+   Compiled Scheme code runs with rsp in the Scheme stack, which is not
+   the thread's stack, and the assembly interface has no unwind data.
+   Windows' frame-based exception dispatch (SEH) can do nothing with a
+   fault there: it walks the stack, finds it invalid, and ends the
+   process.  So, as the Cygwin port does in uxtrap.c, a vectored
+   exception handler, which Windows calls before any stack walk, takes
+   the hardware faults that belong to Scheme and resumes the thread in
+   a trampoline, as a Unix kernel delivers a signal.  The trampoline
+   runs the same recovery as uxtrap.c: classify the faulting pc, guess
+   which global state is still valid, push a hardware-trap frame and
+   longjmp to the interpreter.  That longjmp must not unwind (see
+   config.h).
+
+   Faults are reported to the runtime under the Unix names (SIGSEGV,
+   SIGFPE "integer divide by 0 trap", ...), which is what
+   runtime/microcode-errors.scm turns into conditions.
+
+   This replaces the 32-bit (i386) handler, which relied on segment
+   registers, Watcom quirks and __try/__except.  */
+
 #include "scheme.h"
 #include "history.h"
 #include "os.h"
 #include "nt.h"
 #include "nttrap.h"
+#include "ostop.h"
 #include "gccode.h"
-#include "ntscmlib.h"
-#include <windows.h>
 
-#ifdef __OPEN_WATCOM_14__
-#  include <excpt.h>
+/* Unix signal numbers, used only as names for the runtime.  */
+#define TRAP_SIGILL 4
+#define TRAP_SIGFPE 8
+#define TRAP_SIGBUS 10
+#define TRAP_SIGSEGV 11
+
+/* x86-64 MXCSR exception flags (low six bits); the masks are the next
+   six bits.  */
+#define MXCSR_IE 0x01
+#define MXCSR_DE 0x02
+#define MXCSR_ZE 0x04
+#define MXCSR_OE 0x08
+#define MXCSR_UE 0x10
+#define MXCSR_PE 0x20
+#define MXCSR_FLAGS 0x3F
+
+#ifndef STATUS_FLOAT_MULTIPLE_FAULTS
+#  define STATUS_FLOAT_MULTIPLE_FAULTS ((DWORD) 0xC00002B4L)
+#endif
+#ifndef STATUS_FLOAT_MULTIPLE_TRAPS
+#  define STATUS_FLOAT_MULTIPLE_TRAPS ((DWORD) 0xC00002B5L)
 #endif
 
-#ifdef W32_TRAP_DEBUG
-extern char * AskUser (char *, int);
-extern int TellUser (char *, ...);
-extern int TellUserEx (int, char *, ...);
-#endif /* W32_TRAP_DEBUG */
-
-extern void callWinntExceptionTransferHook (void);
-extern void NT_initialize_traps (void);
-extern void NT_restore_traps (void);
-
-extern DWORD
-  C_Stack_Pointer,
-  C_Frame_Pointer;
-
-#ifdef W32_TRAP_DEBUG
-
-static BOOL trap_verbose_p = FALSE;
-
-#define IFVERBOSE(command) do						\
-{									\
-  if (trap_verbose_p)							\
-  {									\
-    int result = (command);						\
-    if (result == IDCANCEL)						\
-      trap_verbose_p = FALSE;						\
-  }									\
-} while (0)
-
-#else
-#  define IFVERBOSE(command) do { } while (0)
-#endif
-
-static char * trap_output = ((char *) NULL);
-static char * trap_output_pointer = ((char *) NULL);
-
-static void
-trap_noise_start (void)
+struct trap_description
 {
-  trap_output = ((char *) NULL);
-  trap_output_pointer = ((char *) NULL);
-  return;
-}
-
-static void
-trap_noise (const char * format, ...)
-{
-  va_list arg_ptr;
-  unsigned long size;
-  char * temp;
-
-  size = (trap_output_pointer - trap_output);
-  temp = ((trap_output == ((char *) NULL))
-	  ? ((char *) (malloc (256)))
-	  : ((char *) (realloc (trap_output, (256 + size)))));
-  if (temp == ((char *) NULL))
-    return;
-
-  trap_output = temp;
-  trap_output_pointer = (temp + size);
-  va_start (arg_ptr, format);
-  size = (wvsprintf (trap_output_pointer, format, arg_ptr));
-  trap_output_pointer += size;
-  va_end (arg_ptr);
-  return;
-}
-
-static int
-trap_noise_end (UINT style)
-{
-  int value;
-
-  if (trap_output == ((char *) NULL))
-    return (IDYES);
-
-  value = (MessageBox (NULL,
-		       trap_output,
-		       "MIT/GNU Scheme Exception Information",
-		       style));
-  free (trap_output);
-  trap_output = ((char *) NULL);
-  trap_output_pointer = ((char *) NULL);
-  return (value);
-}
-
-static BOOL
-isvowel (char c)
-{
-  switch (c)
-  {
-    case 'a':
-    case 'e':
-    case 'i':
-    case 'o':
-    case 'u':
-    case 'A':
-    case 'E':
-    case 'I':
-    case 'O':
-    case 'U':
-      return (TRUE);
-
-    default:
-      return (FALSE);
-  }
-}
-
-struct exception_name_s
-{
-  DWORD code;
-  char * name;
+  int signo;
+  const char * signal_name;
+  const char * message;
+  unsigned int code;		/* the Unix si_code, for the record */
+  const char * code_name;
 };
 
-static struct exception_name_s exception_names[] =
-{
- {
-   EXCEPTION_ACCESS_VIOLATION,
-   "ACCESS_VIOLATION",
- },
- {
-   EXCEPTION_DATATYPE_MISALIGNMENT,
-   "DATATYPE_MISALIGNMENT",
- },
- {
-   EXCEPTION_BREAKPOINT,
-   "BREAKPOINT",
- },
- {
-   EXCEPTION_SINGLE_STEP,
-   "SINGLE_STEP",
- },
- {
-   EXCEPTION_ARRAY_BOUNDS_EXCEEDED,
-   "ARRAY_BOUNDS_EXCEEDED",
- },
- {
-   EXCEPTION_FLT_DENORMAL_OPERAND,
-   "FLT_DENORMAL_OPERAND",
- },
- {
-   EXCEPTION_FLT_DIVIDE_BY_ZERO,
-   "FLT_DIVIDE_BY_ZERO",
- },
- {
-   EXCEPTION_FLT_INEXACT_RESULT,
-   "FLT_INEXACT_RESULT",
- },
- {
-   EXCEPTION_FLT_INVALID_OPERATION,
-   "FLT_INVALID_OPERATION",
- },
- {
-   EXCEPTION_FLT_OVERFLOW,
-   "FLT_OVERFLOW",
- },
- {
-   EXCEPTION_FLT_STACK_CHECK,
-   "FLT_STACK_CHECK",
- },
- {
-   EXCEPTION_FLT_UNDERFLOW,
-   "FLT_UNDERFLOW",
- },
- {
-   EXCEPTION_INT_DIVIDE_BY_ZERO,
-   "INT_DIVIDE_BY_ZERO",
- },
- {
-   EXCEPTION_INT_OVERFLOW,
-   "INT_OVERFLOW",
- },
-
- {
-   EXCEPTION_PRIV_INSTRUCTION,
-   "PRIV_INSTRUCTION",
- },
- {
-   EXCEPTION_IN_PAGE_ERROR,
-   "IN_PAGE_ERROR",
- },
- {
-   EXCEPTION_ILLEGAL_INSTRUCTION,
-   "ILLEGAL_INSTRUCTION",
- },
- {
-   EXCEPTION_NONCONTINUABLE_EXCEPTION,
-   "NONCONTINUABLE_EXCEPTION",
- },
- {
-   EXCEPTION_STACK_OVERFLOW,
-   "STACK_OVERFLOW",
- },
- {
-   EXCEPTION_INVALID_DISPOSITION,
-   "INVALID_DISPOSITION",
- },
-};
-
-const int excp_name_limit = ((sizeof (exception_names))
-			     / (sizeof (struct exception_name_s)));
-
-static char *
-find_exception_name (DWORD code)
-{
-  int i;
-
-  for (i = 0; i < excp_name_limit; i++)
-    if (exception_names[i].code == code)
-      return (exception_names[i].name);
-  return ((char *) NULL);
-}
-
-static void
-describe_trap (char * noise, DWORD code)
-{
-  char * name;
-
-  name = (find_exception_name (code));
-  if (name == ((char *) NULL))
-    trap_noise (">> The %s an unknown trap [code = %d].\n",
-		noise, code);
-  else
-    trap_noise (">> The %s a%s %s trap.\n",
-		noise,
-		((isvowel (name[0])) ? "n" : ""),
-		name);
-  return;
-}
-
 #define STATE_UNKNOWN		(LONG_TO_UNSIGNED_FIXNUM (0))
 #define STATE_PRIMITIVE		(LONG_TO_UNSIGNED_FIXNUM (1))
 #define STATE_COMPILED_CODE	(LONG_TO_UNSIGNED_FIXNUM (2))
 #define STATE_PROBABLY_COMPILED	(LONG_TO_UNSIGNED_FIXNUM (3))
+#define STATE_BUILTIN		(LONG_TO_UNSIGNED_FIXNUM (4))
+#define STATE_UTILITY		(LONG_TO_UNSIGNED_FIXNUM (5))
 
 struct trap_recovery_info
 {
@@ -279,36 +102,460 @@ struct trap_recovery_info
   SCHEME_OBJECT extra_trap_info;
 };
 
-static struct trap_recovery_info dummy_recovery_info =
+enum pc_location
 {
-  STATE_UNKNOWN,
-  SHARP_F,
-  SHARP_F,
-  SHARP_F
+  pcl_heap,
+  pcl_constant,
+  pcl_builtin,
+  pcl_utility,
+  pcl_primitive,
+  pcl_unknown
 };
 
-struct nt_trap_code_desc
-{
-  int trapno;
-  unsigned long code_mask;
-  unsigned long code_value;
-  char *name;
-};
-
+#ifdef TC_POSITIVE_FIXNUM
+#  define FIXNUM_MARKER TC_POSITIVE_FIXNUM
+#else
+#  define FIXNUM_MARKER TC_FIXNUM
+#endif
+
 static enum trap_state trap_state;
 static enum trap_state user_trap_state;
-
 static enum trap_state saved_trap_state;
-static DWORD saved_trap_code;
+static struct trap_description saved_trap;
+static CONTEXT * saved_context;
+
+static bool trap_debug = false;
+static PVOID veh_handle = 0;
+static DWORD scheme_thread_id;
+static uintptr_t image_start;
+static uintptr_t image_end;
+
+#define ADDRESS_UCODE_P(addr)						\
+  ((((uintptr_t) (addr)) >= image_start)				\
+   && (((uintptr_t) (addr)) < image_end))
+
+static void trap_handler (struct trap_description *, CONTEXT *);
+static void trap_normal_termination (void);
+static void trap_immediate_termination (void);
+static void trap_recover (void);
+static void continue_from_trap (struct trap_description *, CONTEXT *);
+static void setup_trap_frame
+  (struct trap_description *, struct trap_recovery_info *, SCHEME_OBJECT *);
+static enum pc_location classify_pc
+  (uintptr_t, SCHEME_OBJECT **, unsigned int *);
+static SCHEME_OBJECT * find_heap_address (uintptr_t);
+static SCHEME_OBJECT * find_constant_address (uintptr_t);
+static SCHEME_OBJECT * find_block_address (uintptr_t, SCHEME_OBJECT *);
+static LONG CALLBACK scheme_trap_veh (EXCEPTION_POINTERS *);
+
+/* Initialization */
+
+static void
+find_image_bounds (void)
+{
+  char * base = ((char *) (GetModuleHandleW (0)));
+  IMAGE_DOS_HEADER * dos = ((IMAGE_DOS_HEADER *) base);
+  IMAGE_NT_HEADERS * nt = ((IMAGE_NT_HEADERS *) (base + (dos -> e_lfanew)));
+  image_start = ((uintptr_t) base);
+  image_end = (image_start + ((nt -> OptionalHeader) . SizeOfImage));
+}
+
+void
+NT_initialize_traps (void)
+{
+  trap_state = trap_state_recover;
+  user_trap_state = trap_state_recover;
+  find_image_bounds ();
+  scheme_thread_id = (GetCurrentThreadId ());
+  {
+    const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
+    trap_debug = ((d != 0) && ((d [0]) != '\0'));
+  }
+  if (veh_handle == 0)
+    {
+      /* First in line: no other handler may see a fault on the Scheme
+	 stack.  */
+      veh_handle = (AddVectoredExceptionHandler (1, scheme_trap_veh));
+      if (veh_handle == 0)
+	outf_error ("\nUnable to install the trap handler.\n");
+    }
+}
+
+void
+NT_restore_traps (void)
+{
+  if (veh_handle != 0)
+    {
+      RemoveVectoredExceptionHandler (veh_handle);
+      veh_handle = 0;
+    }
+}
 
 enum trap_state
 OS_set_trap_state (enum trap_state state)
 {
   enum trap_state old_trap_state = user_trap_state;
-
   user_trap_state = state;
   trap_state = state;
   return (old_trap_state);
+}
+
+void
+win32_enter_interpreter (void (*enter_interpreter) (void))
+{
+  (*enter_interpreter) ();
+  outf_fatal ("Exception!\n");
+  termination_trap ();
+}
+
+void
+win32_stack_reset (void)
+{
+}
+
+/* Recognizing a fault */
+
+static bool
+describe_exception (EXCEPTION_RECORD * er, CONTEXT * cx,
+		    struct trap_description * t)
+{
+  (t -> code) = 0;
+  switch (er -> ExceptionCode)
+    {
+    case EXCEPTION_ACCESS_VIOLATION:
+      (t -> signo) = TRAP_SIGSEGV;
+      if (((er -> NumberParameters) >= 2)
+	  && ((er -> ExceptionInformation [1]) < 0x10000))
+	{
+	  (t -> code) = 1;	/* SEGV_MAPERR */
+	  (t -> code_name) = "address not mapped to object";
+	}
+      else
+	{
+	  (t -> code) = 2;	/* SEGV_ACCERR */
+	  (t -> code_name) = "invalid permissions for mapped object";
+	}
+      break;
+    case EXCEPTION_IN_PAGE_ERROR:
+      (t -> signo) = TRAP_SIGBUS;
+      (t -> code_name) = "object-specific hardware error";
+      break;
+    case EXCEPTION_DATATYPE_MISALIGNMENT:
+      (t -> signo) = TRAP_SIGBUS;
+      (t -> code_name) = "invalid address alignment";
+      break;
+    case EXCEPTION_ILLEGAL_INSTRUCTION:
+      (t -> signo) = TRAP_SIGILL;
+      (t -> code_name) = "illegal opcode trap";
+      break;
+    case EXCEPTION_PRIV_INSTRUCTION:
+      (t -> signo) = TRAP_SIGILL;
+      (t -> code_name) = "privileged opcode trap";
+      break;
+    case EXCEPTION_INT_DIVIDE_BY_ZERO:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "integer divide by 0 trap";
+      break;
+    case EXCEPTION_INT_OVERFLOW:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "integer overflow trap";
+      break;
+    case EXCEPTION_FLT_DIVIDE_BY_ZERO:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "floating-point divide by 0 trap";
+      break;
+    case EXCEPTION_FLT_OVERFLOW:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "floating-point overflow trap";
+      break;
+    case EXCEPTION_FLT_UNDERFLOW:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "floating-point underflow trap";
+      break;
+    case EXCEPTION_FLT_INEXACT_RESULT:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "floating-point inexact result";
+      break;
+    case EXCEPTION_FLT_DENORMAL_OPERAND:
+    case EXCEPTION_FLT_INVALID_OPERATION:
+    case EXCEPTION_FLT_STACK_CHECK:
+      (t -> signo) = TRAP_SIGFPE;
+      (t -> code_name) = "invalid floating-point operation";
+      break;
+    case STATUS_FLOAT_MULTIPLE_FAULTS:
+    case STATUS_FLOAT_MULTIPLE_TRAPS:
+      /* SSE faults arrive as these; the cause is in MXCSR: a raised
+	 flag whose exception is unmasked.  */
+      {
+	DWORD mx = (cx -> MxCsr);
+	DWORD raised = (mx & (~ (mx >> 7)) & MXCSR_FLAGS);
+	(t -> signo) = TRAP_SIGFPE;
+	if (raised & MXCSR_ZE)
+	  (t -> code_name) = "floating-point divide by 0 trap";
+	else if (raised & MXCSR_OE)
+	  (t -> code_name) = "floating-point overflow trap";
+	else if (raised & MXCSR_UE)
+	  (t -> code_name) = "floating-point underflow trap";
+	else if (raised & MXCSR_PE)
+	  (t -> code_name) = "floating-point inexact result";
+	else
+	  (t -> code_name) = "invalid floating-point operation";
+      }
+      break;
+    default:
+      /* Not ours: breakpoints, single steps, C++ exceptions, debugger
+	 messages, ...  */
+      return (false);
+    }
+  switch (t -> signo)
+    {
+    case TRAP_SIGSEGV:
+      (t -> signal_name) = "SIGSEGV";
+      (t -> message) = "segmentation violation";
+      break;
+    case TRAP_SIGBUS:
+      (t -> signal_name) = "SIGBUS";
+      (t -> message) = "bus error";
+      break;
+    case TRAP_SIGILL:
+      (t -> signal_name) = "SIGILL";
+      (t -> message) = "illegal instruction";
+      break;
+    default:
+      (t -> signal_name) = "SIGFPE";
+      (t -> message) = "floating-point exception";
+      break;
+    }
+  return (true);
+}
+
+static bool
+scheme_owns_fault_p (CONTEXT * cx)
+{
+  ULONG_PTR low;
+  ULONG_PTR high;
+  uintptr_t pc = (cx -> Rip);
+  uintptr_t sp = (cx -> Rsp);
+
+  /* Only the thread that runs Scheme: the console, timer and other
+     helper threads are left to Windows.  */
+  if ((GetCurrentThreadId ()) != scheme_thread_id)
+    return (false);
+  /* In the microcode, or in compiled code.  */
+  if ((ADDRESS_UCODE_P (pc))
+      || (HEAP_ADDRESS_P ((SCHEME_OBJECT *) pc))
+      || (ADDRESS_IN_CONSTANT_P ((SCHEME_OBJECT *) pc)))
+    return (true);
+  /* Anywhere with rsp off the thread's stack: on Scheme's stack.  */
+  GetCurrentThreadStackLimits ((&low), (&high));
+  if (! ((sp >= low) && (sp < high)))
+    return (true);
+  /* Otherwise a fault in some DLL, on the thread stack: leave it to
+     that DLL's own handlers.  */
+  return (false);
+}
+
+/* Delivery */
+
+struct trap_frame
+{
+  CONTEXT context;		/* first, for its 16-byte alignment */
+  struct trap_description trap;
+};
+
+static void
+scheme_trap_trampoline (struct trap_frame * frame)
+{
+  trap_handler ((& (frame -> trap)), (& (frame -> context)));
+  /* trap_handler does not return.  */
+  abort ();
+}
+
+static LONG CALLBACK
+scheme_trap_veh (EXCEPTION_POINTERS * ep)
+{
+  EXCEPTION_RECORD * er = (ep -> ExceptionRecord);
+  CONTEXT * cx = (ep -> ContextRecord);
+  struct trap_description trap;
+
+  if (((er -> ExceptionFlags) & EXCEPTION_NONCONTINUABLE) != 0)
+    return (EXCEPTION_CONTINUE_SEARCH);
+  if (!describe_exception (er, cx, (&trap)))
+    return (EXCEPTION_CONTINUE_SEARCH);
+  if (!scheme_owns_fault_p (cx))
+    return (EXCEPTION_CONTINUE_SEARCH);
+  if (trap_debug)
+    {
+      uintptr_t pc = (cx -> Rip);
+      fprintf (stderr, "\n[trap %s (%s) pc=0x%" PRIxPTR, (trap . signal_name),
+	       (trap . code_name), pc);
+      if (ADDRESS_UCODE_P (pc))
+	fprintf (stderr, " (image+0x%" PRIxPTR ")", (pc - image_start));
+      if (((er -> ExceptionCode) == EXCEPTION_ACCESS_VIOLATION)
+	  && ((er -> NumberParameters) >= 2))
+	fprintf (stderr, " %s 0x%" PRIxPTR,
+		 (((er -> ExceptionInformation [0]) == 8) ? "execute"
+		  : ((er -> ExceptionInformation [0]) == 1) ? "write" : "read"),
+		 ((uintptr_t) (er -> ExceptionInformation [1])));
+      fprintf (stderr, "\n rsp=%016llx rbp=%016llx rax=%016llx rbx=%016llx"
+	       "\n rcx=%016llx rdx=%016llx rsi=%016llx rdi=%016llx"
+	       "\n r8 =%016llx r9 =%016llx r10=%016llx r11=%016llx"
+	       "\n r12=%016llx r13=%016llx r14=%016llx r15=%016llx]\n",
+	       (cx -> Rsp), (cx -> Rbp), (cx -> Rax), (cx -> Rbx),
+	       (cx -> Rcx), (cx -> Rdx), (cx -> Rsi), (cx -> Rdi),
+	       (cx -> R8), (cx -> R9), (cx -> R10), (cx -> R11),
+	       (cx -> R12), (cx -> R13), (cx -> R14), (cx -> R15));
+      fprintf (stderr, " heap=[%p,%p) constant=[%p,%p) stack=[%p,%p)\n",
+	       ((void *) heap_start), ((void *) heap_end),
+	       ((void *) constant_start), ((void *) constant_end),
+	       ((void *) stack_start), ((void *) stack_end));
+      fflush (stderr);
+    }
+
+  {
+    /* Build the trampoline's frame below everything the exception
+       dispatcher is using: we run below it, on the faulting stack,
+       which may be Scheme's.  */
+    char here;
+    uintptr_t p = (((uintptr_t) (&here)) - 4096);
+    uintptr_t a;
+    struct trap_frame * frame;
+
+    p -= (sizeof (struct trap_frame));
+    p &= (~ ((uintptr_t) 63));
+    frame = ((struct trap_frame *) p);
+    p -= 64;			/* callee's shadow space, and slack */
+    p &= (~ ((uintptr_t) 15));
+    p -= 8;			/* "return address": rsp = 8 mod 16 */
+
+    /* Touch each page in order, so the thread stack's guard page grows
+       it rather than being skipped.  */
+    for (a = (((uintptr_t) (&here)) & (~ ((uintptr_t) 4095)));
+	 (a > p);
+	 (a -= 4096))
+      (void) (* ((volatile char *) a));
+    (void) (* ((volatile char *) p));
+
+    memcpy ((& (frame -> context)), cx, (sizeof (CONTEXT)));
+    (frame -> trap) = trap;
+    (* ((uintptr_t *) p)) = (cx -> Rip);	/* for debuggers */
+
+    (cx -> Rsp) = p;
+    (cx -> Rip) = ((uintptr_t) scheme_trap_trampoline);
+    (cx -> Rcx) = ((uintptr_t) frame);
+    /* The ABI wants DF clear.  Clear the sticky FP flags that caused
+       an FP trap, or the next SSE instruction traps again.  */
+    (cx -> EFlags) &= (~ ((DWORD) 0x400));
+    (cx -> MxCsr) &= (~ ((DWORD) MXCSR_FLAGS));
+  }
+  return (EXCEPTION_CONTINUE_EXECUTION);
+}
+
+/* What to do about a trap (as uxtrap.c) */
+
+static void
+trap_handler (struct trap_description * trap, CONTEXT * context)
+{
+  bool stack_overflowed_p = (STACK_OVERFLOWED_P ());
+  enum trap_state old_trap_state = trap_state;
+
+  if (old_trap_state == trap_state_exitting_hard)
+    _exit (1);
+  if (old_trap_state == trap_state_exitting_soft)
+    trap_immediate_termination ();
+  trap_state = trap_state_trapped;
+
+  if (WITHIN_CRITICAL_SECTION_P ())
+    {
+      fprintf (stdout,
+	       "\n>> A %s has occurred within critical section \"%s\".\n",
+	       (trap -> message), (CRITICAL_SECTION_NAME ()));
+      fprintf (stdout, ">> [%s, %s, at 0x%" PRIxPTR "]\n",
+	       (trap -> signal_name), (trap -> code_name),
+	       ((uintptr_t) (context -> Rip)));
+    }
+  else if (stack_overflowed_p || (old_trap_state != trap_state_recover))
+    {
+      fprintf (stdout, "\n>> A %s has occurred.\n", (trap -> message));
+      fprintf (stdout, ">> [%s, %s, at 0x%" PRIxPTR "]\n",
+	       (trap -> signal_name), (trap -> code_name),
+	       ((uintptr_t) (context -> Rip)));
+    }
+  if (stack_overflowed_p)
+    {
+      fputs (">> The stack has overflowed overwriting adjacent memory.\n",
+	     stdout);
+      fputs (">> This was probably caused by a runaway recursion.\n", stdout);
+    }
+  fflush (stdout);
+
+  switch (old_trap_state)
+    {
+    case trap_state_trapped:
+      if ((saved_trap_state == trap_state_recover)
+	  || (saved_trap_state == trap_state_query))
+	{
+	  fprintf (stdout,
+		   ">> The trap occurred while processing an earlier trap.\n");
+	  fprintf (stdout, ">> [The earlier trap was %s, %s.]\n",
+		   (saved_trap . signal_name), (saved_trap . code_name));
+	  fprintf (stdout, ">> Successful recovery is %sunlikely.\n",
+		   ((WITHIN_CRITICAL_SECTION_P ()) ? "extremely " : ""));
+	}
+      else
+	trap_immediate_termination ();
+      break;
+
+    case trap_state_recover:
+      if ((WITHIN_CRITICAL_SECTION_P ()) || stack_overflowed_p)
+	fprintf (stdout, ">> Successful recovery is unlikely.\n");
+      else
+	{
+	  saved_trap_state = old_trap_state;
+	  saved_trap = (*trap);
+	  saved_context = context;
+	  trap_recover ();
+	}
+      break;
+
+    case trap_state_exit:
+      termination_trap ();
+      break;
+
+    default:
+      break;
+    }
+
+  fflush (stdout);
+  saved_trap_state = old_trap_state;
+  saved_trap = (*trap);
+  saved_context = context;
+
+  while (1)
+    {
+      char line [64];
+      fputs ("Choose one of the following actions:\n"
+	     "  I = terminate immediately\n"
+	     "  N = terminate normally\n"
+	     "  R = attempt recovery\n"
+	     "Action -> ",
+	     stdout);
+      fflush (stdout);
+      if ((fgets (line, (sizeof (line)), stdin)) == 0)
+	trap_normal_termination ();
+      switch (line [0])
+	{
+	case 'I': case 'i':
+	  trap_immediate_termination ();
+	  break;
+	case 'N': case 'n': case 'Q': case 'q':
+	  trap_normal_termination ();
+	  break;
+	case 'R': case 'r':
+	  trap_recover ();
+	  break;
+	}
+    }
 }
 
 static void
@@ -321,577 +568,305 @@ trap_normal_termination (void)
 static void
 trap_immediate_termination (void)
 {
-  extern void OS_restore_external_state (void);
-
   trap_state = trap_state_exitting_hard;
   OS_restore_external_state ();
   exit (1);
 }
 
-void
-NT_initialize_traps (void)
-{
-  trap_state = trap_state_recover;
-  user_trap_state = trap_state_recover;
-  (void) SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-}
-
-void
-NT_restore_traps (void)
-{
-  return;
-}
-
-static int
-display_exception_information (PEXCEPTION_RECORD info, PCONTEXT context, int flags)
-{
-  int value;
-  char msgbuf[4096];
-  char * flag, * name, * bufptr;
-
-  bufptr = &msgbuf[0];
-  name = (find_exception_name (info->ExceptionCode));
-  flag = ((info->ExceptionFlags == 0) ? "Continuable" : "Non-continuable");
-  if (name == ((char *) NULL))
-    bufptr
-      += (sprintf (bufptr, "%s Unknown Exception %d Raised at address %#lx",
-		   flag, info->ExceptionCode, info->ExceptionAddress));
-  else
-    bufptr += (sprintf (bufptr, "%s %s Exception Raised at address %#lx",
-			flag, name, info->ExceptionAddress));
-
-#ifdef W32_TRAP_DEBUG
-  if (context == ((PCONTEXT) NULL))
-    bufptr += (sprintf (bufptr, "\nContext is NULL."));
-  else
-  {
-    if ((context->ContextFlags & CONTEXT_CONTROL) != 0)
-      bufptr += (sprintf (bufptr,
-			  "\nContext contains CONTROL information."));
-    if ((context->ContextFlags & CONTEXT_INTEGER) != 0)
-      bufptr += (sprintf (bufptr,
-			  "\nContext contains INTEGER registers."));
-    if ((context->ContextFlags & CONTEXT_SEGMENTS) != 0)
-      bufptr += (sprintf (bufptr,
-			  "\nContext contains SEGMENT registers."));
-    if ((context->ContextFlags & CONTEXT_FLOATING_POINT) != 0)
-      bufptr += (sprintf (bufptr,
-			  "\nContext contains floating-point registers."));
-    bufptr
-      += (sprintf (bufptr, "\ncontext->Eip        = %#lx.", context->Eip));
-    bufptr
-      += (sprintf (bufptr, "\ncontext->Esp        = %#lx.", context->Esp));
-    bufptr += (sprintf (bufptr, "\nstack_pointer         = %#lx.",
-			stack_pointer));
-    bufptr += (sprintf (bufptr, "\nadj (stack_pointer) = %#lx.",
-			((unsigned long) stack_pointer)));
-  }
-#endif /* W32_TRAP_DEBUG */
-
-  info = info->ExceptionRecord;
-  if (info != ((PEXCEPTION_RECORD) NULL))
-    bufptr += (sprintf (bufptr,
-			"\nTrap occurred within an earlier trap."));
-
-#ifdef W32_TRAP_DEBUG
-  if (flags == MB_YESNO)
-    bufptr += (sprintf (bufptr, "\n\nDisplay More Information?"));
-#else /* not W32_TRAP_DEBUG */
-  flags = MB_OK;
-  bufptr +=
-    (sprintf (bufptr,
-	      "\n\nScheme cannot find the state necessary to continue."));
-#endif /* W32_TRAP_DEBUG */
-
-  value = (MessageBox (NULL, &msgbuf[0],
-		       "MIT/GNU Scheme Exception Info",
-		       (flags | MB_ICONSTOP)));
-  return (value);
-}
-
-#define TEMP_STACK_LEN 2048	/* objects */
-
-static BOOL
-  return_by_aborting,
-  clear_real_stack;
-
-static SCHEME_OBJECT
-  temp_stack_buffer[TEMP_STACK_LEN],
-  * temp_stack = &temp_stack_buffer[0],
-  * temp_stack_end = &temp_stack_buffer[TEMP_STACK_LEN],
-  * temp_stack_limit,
-  * real_stack_guard,
-  * real_stack_pointer;
-
-int
-WinntExceptionTransferHook (void)
-{
-  /* These must be static because the memcpy below may
-     be overwriting this procedure's locals!
-   */
-
-  static int size;
-  static SCHEME_OBJECT * temp_stack_ptr, * new_sp;
-
-  temp_stack_ptr = stack_pointer;
-  size = (temp_stack_limit - temp_stack_ptr);
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "WinntExceptionTransferHook."));
-
-  if (clear_real_stack)
-    INITIALIZE_STACK ();
-  else
-  {
-    stack_pointer = real_stack_pointer;
-    stack_guard = real_stack_guard;
-  }
-
-  new_sp = (real_stack_pointer - size);
-  if (new_sp != temp_stack_ptr)
-    memcpy (new_sp, temp_stack_ptr, (size * (sizeof (SCHEME_OBJECT))));
-  stack_pointer = new_sp;
-  SET_INTERRUPT_MASK (GET_INT_MASK);
-  if (return_by_aborting)
-    abort_to_interpreter (PRIM_APPLY);
-  return (PRIM_APPLY);
-}
-
-extern unsigned short __cdecl getCS (void);
-extern unsigned short __cdecl getDS (void);
-
 static void
-setup_trap_frame (DWORD code,
-       PCONTEXT context,
-       struct trap_recovery_info * trinfo,
-       SCHEME_OBJECT * new_stack_pointer)
+trap_recover (void)
 {
-  SCHEME_OBJECT trap_name, trap_code;
+  if (WITHIN_CRITICAL_SECTION_P ())
+    {
+      CLEAR_CRITICAL_SECTION_HOOK ();
+      EXIT_CRITICAL_SECTION ({});
+    }
+  reset_interruptable_extent ();
+  continue_from_trap ((&saved_trap), saved_context);
+}
+
+/* Heuristic recovery (as uxtrap.c)
+
+   continue_from_trap attempts to:
+
+   1) validate the trap information (pc and sp);
+   2) determine whether compiled code was executing, a primitive was
+      executing, or execution was in the interpreter;
+   3) guess what C global state is still valid; and
+   4) set up a recovery frame for the interpreter so that debuggers can
+      display more information. */
+
+#define SCHEME_ALIGNMENT_MASK ((sizeof (SCHEME_OBJECT)) - 1)
+
+#define ALIGNED_P(addr)							\
+  ((((uintptr_t) (addr)) & SCHEME_ALIGNMENT_MASK) == 0)
+
+#define SET_RECOVERY_INFO(s, arg1, arg2) do				\
+{									\
+  (recovery_info . state) = s;						\
+  (recovery_info . pc_info_1) = arg1;					\
+  (recovery_info . pc_info_2) = arg2;					\
+} while (0)
+
+/* The sixteen general registers, rax ... r15, are consecutive in a
+   CONTEXT.  In compiled code, rsp is Scheme's stack pointer and rdi is
+   Free.  */
+#define CONTEXT_NREGS 16
+
+static void
+continue_from_trap (struct trap_description * trap, CONTEXT * context)
+{
+  uintptr_t pc = (context -> Rip);
+  SCHEME_OBJECT primitive = GET_PRIMITIVE;
+  SCHEME_OBJECT * block_addr = 0;
+  unsigned int index = 0;
+  SCHEME_OBJECT * new_sp = 0;
+  struct trap_recovery_info recovery_info;
+
+  switch (classify_pc (pc, (&block_addr), (&index)))
+    {
+    case pcl_primitive:
+      new_sp = stack_pointer;
+      SET_RECOVERY_INFO
+	(STATE_PRIMITIVE, primitive, (ULONG_TO_FIXNUM (GET_LEXPR_ACTUALS)));
+      break;
+
+    case pcl_heap:
+    case pcl_constant:
+      new_sp = ((SCHEME_OBJECT *) (context -> Rsp));
+      Free = ((SCHEME_OBJECT *) (context -> Rdi));
+      SET_RECOVERY_INFO
+	(STATE_COMPILED_CODE,
+	 (MAKE_CC_BLOCK (block_addr)),
+	 (LONG_TO_UNSIGNED_FIXNUM (pc - ((uintptr_t) block_addr))));
+      break;
+
+    case pcl_utility:
+      new_sp = stack_pointer;
+      SET_RECOVERY_INFO
+	(STATE_UTILITY, (ULONG_TO_FIXNUM (index)), UNSPECIFIC);
+      break;
+
+    case pcl_builtin:
+      new_sp = ((SCHEME_OBJECT *) (context -> Rsp));
+      Free = ((SCHEME_OBJECT *) (context -> Rdi));
+      SET_RECOVERY_INFO
+	(STATE_BUILTIN, (ULONG_TO_FIXNUM (index)), UNSPECIFIC);
+      break;
+
+    case pcl_unknown:
+      if (((OBJECT_TYPE (primitive)) == TC_PRIMITIVE)
+	  && (ADDRESS_IN_STACK_P (stack_pointer))
+	  && (ALIGNED_P (stack_pointer))
+	  && (ADDRESS_IN_HEAP_P (Free))
+	  && (ALIGNED_P (Free)))
+	{
+	  new_sp = stack_pointer;
+	  SET_RECOVERY_INFO
+	    (STATE_PRIMITIVE, primitive, (ULONG_TO_FIXNUM (GET_LEXPR_ACTUALS)));
+	  break;
+	}
+      new_sp = 0;
+      SET_RECOVERY_INFO
+	(STATE_UNKNOWN, (LONG_TO_UNSIGNED_FIXNUM (pc)), UNSPECIFIC);
+      break;
+    }
+
+  /* Sanity-check the new SP.  */
+  if (! ((ADDRESS_IN_STACK_P (new_sp)) && (ALIGNED_P (new_sp))))
+    new_sp = 0;
+
+  /* Sanity-check Free.  */
+  if (! ((new_sp != 0)
+	 && (ADDRESS_IN_HEAP_P (Free))
+	 && (ALIGNED_P (Free))))
+    Free = heap_alloc_limit;
+
+  /* Encode the registers.  */
+  (recovery_info . extra_trap_info) =
+    (MAKE_POINTER_OBJECT (TC_NON_MARKED_VECTOR, Free));
+  (*Free++) = (MAKE_OBJECT (TC_MANIFEST_NM_VECTOR, (2 + CONTEXT_NREGS)));
+  (*Free++) = ((SCHEME_OBJECT) pc);
+  (*Free++) = ((SCHEME_OBJECT) (context -> Rsp));
+  {
+    DWORD64 * scan = (& (context -> Rax));
+    DWORD64 * end = (scan + CONTEXT_NREGS);
+    while (scan < end)
+      (*Free++) = ((SCHEME_OBJECT) (*scan++));
+  }
+
+  setup_trap_frame (trap, (&recovery_info), new_sp);
+}
+
+static void
+setup_trap_frame (struct trap_description * trap,
+		  struct trap_recovery_info * trinfo,
+		  SCHEME_OBJECT * new_stack_pointer)
+{
+  uintptr_t saved_mask = GET_INT_MASK;
   SCHEME_OBJECT handler;
-  int stack_recovered_p = (new_stack_pointer != 0);
-  unsigned long saved_mask = GET_INT_MASK;
+  SCHEME_OBJECT signal_name;
+
   SET_INTERRUPT_MASK (0);	/* To prevent GC for now. */
 
-  IFVERBOSE (TellUserEx (MB_OKCANCEL,
-			 "setup_trap_frame (%s, %#lx, %s, %#lx, %#lx).",
-			 (find_exception_name (code)),
-			 context,
-			 trinfo,
-			 new_stack_pointer));
   handler
     = ((VECTOR_P (fixed_objects))
        ? (VECTOR_REF (fixed_objects, TRAP_HANDLER))
        : SHARP_F);
   if (!INTERPRETER_APPLICABLE_P (handler))
     {
-      trap_noise_start ();
-      trap_noise ("There is no trap handler for recovery!\n");
-      describe_trap ("trap is", code);
-      (void) trap_noise_end (MB_OK | MB_ICONSTOP);
+      fprintf (stderr, "There is no trap handler for recovery!\n");
+      fflush (stderr);
       termination_trap ();
     }
+
+  signal_name = (char_pointer_to_string (trap -> signal_name));
+
   if (!FREE_OK_P (Free))
     REQUEST_GC (0);
 
-  trap_name = ((context == 0)
-	       ? SHARP_F
-	       : (char_pointer_to_string (find_exception_name (code))));
-  trap_code = (long_to_integer (0));
-
-  if (win32_under_win32s_p ())
-  {
-    if (! stack_recovered_p)
-      INITIALIZE_STACK ();
-    clear_real_stack = FALSE;
-    real_stack_pointer = stack_pointer;
-    real_stack_guard = stack_guard;
-    temp_stack_limit = stack_pointer;
-  }
+  if (new_stack_pointer != 0)
+    stack_pointer = new_stack_pointer;
   else
-  {
-    clear_real_stack = (!stack_recovered_p);
-    real_stack_pointer = new_stack_pointer;
-    real_stack_guard = stack_guard;
-    temp_stack_limit = temp_stack_end;
-    stack_pointer = temp_stack_end;
-    stack_guard = temp_stack;
-  }
-
+    {
+      INITIALIZE_STACK ();
+     Will_Push (CONTINUATION_SIZE);
+      SET_RC (RC_END_OF_COMPUTATION);
+      SET_EXP (SHARP_F);
+      SAVE_CONT ();
+     Pushed ();
+    }
+
  Will_Push (7 + CONTINUATION_SIZE);
   STACK_PUSH (trinfo -> extra_trap_info);
   STACK_PUSH (trinfo -> pc_info_2);
   STACK_PUSH (trinfo -> pc_info_1);
   STACK_PUSH (trinfo -> state);
-  STACK_PUSH (BOOLEAN_TO_OBJECT (stack_recovered_p));
-  STACK_PUSH (trap_code);
-  STACK_PUSH (trap_name);
+  STACK_PUSH (BOOLEAN_TO_OBJECT (new_stack_pointer != 0));
+  STACK_PUSH (cons ((ulong_to_integer (trap -> code)),
+		    (char_pointer_to_string (trap -> code_name))));
+  STACK_PUSH (signal_name);
   SET_RC (RC_HARDWARE_TRAP);
-  SET_EXP (long_to_integer (code));
+  SET_EXP (long_to_integer (trap -> signo));
   SAVE_CONT ();
  Pushed ();
-  if (stack_recovered_p
-      /* This may want to be done in other cases, but this may be enough. */
-      && (trinfo->state == STATE_COMPILED_CODE))
-    stop_history ();
 
+  if ((new_stack_pointer != 0)
+      /* This may want to do it in other cases, but this may be enough. */
+      && ((trinfo -> state) == STATE_COMPILED_CODE))
+    stop_history ();
   history_register = (make_dummy_history ());
+
  Will_Push (STACK_ENV_EXTRA_SLOTS + 2);
-  STACK_PUSH (trap_name);
+  STACK_PUSH (signal_name);
   STACK_PUSH (handler);
   PUSH_APPLY_FRAME_HEADER (1);
  Pushed ();
+
   SET_INTERRUPT_MASK (saved_mask);
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "setup_trap_frame done."));
-  return;
+  abort_to_interpreter (PRIM_APPLY);
 }
-
-/* Heuristic recovery from processor traps/exceptions.
 
-   continue_from_trap attempts to:
+/* Where was the pc? */
 
-   1) validate the trap information (pc and sp);
-   2) determine whether compiled code was executing,
-      a primitive was executing,
-      or execution was in the interpreter;
-   3) guess what C global state is still valid; and
-   4) set up a recovery frame for the interpreter so that debuggers can
-      display more information.
-*/
-
-#define SCHEME_ALIGNMENT_MASK		((sizeof (SCHEME_OBJECT)) - 1)
-#define STACK_ALIGNMENT_MASK		SCHEME_ALIGNMENT_MASK
-#define FREE_PARANOIA_MARGIN		0x100
-
-#define ALIGNED_P(addr)							\
-  ((((unsigned long) (addr)) & SCHEME_ALIGNMENT_MASK) == 0)
-
-/* But they may have bits that can be masked by this. */
-
-#ifndef PC_VALUE_MASK
-#  define PC_VALUE_MASK			(~0)
-#endif
-
-#define C_STACK_SIZE			0x01000000
-
-static SCHEME_OBJECT * find_block_address
-  (char * pc_value, SCHEME_OBJECT * area_start);
-
-#define IA32_NREGS 12
-
-/* For now */
-#define GET_ETEXT() (heap_start)
-
-static void
-continue_from_trap (DWORD code, PCONTEXT context)
+static enum pc_location
+classify_pc (uintptr_t pc,
+	     SCHEME_OBJECT ** r_block_addr,
+	     unsigned int * r_index)
 {
-  int pc_in_builtin;
-  int builtin_index;
-  int pc_in_C;
-  int pc_in_heap;
-  int pc_in_constant_space;
-  int pc_in_scheme;
-  int pc_in_hyper_space;
-  int pc_in_utility;
-  int utility_index;
-  int scheme_sp_valid;
-  long scheme_sp;
-  long the_pc;
-  SCHEME_OBJECT * new_stack_pointer;
-  SCHEME_OBJECT * xtra_info;
-  struct trap_recovery_info trinfo;
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL,
-			 "continue_from_trap (%s, %#lx).",
-			 (find_exception_name (code)), context));
-
-  if (context == ((PCONTEXT) NULL))
-  {
-    if (Free < heap_alloc_limit)
-      Free = heap_alloc_limit;
-    setup_trap_frame (code, context, (&dummy_recovery_info), 0);
-    /*NOTREACHED*/
-  }
-
-  if (context->SegSs == (getDS ()))
-  {
-    IFVERBOSE
-      (TellUserEx
-       (MB_OKCANCEL,
-	"continue_from_trap: SS = C DS; stack_pointer = %#lx; Esp = %#lx.",
-	stack_pointer, context->Esp));
-    scheme_sp = (context->Esp);
-  }
-  else
-  {
-    IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap: SS unknown!"));
-    scheme_sp = 0;
-  }
-
-  if (context->SegCs == (getCS ()))
-  {
-    IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap: CS = C CS."));
-    the_pc = (context->Eip & PC_VALUE_MASK);
-  }
-  else
-  {
-    IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap: CS unknown"));
-    goto pc_in_hyperspace;
-  }
-
-  if (!PC_ALIGNED_P (the_pc))
-  {
-pc_in_hyperspace:
-    pc_in_builtin = 0;
-    pc_in_utility = 0;
-    pc_in_C = 0;
-    pc_in_heap = 0;
-    pc_in_constant_space = 0;
-    pc_in_scheme = 0;
-    pc_in_hyper_space = 1;
-  }
-  else
-  {
-    builtin_index = (pc_to_builtin_index (the_pc));
-    pc_in_builtin = (builtin_index != -1);
-    utility_index = (pc_to_utility_index (the_pc));
-    pc_in_utility = (utility_index != -1);
-    pc_in_C = ((the_pc <= ((long) (GET_ETEXT ()))) && (! pc_in_builtin));
-    pc_in_heap =
-      ((the_pc < ((long) heap_end)) && (the_pc >= ((long) heap_start)));
-    pc_in_constant_space =
-      ((the_pc < ((long) constant_end)) &&
-       (the_pc >= ((long) constant_start)));
-    pc_in_scheme = (pc_in_heap || pc_in_constant_space || pc_in_builtin);
-    pc_in_hyper_space = ((!pc_in_C) && (!pc_in_scheme));
-  }
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 1"));
-
-  scheme_sp_valid
-    = (pc_in_scheme
-       && (ADDRESS_IN_STACK_P ((SCHEME_OBJECT *) scheme_sp))
-       && (ALIGNED_P (scheme_sp)));
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 2"));
-
-  new_stack_pointer
-    = (scheme_sp_valid
-       ? ((SCHEME_OBJECT *) scheme_sp)
-       : ((pc_in_C
-	   && (ADDRESS_IN_STACK_P (stack_pointer)))
-	  ? stack_pointer
-	  : 0));
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 3"));
-
-  if (pc_in_hyper_space || pc_in_scheme)
-  {
-    /* In hyper space. */
-    (trinfo . state) = STATE_UNKNOWN;
-    (trinfo . pc_info_1) = SHARP_F;
-    (trinfo . pc_info_2) = SHARP_F;
-    new_stack_pointer = 0;
-    if (! ((ADDRESS_IN_HEAP_P (Free)) && (ALIGNED_P (Free))))
-      Free = heap_alloc_limit;
-  }
-  else if (pc_in_scheme)
-  {
-    /* In compiled code. */
-    SCHEME_OBJECT * block_addr;
-    SCHEME_OBJECT * maybe_free;
-    block_addr =
-      (pc_in_builtin
-       ? ((SCHEME_OBJECT *) NULL)
-       : (find_block_address (((void *) the_pc),
-			      (pc_in_heap
-			       ? heap_start
-			       : constant_start))));
-
-    if (block_addr != ((SCHEME_OBJECT *) NULL))
+  if (PC_ALIGNED_P (pc))
     {
-      (trinfo . state) = STATE_COMPILED_CODE;
-      (trinfo . pc_info_1) = (MAKE_CC_BLOCK (block_addr));
-      (trinfo . pc_info_2) =
-	(LONG_TO_UNSIGNED_FIXNUM (the_pc - ((long) block_addr)));
+      if (HEAP_ADDRESS_P ((SCHEME_OBJECT *) pc))
+	{
+	  SCHEME_OBJECT * block_addr = (find_heap_address (pc));
+	  if (block_addr == 0)
+	    return (pcl_unknown);
+	  if (r_block_addr != 0)
+	    (*r_block_addr) = block_addr;
+	  return (pcl_heap);
+	}
+      if (ADDRESS_IN_CONSTANT_P ((SCHEME_OBJECT *) pc))
+	{
+	  SCHEME_OBJECT * block_addr = (find_constant_address (pc));
+	  if (block_addr == 0)
+	    return (pcl_unknown);
+	  if (r_block_addr != 0)
+	    (*r_block_addr) = block_addr;
+	  return (pcl_constant);
+	}
+      if (ADDRESS_UCODE_P (pc))
+	{
+	  int index = (pc_to_builtin_index (pc));
+	  if (index >= 0)
+	    {
+	      if (r_index != 0)
+		(*r_index) = index;
+	      return (pcl_builtin);
+	    }
+	  index = (pc_to_utility_index (pc));
+	  if (index >= 0)
+	    {
+	      if (r_index != 0)
+		(*r_index) = index;
+	      return (pcl_utility);
+	    }
+	  if ((OBJECT_TYPE (GET_PRIMITIVE)) == TC_PRIMITIVE)
+	    return (pcl_primitive);
+	}
     }
-    else if (pc_in_builtin)
-    {
-      (trinfo . state) = STATE_PROBABLY_COMPILED;
-      (trinfo . pc_info_1) = (LONG_TO_UNSIGNED_FIXNUM (builtin_index));
-      (trinfo . pc_info_2) = SHARP_T;
-    }
-    else
-    {
-      (trinfo . state) = STATE_PROBABLY_COMPILED;
-      (trinfo . pc_info_1) = (LONG_TO_UNSIGNED_FIXNUM (the_pc));
-      (trinfo . pc_info_2) = SHARP_F;
-    }
-
-    if ((block_addr == 0) && (!pc_in_builtin))
-    {
-      if (! ((ADDRESS_IN_HEAP_P (Free))
-	     && (ALIGNED_P (Free))
-	     && (!FREE_OK_P (Free))))
-	Free = heap_alloc_limit;
-    }
-    else
-    {
-      maybe_free = ((SCHEME_OBJECT *) context->Edi);
-      if ((ADDRESS_IN_HEAP_P (maybe_free)) && (ALIGNED_P (maybe_free)))
-	Free = (maybe_free + FREE_PARANOIA_MARGIN);
-      else
-	if (! ((ADDRESS_IN_HEAP_P (Free))
-	       && (ALIGNED_P (Free))
-	       && (!FREE_OK_P (Free))))
-	  Free = heap_alloc_limit;
-    }
-  }
-
-  else /* pc_in_C */
-  {
-    /* In the interpreter, a primitive, or a compiled code utility. */
-
-    SCHEME_OBJECT primitive = GET_PRIMITIVE;
-
-    if (pc_in_utility)
-    {
-      (trinfo . state) = STATE_PROBABLY_COMPILED;
-      (trinfo . pc_info_1) = (LONG_TO_UNSIGNED_FIXNUM (utility_index));
-      (trinfo . pc_info_2) = UNSPECIFIC;
-    }
-    else if ((OBJECT_TYPE (primitive)) != TC_PRIMITIVE)
-    {
-      (trinfo . state) = STATE_UNKNOWN;
-      (trinfo . pc_info_1) = SHARP_F;
-      (trinfo . pc_info_2) = SHARP_F;
-      new_stack_pointer = 0;
-    }
-    else
-    {
-      (trinfo . state) = STATE_PRIMITIVE;
-      (trinfo . pc_info_1) = primitive;
-      (trinfo . pc_info_2) = (ULONG_TO_FIXNUM (GET_LEXPR_ACTUALS));
-    }
-    if ((new_stack_pointer != 0)
-	&& (ADDRESS_IN_HEAP_P (Free))
-	&& (ALIGNED_P (Free)))
-      {
-	if (FREE_OK_P (Free))
-	  {
-	    Free += FREE_PARANOIA_MARGIN;
-	    if (!FREE_OK_P (Free))
-	      Free = heap_alloc_limit;
-	  }
-      }
-    else
-      Free = heap_alloc_limit;
-  }
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 4"));
-
-  if (win32_under_win32s_p ())
-    (trinfo . extra_trap_info) = SHARP_F;
-  else
-  {
-    xtra_info = Free;
-    Free += (1 + (IA32_NREGS + 2));
-    (trinfo . extra_trap_info) =
-      (MAKE_POINTER_OBJECT (TC_NON_MARKED_VECTOR, xtra_info));
-    (*xtra_info++) = (MAKE_OBJECT (TC_MANIFEST_NM_VECTOR, (IA32_NREGS + 2)));
-    (*xtra_info++) = ((SCHEME_OBJECT) the_pc);
-    (*xtra_info++) = ((SCHEME_OBJECT) scheme_sp);
-    {
-      int counter = IA32_NREGS;
-      int * regs = ((int *) context->Edi);
-      while ((counter--) > 0)
-	(*xtra_info++) = ((SCHEME_OBJECT) (*regs++));
-    }
-  }
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 5"));
-
-  /* Handshake with try+except. */
-
-  context->Eip = ((DWORD) callWinntExceptionTransferHook);
-  context->SegCs = (getCS ());
-  return_by_aborting = TRUE;
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 6"));
-
-  if (pc_in_scheme && (! (win32_under_win32s_p ())))
-  {
-    context->Esp = C_Stack_Pointer;
-    context->Ebp = C_Frame_Pointer;
-    if (pc_in_scheme)
-      return_by_aborting = FALSE;
-  }
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 7"));
-
-  setup_trap_frame (code, context, (&trinfo), new_stack_pointer);
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL, "continue_from_trap 8"));
+  return (pcl_unknown);
 }
-
-/* Find the compiled code block in area which contains `pc_value'.
-   This attempts to be more efficient than `find_block_address_in_area'.
-   If the pointer is in the heap, it can actually do twice as
-   much work, but it is expected to pay off on the average. */
 
-static SCHEME_OBJECT * find_block_address_in_area
-  (char * pc_value, SCHEME_OBJECT * area_start);
+SCHEME_OBJECT
+find_ccblock (uintptr_t pc)
+{
+  SCHEME_OBJECT * block_addr;
+  unsigned int index;
 
-#define MINIMUM_SCAN_RANGE		2048
+  block_addr = 0;
+  classify_pc (pc, (&block_addr), (&index));
+  return ((block_addr != 0) ? (MAKE_CC_BLOCK (block_addr)) : SHARP_F);
+}
 
 static SCHEME_OBJECT *
-find_block_address (char * pc_value, SCHEME_OBJECT * area_start)
+find_heap_address (uintptr_t pc)
 {
-  SCHEME_OBJECT * nearest_word
-    = ((SCHEME_OBJECT *)
-       (((unsigned long) pc_value) &~ SCHEME_ALIGNMENT_MASK));
-  long maximum_distance = (nearest_word - area_start);
-  long distance = maximum_distance;
-  while ((distance / 2) > MINIMUM_SCAN_RANGE)
-    distance = (distance / 2);
-  while ((distance * 2) < maximum_distance)
-    {
-      SCHEME_OBJECT * block
-	= (find_block_address_in_area (pc_value, (nearest_word - distance)));
-      if (block != 0)
-	return (block);
-      distance *= 2;
-    }
-  return (find_block_address_in_area (pc_value, area_start));
+  return (find_block_address (pc, heap_start));
 }
-
-/*
-  Find the compiled code block in area which contains `pc_value',
-  by scanning sequentially the complete area.
-  For the time being, skip over manifest closures and linkage sections. */
 
 static SCHEME_OBJECT *
-find_block_address_in_area (char * pc_value,
-       SCHEME_OBJECT * area_start)
+find_constant_address (uintptr_t pc)
 {
+  return (find_block_address (pc, constant_start));
+}
+
+/* Find the compiled code block in area that contains `pc', by scanning
+   sequentially the complete area.  For the time being, skip over
+   manifest closures and linkage sections.  */
+
+static SCHEME_OBJECT *
+find_block_address (uintptr_t pc, SCHEME_OBJECT * area_start)
+{
+  SCHEME_OBJECT * pcp = ((SCHEME_OBJECT *) (pc &~ SCHEME_ALIGNMENT_MASK));
   SCHEME_OBJECT * first_valid = area_start;
   SCHEME_OBJECT * area = area_start;
-  while (((char *) area) < pc_value)
+
+  while (area < pcp)
     {
       SCHEME_OBJECT object = (*area);
       switch (OBJECT_TYPE (object))
 	{
 	case TC_LINKAGE_SECTION:
 	  {
-	    unsigned long count = (linkage_section_count (object));
+	    uintptr_t count = (linkage_section_count (object));
 	    area += 1;
 	    switch (linkage_section_type (object))
 	      {
-	      case LINKAGE_SECTION_TYPE_OPERATOR:
 	      case LINKAGE_SECTION_TYPE_GLOBAL_OPERATOR:
+	      case LINKAGE_SECTION_TYPE_OPERATOR:
 		area += (count * UUO_LINK_SIZE);
 		break;
 
-	      case LINKAGE_SECTION_TYPE_REFERENCE:
-	      case LINKAGE_SECTION_TYPE_ASSIGNMENT:
 	      default:
 		area += count;
 		break;
@@ -905,24 +880,26 @@ find_block_address_in_area (char * pc_value,
 
 	case TC_MANIFEST_NM_VECTOR:
 	  {
-	    unsigned long count = (OBJECT_DATUM (object));
-	    if (((char *) (area + (count + 1))) < pc_value)
+	    uintptr_t count = (OBJECT_DATUM (object));
+	    if ((area + (count + 1)) < pcp)
 	      {
 		area += (count + 1);
 		first_valid = area;
-		break;
 	      }
-	    {
-	      SCHEME_OBJECT * block = (area - 1);
-	      return
-		(((area > first_valid)
-		  && ((OBJECT_TYPE (*block)) == TC_MANIFEST_VECTOR)
-		  && ((OBJECT_DATUM (*block)) >= (count + 1))
-		  && (plausible_cc_block_p (block)))
-		 ? block
-		 : 0);
-	    }
+	    else
+	      {
+		SCHEME_OBJECT * block = (area - 1);
+		return
+		  (((area != first_valid)
+		    && (((OBJECT_TYPE (*block)) == TC_MANIFEST_VECTOR)
+			|| ((OBJECT_TYPE (*block)) == FIXNUM_MARKER))
+		    && ((OBJECT_DATUM (*block)) >= (count + 1))
+		    && (plausible_cc_block_p (block)))
+		   ? block
+		   : 0);
+	      }
 	  }
+	  break;
 
 	default:
 	  area += 1;
@@ -930,320 +907,4 @@ find_block_address_in_area (char * pc_value,
 	}
     }
   return (0);
-}
-
-static void
-trap_recover (DWORD code, PCONTEXT context)
-{
-  IFVERBOSE (TellUserEx (MB_OKCANCEL,
-			 "trap_recover (%s, %#lx).",
-			 (find_exception_name (code)), context));
-
-  if (WITHIN_CRITICAL_SECTION_P ())
-    {
-      CLEAR_CRITICAL_SECTION_HOOK ();
-      EXIT_CRITICAL_SECTION ({});
-    }
-  reset_interruptable_extent ();
-  continue_from_trap (code, context);
-}
-
-static void
-nt_trap_handler (DWORD code, PCONTEXT context)
-{
-  bool stack_overflowed_p = (STACK_OVERFLOWED_P ());
-  enum trap_state old_trap_state = trap_state;
-  int flags;
-
-  IFVERBOSE (TellUserEx (MB_OKCANCEL,
-			 "nt_trap_handler (%s, %#lx).",
-			 (find_exception_name (code)), context));
-
-  if (old_trap_state == trap_state_exitting_hard)
-    _exit (1);
-  else if (old_trap_state == trap_state_exitting_soft)
-    trap_immediate_termination ();
-
-  trap_state = trap_state_trapped;
-
-  trap_noise_start ();
-  if (WITHIN_CRITICAL_SECTION_P ())
-  {
-    trap_noise (">> The system has trapped within critical section \"%s\".\n",
-		(CRITICAL_SECTION_NAME ()));
-    describe_trap ("trap is", code);
-  }
-  else if (stack_overflowed_p || (old_trap_state != trap_state_recover))
-  {
-    trap_noise (">> The system has trapped.\n");
-    describe_trap ("trap is", code);
-  }
-  if (stack_overflowed_p)
-  {
-    trap_noise (">> The stack has overflowed overwriting adjacent memory.\n");
-    trap_noise (">> This was probably caused by a runaway recursion.\n");
-  }
-
-  switch (old_trap_state)
-  {
-  case trap_state_trapped:
-    if ((saved_trap_state == trap_state_recover)
-	|| (saved_trap_state == trap_state_query))
-    {
-      trap_noise (">> The trap occurred while processing an earlier trap.\n");
-      describe_trap ("earlier trap was", saved_trap_code);
-      trap_noise ((WITHIN_CRITICAL_SECTION_P ())
-		  ? ">> Successful recovery is extremely unlikely.\n"
-		  : ">> Successful recovery is unlikely.\n");
-      break;
-    }
-    else
-    {
-      (void) trap_noise_end (MB_OK | MB_ICONSTOP);
-      trap_immediate_termination ();
-    }
-
-  case trap_state_recover:
-    if ((WITHIN_CRITICAL_SECTION_P ()) || stack_overflowed_p)
-    {
-      trap_noise (">> Successful recovery is unlikely.\n");
-      break;
-    }
-    else
-    {
-      saved_trap_state = old_trap_state;
-      saved_trap_code = code;
-      (void) trap_noise_end (MB_OK | MB_ICONSTOP);
-      trap_recover (code, context);
-      return;
-    }
-  case trap_state_exit:
-    (void) trap_noise_end (MB_OK | MB_ICONSTOP);
-    termination_trap ();
-  }
-
-  trap_noise ("\n");
-  saved_trap_state = old_trap_state;
-  saved_trap_code = code;
-  flags = MB_ICONSTOP;
-
-  while (1)
-  {
-    trap_noise ("Attempt recovery?");
-    if ((trap_noise_end (MB_YESNO | flags)) == IDYES)
-    {
-      trap_recover (code, context);
-      return;
-    }
-    flags = 0;
-
-    trap_noise ("Terminate Scheme normally?");
-    switch (trap_noise_end (MB_YESNOCANCEL))
-    {
-      case IDYES:
-        trap_normal_termination ();
-
-      case IDNO:
-        trap_immediate_termination ();
-	_exit (1);
-
-      default:
-	break;
-    }
-  }
-}
-
-#ifdef W32_TRAP_DEBUG
-
-static void
-parse_response (char * buf, unsigned long * addr, int * len)
-{
-  const char * separators = " ,\t;";
-  char * token;
-
-  token = (strtok (buf, separators));
-  if (token == ((char *) NULL))
-    return;
-  * addr = (strtoul (token, ((char **) NULL), 0));
-  token = (strtok (((char *) NULL), separators));
-  if (token == ((char *) NULL))
-    return;
-  * len = ((int) (strtoul (token, ((char **) NULL), 0)));
-  return;
-}
-
-static void
-tinyexcpdebug (DWORD code, LPEXCEPTION_POINTERS info)
-{
-  int count, len;
-  char * message;
-  unsigned long * addr;
-  char responsebuf[256], * response;
-
-  if ((MessageBox
-       (NULL, "Debug?", "MIT/GNU Scheme Exception Debugger", MB_YESNO))
-      != IDYES)
-    return;
-
-  message = "&info =";
-  addr = ((unsigned long *) (& info));
-  len = 1;
-
-  while (1)
-  {
-    trap_noise_start ();
-    trap_noise ("%s %#lx.\n", message, ((unsigned long) addr));
-    for (count = 0; count < len; count++)
-      trap_noise ("\n*%#08x\t= %#08x\t= %d.",
-		  (addr + count),
-		  addr[count],
-		  addr[count]);
-    trap_noise ("\n\nMore?");
-    if ((trap_noise_end (MB_YESNO)) != IDYES)
-      break;
-    response = (AskUser (&responsebuf[0], (sizeof (responsebuf))));
-    if (response == ((char *) NULL))
-      continue;
-    message = "Contents of";
-    parse_response (&responsebuf[0], &addr, &len);
-  }
-  return;
-}
-#endif /* W32_TRAP_DEBUG */
-
-#ifndef PAGE_SIZE
-#  define PAGE_SIZE 0x1000
-#endif
-
-static bool stack_protected = false;
-unsigned long protected_stack_base;
-unsigned long protected_stack_end;
-
-void
-win32_unprotect_stack (void)
-{
-  DWORD old_protection;
-
-  if ((stack_protected)
-      && (VirtualProtect (((LPVOID) protected_stack_base),
-			  PAGE_SIZE,
-			  PAGE_READWRITE,
-			  (&old_protection))))
-    stack_protected = false;
-}
-
-void
-win32_protect_stack (void)
-{
-  DWORD old_protection;
-
-  if ((!stack_protected)
-      && (VirtualProtect (((LPVOID) protected_stack_base),
-			  PAGE_SIZE,
-			  (PAGE_GUARD | PAGE_READWRITE),
-			  (&old_protection))))
-    stack_protected = true;
-}
-
-void
-win32_stack_reset (void)
-{
-  /* This presumes that the distance between stack_end and
-     stack_guard is at least a page.  */
-  unsigned long boundary
-    = ((((unsigned long) stack_guard)
-	& (~ ((unsigned long) (PAGE_SIZE - 1))))
-       - (2 * PAGE_SIZE));
-  if (stack_protected && (protected_stack_base == boundary))
-    return;
-  win32_unprotect_stack ();
-  protected_stack_base = boundary;
-  protected_stack_end  = (boundary + PAGE_SIZE);
-  win32_protect_stack ();
-}
-
-#define EXCEPTION_CODE_GUARDED_PAGE_ACCESS 0x80000001L
-
-static LONG
-WinntException (DWORD code, LPEXCEPTION_POINTERS info)
-{
-  PCONTEXT context;
-
-  context = info->ContextRecord;
-  if ((info->ExceptionRecord->ExceptionFlags != 0)
-      || (context == ((PCONTEXT) NULL))
-      || ((context->ContextFlags & CONTEXT_CONTROL) == 0)
-      || ((context->ContextFlags & CONTEXT_INTEGER) == 0)
-      || ((context->ContextFlags & CONTEXT_SEGMENTS) == 0))
-  {
-    (void)
-      display_exception_information (info->ExceptionRecord,
-				     info->ContextRecord,
-				     MB_OK);
-    trap_immediate_termination ();
-    /*NOTREACHED*/
-    return (0);
-  }
-  else if (code == EXCEPTION_CODE_GUARDED_PAGE_ACCESS)
-  {
-    if (stack_protected
-	&& (context->Esp >= protected_stack_base)
-	&& (context->Esp <= protected_stack_end))
-      REQUEST_INTERRUPT (INT_Stack_Overflow);
-    /* Just in case */
-    stack_protected = FALSE;
-    return (EXCEPTION_CONTINUE_EXECUTION);
-  }
-  else
-  {
-#ifdef W32_TRAP_DEBUG
-    trap_verbose_p = ((display_exception_information
-		       (info->ExceptionRecord,
-			info->ContextRecord,
-			MB_YESNO))
-		      == IDYES);
-    tinyexcpdebug (code, info);
-#endif /* W32_TRAP_DEBUG */
-    nt_trap_handler (code, context);
-    return (EXCEPTION_CONTINUE_EXECUTION);
-  }
-}
-
-#if (defined(__WATCOMC__) && (__WATCOMC__ < 1100))
-/* Watcom 10 has broken __try/__except support,
-   which has been fixed in version 11.  */
-#define USE_SET_UNHANDLED_EXCEPTION_FILTER
-#endif
-
-#ifdef USE_SET_UNHANDLED_EXCEPTION_FILTER
-static LONG WINAPI
-scheme_unhandled_exception_filter (LPEXCEPTION_POINTERS info)
-{
-  return (WinntException (((info -> ExceptionRecord) -> ExceptionCode), info));
-}
-#endif /* USE_SET_UNHANDLED_EXCEPTION_FILTER */
-
-void
-win32_enter_interpreter (void (*enter_interpreter) (void))
-{
-#ifdef USE_SET_UNHANDLED_EXCEPTION_FILTER
-  (void) SetUnhandledExceptionFilter (scheme_unhandled_exception_filter);
-  (* enter_interpreter) ();
-  outf_fatal ("Exception!\n");
-  termination_trap ();
-#else /* not USE_SET_UNHANDLED_EXCEPTION_FILTER */
-  do
-  {
-    __try
-    {
-      (* enter_interpreter) ();
-    }
-    __except (WinntException ((GetExceptionCode ()),
-			      (GetExceptionInformation ())))
-    {
-      outf_fatal ("Exception!\n");
-      termination_trap ();
-    }
-  } while (1);
-#endif /* not USE_SET_UNHANDLED_EXCEPTION_FILTER */
 }

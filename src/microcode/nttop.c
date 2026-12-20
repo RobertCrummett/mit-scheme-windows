@@ -77,9 +77,19 @@ WIN32_SYSTEM_UTILITIES win32_system_utilities;
 HINSTANCE win32_system_utilities_dll = 0;
 
 void
-NT_initialize_win32_system_utilities ()
+NT_initialize_win32_system_utilities (void)
 {
-#ifdef USE_SCHEME_DLL
+#if defined(_WIN64)
+  /* No DLL: the timer and memory management are in the microcode.
+     There is no WinMain to record the instance handle.  */
+  extern HANDLE ghInstance;
+  /* A console program: report failures on the console, never in a
+     dialog box (Windows Error Reporting, or "insert a disk").  */
+  SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX
+		| SEM_NOOPENFILEERRORBOX);
+  if (ghInstance == 0)
+    ghInstance = (GetModuleHandle (0));
+#elif defined(USE_SCHEME_DLL)
   char * dll_name = win32_under_win32s_p() ? "SCHEME31.DLL" : "SCHEME32.DLL";
   char * entry_name = "install_win32_system_utilities";
   FARPROC install;
@@ -199,7 +209,11 @@ OS_initialize (void)
 		 (info.dwMinorVersion));
 	NT_windows_type = wintype_31;
       }
+#ifdef _WIN64
+    strcat (p, " x86-64");
+#else
     strcat (p, " IA-32");
+#endif
     OS_Variant = p;
   }
 }
@@ -226,6 +240,35 @@ OS_quit (int code, int abnormal_p)
 }
 
 /* Memory Allocation */
+
+#ifdef _WIN64
+
+/* Compiled code lives in the heap, so it must be executable.  Any
+   address will do: an x86-64 datum holds a whole user-mode address.  */
+
+void
+NT_preallocate_heap (void)
+{
+}
+
+char *
+NT_allocate_heap (uintptr_t size, uintptr_t * handle)
+{
+  (*handle) = size;
+  return
+    ((char *)
+     (VirtualAlloc (0, size, (MEM_RESERVE | MEM_COMMIT),
+		    PAGE_EXECUTE_READWRITE)));
+}
+
+void
+NT_release_heap (char * area, uintptr_t handle)
+{
+  (void) handle;
+  VirtualFree (((LPVOID) area), 0, MEM_RELEASE);
+}
+
+#else /* not _WIN64 */
 
 static LPVOID NT_heap_base;
 static DWORD NT_heap_size;
@@ -263,7 +306,7 @@ NT_preallocate_heap (void)
 }
 
 char *
-NT_allocate_heap (unsigned long size, unsigned long * handle)
+NT_allocate_heap (uintptr_t size, uintptr_t * handle)
 {
   if (NT_heap_base == 0)
     {
@@ -299,7 +342,7 @@ NT_allocate_heap (unsigned long size, unsigned long * handle)
 }
 
 void
-NT_release_heap (char * area, unsigned long handle)
+NT_release_heap (char * area, uintptr_t handle)
 {
   VirtualFree (((LPVOID) area),
 	       ((DWORD) handle),
@@ -314,6 +357,9 @@ NT_release_heap (char * area, unsigned long handle)
 		 ((DWORD) MEM_RELEASE));
 }
 
+
+#endif /* not _WIN64 */
+
 #ifndef EAGAIN
 #define EAGAIN ERRNO_NONBLOCK
 #endif
@@ -507,14 +553,14 @@ OS_free (void * ptr)
 }
 
 void
-OS_syscall_names (unsigned long * length, const char *** names)
+OS_syscall_names (uintptr_t * length, const char *** names)
 {
   (*length) = ((sizeof (syscall_names_table)) / (sizeof (char *)));
   (*names) = syscall_names_table;
 }
 
 void
-OS_syserr_names (unsigned long * length, const char *** names)
+OS_syserr_names (uintptr_t * length, const char *** names)
 {
   (*length) = ((sizeof (syserr_names_table)) / (sizeof (char *)));
   (*names) = syserr_names_table;

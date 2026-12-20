@@ -56,8 +56,30 @@ OS_nanotime_since_utc_epoch (struct scheme_nanotime *t)
 {
   /* I have no idea what the NT clock does about leap seconds.  If you
      know, please adjust this comment and/or code accordingly.  */
-  (t->seconds) = ((intmax_t) (OS_encoded_time ()));
-  (t->nanoseconds) = 0;
+  /* 100-nanosecond intervals since 1601-01-01 UTC.  */
+  FILETIME ft;
+  ULARGE_INTEGER u;
+  GetSystemTimePreciseAsFileTime (&ft);
+  (u.LowPart) = (ft.dwLowDateTime);
+  (u.HighPart) = (ft.dwHighDateTime);
+  (u.QuadPart) -= UINT64_C (116444736000000000);
+  (t->seconds) = ((intmax_t) ((u.QuadPart) / 10000000));
+  (t->nanoseconds) = ((uint32_t) (((u.QuadPart) % 10000000) * 100));
+}
+
+void
+OS_monotonic_nanotime (struct scheme_nanotime *t)
+{
+  static LARGE_INTEGER frequency;
+  LARGE_INTEGER count;
+  if ((frequency.QuadPart) == 0)
+    QueryPerformanceFrequency (&frequency);
+  QueryPerformanceCounter (&count);
+  (t->seconds) = ((count.QuadPart) / (frequency.QuadPart));
+  (t->nanoseconds)
+    = ((uint32_t)
+       ((((count.QuadPart) % (frequency.QuadPart)) * INT64_C (1000000000))
+	/ (frequency.QuadPart)));
 }
 
 time_t

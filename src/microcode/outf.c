@@ -184,6 +184,14 @@ outf_flush_error (void)
 }
 
 void
+voutf_error_line (const char * format, va_list args)
+{
+  voutf_error (format, args);
+  outf_error ("\n");
+  outf_flush_error ();
+}
+
+void
 voutf_fatal (const char * format, va_list args)
 {
   unsigned int end = (strlen (fatal_buf));
@@ -195,8 +203,11 @@ outf_flush_fatal (void)
 {
   fprintf (stderr, "%s", fatal_buf);
   fflush (stderr);
-  MessageBox
-    (0, fatal_buf, "MIT/GNU Scheme terminating", (MB_OK | MB_TASKMODAL));
+  /* A console program reports on the console; only the old GUI
+     terminal needs a dialog box.  */
+  if (master_tty_window != 0)
+    MessageBox
+      (0, fatal_buf, "MIT/GNU Scheme terminating", (MB_OK | MB_TASKMODAL));
   (fatal_buf[0]) = '\0';
 }
 

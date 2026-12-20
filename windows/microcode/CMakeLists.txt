@@ -29,13 +29,17 @@ set(CORE
 # Native-code (LIAR/x86-64) support.
 set(COMPILER cmpint comutl)
 # OS-independent primitives; pruxsock is generic despite its name.
+# (No prospty: Windows has no pseudo-terminals.)
 set(OS_PRIM
-  prosenv prosfile prosfs prosio prosproc prospty prosterm prostty
+  prosenv prosfile prosfs prosio prosproc prosterm prostty
   pruxsock)
+# Not built: nttterm (the TERMCAP- primitives, used only by Edwin's
+# terminal screen) and the GNU termcap it needs, which wants a Unix
+# termcap database.
 # The Windows operating-system layer (takes the place of files-unix).
 set(NT
-  intext ntenv ntfile ntfs ntgui ntio ntproc ntscreen ntsig ntsock
-  ntsys nttop nttrap nttterm nttty prntenv prntfs prntio)
+  intext ntconsole ntentropy ntenv ntfile ntfs ntgui ntio ntproc ntscreen ntsig
+  ntsock ntsys nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)
 foreach(f IN LISTS CORE COMPILER OS_PRIM NT)
@@ -80,7 +84,8 @@ add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}")
 target_include_directories(mit-scheme PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}" "${MC}/ntutl")
 target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
-target_link_libraries(mit-scheme PRIVATE ws2_32 user32 gdi32 comdlg32 winmm)
+target_link_libraries(mit-scheme PRIVATE
+  ws2_32 user32 gdi32 comdlg32 winmm bcrypt)
 
 if(MSVC)
   target_compile_options(mit-scheme PRIVATE

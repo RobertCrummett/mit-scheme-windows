@@ -34,6 +34,7 @@ USA.
 #include "nt.h"
 #include "ntscreen.h"
 #include "ntgui.h"
+#include "ntconsole.h"
 #include "syscall.h"
 #include "ntproc.h"
 #include "ostty.h"
@@ -168,9 +169,11 @@ wait_for_multiple_objects_1 (unsigned long n_channels, Tchannel * channels,
 	  if (pending_interrupts_p ())
 	    return (-2);
 	}
-      else if (Screen_pending_events_p ())
+      else if ((master_tty_window == 0)
+	       ? (NT_console_input_ready_p ())
+	       : (Screen_pending_events_p ()))
 	return (console_index);
-      else
+      else if (master_tty_window != 0)
 	{
 	  MSG m;
 	  while (PeekMessage ((&m), 0, 0, 0, PM_NOREMOVE))

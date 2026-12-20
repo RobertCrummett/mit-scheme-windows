@@ -387,8 +387,70 @@ OS_restartable_exit (void)
 #define CATATONIA_PERIOD       120000	/* msec */
 #define ASYNC_TIMER_PERIOD	50	/* msec */
 
+#ifdef _WIN64
+
+/* The timer is a thread that requests the Windows polling interrupt
+   every ASYNC_TIMER_PERIOD; the interrupt handler (ntgui.c) polls for
+   Windows events and runs Scheme's timers.  The thread also counts
+   ticks since the last poll, to notice a catatonic Scheme.  */
+
+static HANDLE timer_thread = 0;
+static volatile LONG timer_exit = 0;
+
+static DWORD WINAPI
+timer_thread_proc (LPVOID arg)
+{
+  DWORD scheme_thread = ((DWORD) ((uintptr_t) arg));
+  while (!timer_exit)
+    {
+      Sleep (ASYNC_TIMER_PERIOD);
+      REQUEST_INTERRUPT (INT_Global_1);
+      /* Wake the Scheme thread if it is waiting for input.  */
+      PostThreadMessage (scheme_thread, WM_SCHEME_INTERRUPT, 0, 0);
+      win32_catatonia_block[CATATONIA_BLOCK_COUNTER] += 1;
+      if ((win32_catatonia_block[CATATONIA_BLOCK_LIMIT] != 0)
+	  && (win32_catatonia_block[CATATONIA_BLOCK_COUNTER]
+	      > win32_catatonia_block[CATATONIA_BLOCK_LIMIT])
+	  && (win32_catatonia_block[CATATONIA_BLOCK_FLAG] == 0))
+	{
+	  win32_catatonia_block[CATATONIA_BLOCK_FLAG] = 1;
+	  if (master_tty_window != 0)
+	    PostMessage (master_tty_window, WM_CATATONIC, 0, 0);
+	}
+    }
+  return (0);
+}
+
+static char *
+install_timer (void)
+{
+  win32_catatonia_block[CATATONIA_BLOCK_COUNTER] = 0;
+  win32_catatonia_block[CATATONIA_BLOCK_LIMIT]
+    = (CATATONIA_PERIOD / ASYNC_TIMER_PERIOD);
+  win32_catatonia_block[CATATONIA_BLOCK_FLAG] = 0;
+  timer_exit = 0;
+  timer_thread
+    = (CreateThread (0, 0, timer_thread_proc,
+		     ((LPVOID) ((uintptr_t) (GetCurrentThreadId ()))),
+		     0, 0));
+  return ((timer_thread == 0) ? "Unable to start the timer thread" : 0);
+}
+
+static void
+flush_timer (void)
+{
+  if (timer_thread != 0)
+    {
+      timer_exit = 1;
+      (void) WaitForSingleObject (timer_thread, INFINITE);
+      CloseHandle (timer_thread);
+      timer_thread = 0;
+    }
+}
+
+#else /* not _WIN64 */
+
 static void * timer_state = ((void *) NULL);
-extern unsigned long * win32_catatonia_block;
 
 static char *
 install_timer (void)
@@ -451,6 +513,9 @@ flush_timer (void)
   return;
 }
 
+
+#endif /* not _WIN64 */
+
 /* This sets up the interrupt handlers for both DOS and NT,
    so that bands can be shared.
  */

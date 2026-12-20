@@ -40,5 +40,10 @@ enum trap_state
 };
 
 extern enum trap_state OS_set_trap_state (enum trap_state state);
+extern void NT_initialize_traps (void);
+extern void NT_restore_traps (void);
+extern void win32_enter_interpreter (void (*) (void));
+extern void win32_stack_reset (void);
+extern SCHEME_OBJECT find_ccblock (uintptr_t);
 
 #endif /* SCM_NTTRAP_H */

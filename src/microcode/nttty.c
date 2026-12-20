@@ -31,10 +31,15 @@ USA.
 #include "ntio.h"
 #include "ntterm.h"
 #include "ntscreen.h"
+#include "ntconsole.h"
 
 /* Standard Input and Output */
 
 static Tchannel tty_channel;
+#ifdef _WIN64
+static Tchannel tty_output_channel;
+static Tchannel tty_error_channel;
+#endif
 
 HANDLE master_tty_window = 0;
 
@@ -49,6 +54,40 @@ OS_tty_input_channel (void)
 {
   return (tty_channel);
 }
+
+#ifdef _WIN64
+
+Tchannel
+OS_tty_output_channel (void)
+{
+  return (tty_output_channel);
+}
+
+Tchannel
+OS_tty_error_channel (void)
+{
+  return (tty_error_channel);
+}
+
+unsigned int
+OS_tty_x_size (void)
+{
+  unsigned int columns;
+  unsigned int rows;
+  NT_console_size ((&columns), (&rows));
+  return (columns);
+}
+
+unsigned int
+OS_tty_y_size (void)
+{
+  unsigned int columns;
+  unsigned int rows;
+  NT_console_size ((&columns), (&rows));
+  return (rows);
+}
+
+#else /* not _WIN64 */
 
 Tchannel
 OS_tty_output_channel (void)
@@ -76,6 +115,8 @@ OS_tty_y_size (void)
   return (tty_y_size);
 }
 
+#endif /* not _WIN64 */
+
 const char *
 OS_tty_command_beep (void)
 {
@@ -91,6 +132,13 @@ OS_tty_command_clear (void)
 void
 NT_initialize_tty (void)
 {
+#ifdef _WIN64
+  NT_initialize_console ((&tty_channel), (&tty_output_channel),
+			 (&tty_error_channel));
+  tty_command_beep = "\a";
+  tty_command_clear = "\033[H\033[2J";
+  return;
+#endif
   tty_channel = (NT_open_handle (master_tty_window));
   (CHANNEL_INTERNAL (tty_channel)) = 1;
   Screen_GetSize (master_tty_window, (&tty_y_size), (&tty_x_size));

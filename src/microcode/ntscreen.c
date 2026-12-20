@@ -29,11 +29,13 @@ USA.
 #include "ntscreen.h"
 #include "ntgui.h"
 #include <windowsx.h>
+
+extern void termination_normal (const int);
 
 /* constant definitions */
 
 #define GWL_SCREEN        0
-#define SCREENEXTRABYTES        (sizeof(LONG))
+#define SCREENEXTRABYTES        (sizeof(LONG_PTR))
 
 #define MAXCOLS 180
 #define MAXROWS 100
@@ -132,8 +134,8 @@ typedef struct tagSCREENINFO
 #define HEIGHT(screen) MAXROWS
 /* macros ( for easier readability ) */
 
-#define GETSCREEN( x ) ((SCREEN) GetWindowLong( x, GWL_SCREEN ))
-#define SETSCREEN( x, y ) SetWindowLong( x, GWL_SCREEN, (LONG) y )
+#define GETSCREEN( x ) ((SCREEN) GetWindowLongPtr( x, GWL_SCREEN ))
+#define SETSCREEN( x, y ) SetWindowLongPtr( x, GWL_SCREEN, (LONG_PTR) y )
 
 /* CRT mappings to NT API */
 
@@ -155,7 +157,7 @@ static void reset_modifiers (void);
 static void record_modifier_transition (WPARAM, LPARAM, BOOL);
 static int process_keydown (HWND, UINT, WPARAM, LPARAM);
 static void process_character (HWND, UINT, WPARAM, LPARAM);
-static VOID ProcessMouseButton (HWND, UINT, UINT, LONG, BOOL);
+static VOID ProcessMouseButton (HWND, UINT, WPARAM, LPARAM, BOOL);
 static VOID ProcessCloseMessage (SCREEN);
 static void process_focus_message (HWND, int);
 static void process_show_message (HWND, int);
@@ -851,7 +853,7 @@ CreateScreenInfo (HWND hWnd)
 
    screen->hWnd                 = hWnd;
    screen->hIcon                =
-     LoadIcon ((HINSTANCE) GetWindowLong(hWnd,GWL_HINSTANCE), DEFAULT_ICON);
+     LoadIcon ((HINSTANCE) GetWindowLongPtr(hWnd,GWLP_HINSTANCE), DEFAULT_ICON);
    screen->chars                = NULL;
    screen->attrs                = NULL;
    screen->write_attribute      = 0;
@@ -3180,7 +3182,7 @@ SelectScreenFont (SCREEN  screen,  HWND owner)
    cfTTYFont.lCustData      = 0;
    cfTTYFont.lpfnHook       = NULL;
    cfTTYFont.lpTemplateName = NULL;
-   cfTTYFont.hInstance      = (HINSTANCE) GetWindowLong(owner, GWL_HINSTANCE);
+   cfTTYFont.hInstance      = (HINSTANCE) GetWindowLongPtr(owner, GWLP_HINSTANCE);
 
    if (ChooseFont (&cfTTYFont))
    {
@@ -3230,7 +3232,7 @@ SelectScreenBackColor (SCREEN  screen,  HWND owner)
 
    backcolor.lStructSize    = sizeof (CHOOSECOLOR);
    backcolor.hwndOwner      = owner;
-   backcolor.hInstance      = (HINSTANCE) GetWindowLong(owner, GWL_HINSTANCE);
+   backcolor.hInstance      = NULL;  /* an HWND: only for CC_ENABLETEMPLATE */
 
    backcolor.rgbResult      = screen->rgbBGColour;
    backcolor.lpCustColors   = &custcolors[0];
