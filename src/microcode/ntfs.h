@@ -40,7 +40,11 @@ extern enum get_file_info_result NT_get_file_info
    || ((code) == ERROR_INVALID_DRIVE)					\
    || ((code) == ERROR_NO_MEDIA_IN_DRIVE))
 
+/* ERROR_CANT_ACCESS_FILE: a reparse point Windows cannot follow, such
+   as a symbolic link made by Cygwin or WSL; its directory entry is
+   still readable.  */
 #define STAT_NOT_ACCESSIBLE_P(code)					\
   (((code) == ERROR_ACCESS_DENIED)					\
    || ((code) == ERROR_SHARING_VIOLATION)				\
-   || ((code) == ERROR_DRIVE_LOCKED))
+   || ((code) == ERROR_DRIVE_LOCKED)					\
+   || ((code) == ERROR_CANT_ACCESS_FILE))

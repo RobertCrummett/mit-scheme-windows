@@ -534,6 +534,10 @@ void
 NT_console_flush_input (void)
 {
   unsigned char buffer [256];
+  /* Only typeahead at a console is discarded; as on Unix, flushing a
+     pipe or a file does nothing.  */
+  if (!in_console_p)
+    return;
   while ((queue_take (buffer, (sizeof (buffer)))) > 0)
     ;
   line_length = 0;
