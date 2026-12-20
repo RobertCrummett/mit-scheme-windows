@@ -34,7 +34,8 @@ USA.
 #include "ostty.h"
 #include "ostop.h"
 
-extern intptr_t OS_set_trap_state (intptr_t);
+/* Defined (in uxtrap.c or nttrap.c) on enum trap_state, an int.  */
+extern int OS_set_trap_state (int);
 extern double arg_flonum (int);
 
 /* Pretty random primitives */
@@ -73,10 +74,10 @@ DEFINE_PRIMITIVE ("UNDER-EMACS?", Prim_under_emacs_p, 0, 0, 0)
 
 DEFINE_PRIMITIVE ("SET-TRAP-STATE!", Prim_set_trap_state, 1, 1, 0)
 {
-  intptr_t result;
+  int result;
   PRIMITIVE_HEADER (1);
 
-  result = (OS_set_trap_state (arg_nonnegative_integer (1)));
+  result = (OS_set_trap_state (arg_index_integer (1, 7)));
   if (result < 0)
   {
     error_bad_range_arg (1);

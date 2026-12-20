@@ -1,21 +1,28 @@
 # Build the microcode at Idle priority and summarize the result.
-#   windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean] [-Show N]
+#   windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean] [-Check] [-Show N]
+# -Check (MinGW) builds with link-time optimization in build\mingw-check,
+# which reports every function or variable whose declaration in one file
+# disagrees with its definition in another: on 64-bit Windows, where long
+# is 32 bits, such a mismatch is a real bug.
 param(
     [ValidateSet('mingw', 'msvc')] [string]$Toolchain = 'mingw',
     [switch]$Clean,
+    [switch]$Check,
     [int]$Show = 25
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
-$bdir = Join-Path $root "build\$Toolchain"
-$log = Join-Path $root "build\$Toolchain-build.log"
+$name = if ($Check) { "$Toolchain-check" } else { $Toolchain }
+$bdir = Join-Path $root "build\$name"
+$log = Join-Path $root "build\$name-build.log"
 if ($Clean -and (Test-Path $bdir)) { Remove-Item -Recurse -Force $bdir }
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 
 $configure = ''
 if (-not (Test-Path (Join-Path $bdir 'build.ninja'))) {
     if ($Toolchain -eq 'mingw') {
-        $configure = "cmake -S `"$root\windows\microcode`" -B `"$bdir`" -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=RelWithDebInfo; "
+        $extra = if ($Check) { "-DCMAKE_C_FLAGS=-flto `"-DCMAKE_EXE_LINKER_FLAGS=-flto -Werror=lto-type-mismatch`"" } else { '' }
+        $configure = "cmake -S `"$root\windows\microcode`" -B `"$bdir`" -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=RelWithDebInfo $extra; "
     } else {
         $configure = "cmake -S `"$root\windows\microcode`" -B `"$bdir`" -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_BUILD_TYPE=RelWithDebInfo; "
     }
@@ -24,9 +31,10 @@ $cmd = "& { $configure cmake --build `"$bdir`" -- -k 0 } *>&1 | Out-File -Encodi
 $p = Start-Process powershell -ArgumentList @('-NoProfile', '-Command', $cmd) -PassThru -NoNewWindow
 try { $p.PriorityClass = 'Idle' } catch {}
 $p.WaitForExit()
+$started = $p.StartTime
 
 $lines = Get-Content $log
-$errs = $lines | Where-Object { $_ -match '(error|Error)( C\d+)?:' }
+$errs = $lines | Where-Object { $_ -match '(error|Error)( C\d+)?:|lto-type-mismatch' }
 $warns = $lines | Where-Object { $_ -match 'warning( C\d+)?:' }
 "errors: $($errs.Count)   warnings: $($warns.Count)   (log: $log)"
 "errors by file:"
@@ -38,4 +46,6 @@ $errs | Select-Object -First $Show | ForEach-Object {
     $s = $_ -replace [regex]::Escape("$root\src\microcode\"), '' -replace [regex]::Escape(($root -replace '\\', '/') + '/src/microcode/'), ''
     "  " + $s.Substring(0, [Math]::Min(200, $s.Length))
 }
-if (Test-Path (Join-Path $bdir 'mit-scheme.exe')) { "built: $(Join-Path $bdir 'mit-scheme.exe')" }
+$exe = Join-Path $bdir 'mit-scheme.exe'
+if ((Test-Path $exe) -and ((Get-Item $exe).LastWriteTime -ge $started)) { "built: $exe" }
+else { "NOT built (no new mit-scheme.exe)" }
