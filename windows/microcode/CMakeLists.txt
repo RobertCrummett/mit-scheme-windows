@@ -1,0 +1,95 @@
+# Build the MIT/GNU Scheme microcode (mit-scheme.exe) natively for 64-bit
+# Windows, with MinGW-w64 GCC or Microsoft Visual C.  No Cygwin, no MSYS,
+# no autoconf: config.h in this directory replaces configure.
+#
+#   cmake -S windows/microcode -B build/mingw -G Ninja -DCMAKE_C_COMPILER=gcc
+#   cmake --build build/mingw
+
+cmake_minimum_required(VERSION 3.20)
+project(mit-scheme-microcode C)
+
+set(MC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/microcode")
+set(GEN "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${GEN}")
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "64-bit Windows (x86-64) only")
+endif()
+
+# ---- Sources (from src/microcode/makegen/files-*.scm) ----
+
+set(CORE
+  artutl avltree bkpt bignum bigprm bitstr boot bytevector chacha12
+  chacha20 chacha8 char daemon debug dfloat error extern fasdump fasl
+  fasload fixnum floenv flonum fma gcloop generic hooks hunk intern
+  interp intprm keccak list lookprm lookup md5 memmag missing obstack
+  option osscheme ostty outf prchacha prentropy prim primutl prkeccak
+  prmd5 ptrvec purify purutl regex rgxprim step storage string syntax
+  sysprim term transact utabmd utils vector wind)
+# Native-code (LIAR/x86-64) support.
+set(COMPILER cmpint comutl)
+# OS-independent primitives; pruxsock is generic despite its name.
+set(OS_PRIM
+  prosenv prosfile prosfs prosio prosproc prospty prosterm prostty
+  pruxsock)
+# The Windows operating-system layer (takes the place of files-unix).
+set(NT
+  intext ntenv ntfile ntfs ntgui ntio ntproc ntscreen ntsig ntsock
+  ntsys nttop nttrap nttterm nttty prntenv prntfs prntio)
+
+set(SOURCES)
+foreach(f IN LISTS CORE COMPILER OS_PRIM NT)
+  list(APPEND SOURCES "${MC}/${f}.c")
+endforeach()
+list(APPEND SOURCES "${MC}/cmpintmd/x86-64.c")
+
+# ---- Generated files ----
+
+# configure links these to the machine-specific versions.
+file(WRITE "${GEN}/cmpintmd.h.tmp" "#include \"cmpintmd/x86-64.h\"\n")
+file(WRITE "${GEN}/cmpintmd-config.h.tmp" "#include \"cmpintmd/x86-64-config.h\"\n")
+foreach(h cmpintmd.h cmpintmd-config.h)
+  configure_file("${GEN}/${h}.tmp" "${GEN}/${h}" COPYONLY)
+endforeach()
+
+# findprim scans the sources for DEFINE_PRIMITIVE and writes the table.
+add_executable(findprim "${MC}/findprim.c")
+target_include_directories(findprim PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
+target_compile_definitions(findprim PRIVATE HAVE_CONFIG_H MIT_SCHEME)
+
+add_custom_command(
+  OUTPUT "${GEN}/usrdef.c"
+  COMMAND findprim -o "${GEN}/usrdef.c" ${SOURCES}
+  DEPENDS findprim ${SOURCES}
+  COMMENT "Generating usrdef.c (primitive table)"
+  VERBATIM)
+
+# The assembly interface between C and compiled Scheme code.
+if(MSVC)
+  enable_language(ASM_MASM)
+  set(CMPAUXMD "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd-x86-64.asm")
+else()
+  enable_language(ASM)
+  set(CMPAUXMD "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd-x86-64.s")
+endif()
+
+# ---- The microcode ----
+
+add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}")
+target_include_directories(mit-scheme PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}" "${MC}/ntutl")
+target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
+target_link_libraries(mit-scheme PRIVATE ws2_32 user32 gdi32 comdlg32 winmm)
+
+if(MSVC)
+  target_compile_options(mit-scheme PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:/std:c11 /W3 /fp:strict>)
+else()
+  # As upstream's configure: IEEE semantics for floating point.
+  target_compile_options(mit-scheme PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:-frounding-math -fno-builtin-floor -Wall
+      -Wno-unused -Werror=incompatible-pointer-types
+      -Werror=int-conversion -Werror=implicit-function-declaration>)
+  target_link_options(mit-scheme PRIVATE -static)
+endif()

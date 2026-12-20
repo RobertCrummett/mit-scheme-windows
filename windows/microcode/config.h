@@ -1,0 +1,120 @@
+/* -*-C-*-
+
+Configuration of the MIT/GNU Scheme microcode for 64-bit Windows
+(x86-64), for MinGW-w64 GCC and for Microsoft Visual C.  It takes the
+place of the config.h that configure generates on Unix.
+
+This file is part of MIT/GNU Scheme.
+
+MIT/GNU Scheme is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or (at
+your option) any later version.
+
+MIT/GNU Scheme is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with MIT/GNU Scheme; if not, write to the Free Software
+Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301,
+USA.
+
+*/
+
+#ifndef SCM_CONFIG_H
+#define SCM_CONFIG_H
+
+#if !(defined(_WIN64) && (defined(__x86_64__) || defined(_M_X64)))
+#  include "error: this config.h is for 64-bit Windows on x86-64"
+#endif
+
+#ifndef __WIN32__
+#  define __WIN32__ 1
+#endif
+
+/* Windows 10 or later.  */
+#ifndef _WIN32_WINNT
+#  define _WIN32_WINNT 0x0A00
+#endif
+
+#define PACKAGE_BUGREPORT "bug-mit-scheme@gnu.org"
+#define PACKAGE_NAME "MIT/GNU Scheme"
+#define PACKAGE_STRING "MIT/GNU Scheme 12.1"
+#define PACKAGE_TARNAME "mit-scheme"
+#define PACKAGE_URL ""
+#define PACKAGE_VERSION "12.1"
+
+#define STDC_HEADERS 1
+#define PROTOTYPES 1
+#define HAVE_STDINT_H 1
+#define HAVE_STDBOOL_H 1
+#define HAVE__BOOL 1
+#define HAVE_INTTYPES_H 1
+
+/* C99 floating-point environment.  The glibc extensions
+   feenableexcept, fedisableexcept and fegetexcept do not exist on
+   Windows; floenv.c falls back to the x86-64 control registers.  */
+#define HAVE_FENV_H 1
+#define HAVE_FENV_T 1
+#define HAVE_FEXCEPT_T 1
+#define HAVE_FECLEAREXCEPT 1
+#define HAVE_FEGETENV 1
+#define HAVE_FEGETEXCEPTFLAG 1
+#define HAVE_FEGETROUND 1
+#define HAVE_FEHOLDEXCEPT 1
+#define HAVE_FERAISEEXCEPT 1
+#define HAVE_FESETENV 1
+#define HAVE_FESETEXCEPTFLAG 1
+#define HAVE_FESETROUND 1
+#define HAVE_FETESTEXCEPT 1
+#define HAVE_FEUPDATEENV 1
+
+#define HAVE_EXPM1 1
+#define HAVE_FLOOR 1
+#define HAVE_FMA 1
+#define HAVE_FMOD 1
+#define HAVE_FREXP 1
+#define HAVE_LOG1P 1
+#define HAVE_MODF 1
+
+#ifdef __GNUC__
+#  define HAVE_FALLTHROUGH_ATTRIBUTE 1
+#endif
+
+/* LLP64: long is 32 bits, pointers and Scheme objects are 64.  */
+#define SIZEOF_CHAR 1
+#define SIZEOF_UNSIGNED_CHAR 1
+#define SIZEOF_SHORT 2
+#define SIZEOF_UNSIGNED_SHORT 2
+#define SIZEOF_INT 4
+#define SIZEOF_UNSIGNED_INT 4
+#define SIZEOF_LONG 4
+#define SIZEOF_UNSIGNED_LONG 4
+#define SIZEOF_VOID_P 8
+#define SIZEOF_INTPTR_T 8
+#define SIZEOF_UINTPTR_T 8
+#define SIZEOF_INTMAX_T 8
+#define SIZEOF_UINTMAX_T 8
+#define SIZEOF_TIME_T 8
+#define SIZEOF_OFF_T 8
+
+#ifdef _MSC_VER
+#  include <BaseTsd.h>
+   typedef SSIZE_T ssize_t;
+   typedef int pid_t;
+   typedef unsigned short mode_t;
+   typedef short uid_t;
+   typedef short gid_t;
+#endif
+
+#include <sys/types.h>
+#include <time.h>
+
+/* No termios on Windows; the terminal code still uses its types.  */
+typedef unsigned char cc_t;
+
+#include "confshared.h"
+
+#endif /* SCM_CONFIG_H */
