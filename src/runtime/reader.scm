@@ -288,6 +288,9 @@ USA.
    (add-initial! #\` handler:quasiquote)
    (add-initial! #\| handler:quoted-symbol)
    (add-initial! char-set:whitespace handler:whitespace)
+   ;; U+FEFF, the byte-order mark some editors (notably on Windows) put
+   ;; at the start of a UTF-8 file.
+   (add-initial! (integer->char #xFEFF) handler:whitespace)
    (add-initial! char-set:numeric handler:atom)
    (add-initial! (char-set-difference char-set:symbol-initial (char-set "+-."))
 		 handler:symbol)
@@ -340,6 +343,7 @@ USA.
 
 (define-deferred atom-delimiters
   (char-set char-set:whitespace
+	    (integer->char #xFEFF)	;byte-order mark
 	    ;; Note that #\, may break older code.
 	    "()[]{}\";'`,"
 	    (integer->char #xAB)

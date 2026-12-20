@@ -22,7 +22,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PORT_SRC=$(cd "$HERE/../../src" && pwd)
 
 # Runtime files this branch changes or adds, relative to 12.1.
-CHANGED="pathname ntprm ntdir dos-pathname win32-registry ntgraph"
+CHANGED="pathname ntprm ntdir dos-pathname win32-registry ntgraph reader"
 # Subsystems with package descriptions, besides the runtime.
 # In dependency order: compiler uses sf's definitions, ssp xml's.
 SUBSYSTEMS="cref sf star-parser compiler sos xml ssp ffi"
