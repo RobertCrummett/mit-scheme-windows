@@ -278,11 +278,14 @@ OS_file_remove_link (const char * name)
     }
 }
 
+/* As POSIX rename does, replace TO if it exists: the runtime writes
+   some files (fasdump) by renaming a temporary file over them.  */
 void
 OS_file_rename (const char * from, const char * to)
 {
   guarantee_writable (to, 1);
-  STD_BOOL_API_CALL (MoveFile, (from, to));
+  if (!MoveFileEx (from, to, (MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)))
+    NT_error_api_call ((GetLastError ()), apicall_MoveFile);
 }
 
 void
@@ -295,13 +298,52 @@ OS_file_copy (const char * from, const char * to)
 void
 OS_file_link_hard (const char * from_name, const char * to_name)
 {
-  error_unimplemented_primitive ();
+  /* Windows takes the new name first.  */
+  STD_BOOL_API_CALL (CreateHardLink, (to_name, from_name, 0));
 }
 
+/* Make TO_NAME a symbolic link to FROM_NAME.  Windows needs to know
+   whether the target is a directory, and lets a user without the
+   privilege to make links make them only in Developer Mode.  */
 void
 OS_file_link_soft (const char * from_name, const char * to_name)
 {
-  error_unimplemented_primitive ();
+  char target [MAX_PATH];
+  const char * slash = 0;
+  const char * p;
+  DWORD attributes;
+  DWORD flags = 0x2;		/* SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE */
+
+  /* A relative target is relative to the link's directory.  */
+  for (p = to_name; (*p != '\0'); p += 1)
+    if ((*p == '\\') || (*p == '/'))
+      slash = p;
+  if ((slash != 0)
+      && (! ((from_name[0] == '\\') || (from_name[0] == '/')
+	     || ((from_name[0] != '\0') && (from_name[1] == ':'))))
+      && (((slash - to_name) + 1 + (strlen (from_name))) < MAX_PATH))
+    {
+      size_t n = ((slash - to_name) + 1);
+      memcpy (target, to_name, n);
+      strcpy ((target + n), from_name);
+    }
+  else if ((strlen (from_name)) < MAX_PATH)
+    strcpy (target, from_name);
+  else
+    (target[0]) = '\0';
+  attributes = (GetFileAttributes (target));
+  if ((attributes != INVALID_FILE_ATTRIBUTES)
+      && ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0))
+    flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
+  if (!CreateSymbolicLink (to_name, from_name, flags))
+    {
+      DWORD code = (GetLastError ());
+      /* Windows before 10 (1703) refuses the flag it doesn't know.  */
+      if ((code == ERROR_INVALID_PARAMETER)
+	  && (CreateSymbolicLink (to_name, from_name, (flags & ~0x2))))
+	return;
+      NT_error_api_call (code, apicall_CreateSymbolicLink);
+    }
 }
 
 void
