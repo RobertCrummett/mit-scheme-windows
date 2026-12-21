@@ -36,10 +36,6 @@ USA.
 extern intptr_t death_blow;
 extern void get_band_parameters (uintptr_t *, uintptr_t *);
 
-#ifdef __WIN32__
-#  define USING_MESSAGE_BOX_FOR_FATAL_OUTPUT
-#endif
-
 static void edwin_auto_save (void);
 static void delete_temp_files (void);
 

@@ -81,8 +81,6 @@ struct channel
 
 extern channel_class_t * NT_channel_class_generic;
 extern channel_class_t * NT_channel_class_file;
-extern channel_class_t * NT_channel_class_screen;
-extern channel_class_t * NT_channel_class_console;
 extern channel_class_t * NT_channel_class_anonymous_pipe;
 extern channel_class_t * NT_channel_class_named_pipe;
 extern struct channel * NT_channel_table;
@@ -99,14 +97,5 @@ extern long NT_channel_n_read (Tchannel);
 #define LINEFEED		'\n'
 #define CNTRL_Z			'\032'
 #define ASCII_DELETE		'\177'
-
-extern BOOL Screen_IsScreenHandle (HANDLE);
-
-#ifndef GUI
-#  define CONSOLE_HANDLE (STDIN_HANDLE)
-#  define IsConsoleHandle(h)  ((h) == CONSOLE_HANDLE)
-#else
-#  define IsConsoleHandle(h)  (0 == 1)
-#endif
 
 #endif /* SCM_NTIO_H */

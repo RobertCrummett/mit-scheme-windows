@@ -29,7 +29,6 @@ USA.
 #include "prims.h"
 #include "nt.h"
 #include "ntio.h"
-#include "ntgui.h"
 #include "ntconsole.h"
 #include "osterm.h"
 #include "osfile.h"
@@ -38,18 +37,9 @@ USA.
 #include "outf.h"
 #include "ossig.h"
 #include "intrpt.h"
-#include "ntscreen.h"
-
-#undef TRACE_NTIO
-#ifdef TRACE_NTIO
-extern FILE * trace_file;
-#endif
-
-extern HANDLE master_tty_window;
 
 channel_class_t * NT_channel_class_generic;
 channel_class_t * NT_channel_class_file;
-channel_class_t * NT_channel_class_screen;
 channel_class_t * NT_channel_class_anonymous_pipe;
 channel_class_t * NT_channel_class_named_pipe;
 
@@ -61,7 +51,6 @@ static int test_multiple_objects (struct select_registry_s *);
 static int wait_on_single_object (Tchannel, unsigned int);
 static int test_single_object (Tchannel, unsigned int);
 static unsigned int test_single_object_1 (Tchannel, unsigned int);
-static int test_for_pending_event (void);
 
 #ifndef NT_DEFAULT_CHANNEL_TABLE_SIZE
 #define NT_DEFAULT_CHANNEL_TABLE_SIZE 1024
@@ -90,8 +79,6 @@ NT_make_channel (HANDLE handle, channel_class_t * class)
 channel_class_t *
 NT_handle_channel_class (HANDLE handle)
 {
-  if (Screen_IsScreenHandle (handle))
-    return (NT_channel_class_screen);
   /* If GetFileType returns FILE_TYPE_PIPE, assume that it is a named
      pipe.  This procedure won't be called with an anonymous-pipe
      handle.  */
@@ -115,9 +102,16 @@ NT_open_handle (HANDLE handle)
   return (channel);
 }
 
+/* At most this many bytes in one read or write: the channels' operations
+   take a 32-bit count (unsigned long, DWORD).  Callers take what they
+   get, as from a short read or write on Unix.  */
+#define MAX_TRANSFER (1UL << 30)
+
 intptr_t
 OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 {
+  if (n_bytes > MAX_TRANSFER)
+    n_bytes = MAX_TRANSFER;
   return
     ((n_bytes == 0)
      ? 0
@@ -128,6 +122,8 @@ OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 intptr_t
 OS_channel_write (Tchannel channel, const void * buffer, size_t n_bytes)
 {
+  if (n_bytes > MAX_TRANSFER)
+    n_bytes = MAX_TRANSFER;
   return
     ((n_bytes == 0)
      ? 0
@@ -244,10 +240,16 @@ static long
 generic_channel_read (Tchannel channel, void * buffer, unsigned long n_bytes)
 {
   DWORD bytes_read;
-  if ((!ReadFile ((CHANNEL_HANDLE (channel)),
-		  buffer, n_bytes, (&bytes_read), 0))
-      && (bytes_read > 0))
-    NT_error_api_call ((GetLastError ()), apicall_ReadFile);
+  if (!ReadFile ((CHANNEL_HANDLE (channel)), buffer, n_bytes, (&bytes_read),
+		 0))
+    {
+      DWORD code = (GetLastError ());
+      /* The writer of a pipe has gone, or the end of a file: end of
+	 file.  */
+      if ((code == ERROR_BROKEN_PIPE) || (code == ERROR_HANDLE_EOF))
+	return (0);
+      NT_error_api_call (code, apicall_ReadFile);
+    }
   return (bytes_read);
 }
 
@@ -305,56 +307,6 @@ initialize_channel_class_file (void)
   NT_channel_class_file = class;
 }
 
-static long
-screen_channel_read (Tchannel channel, void * buffer, unsigned long n_bytes)
-{
-  DWORD bytes_read
-    = (Screen_Read ((CHANNEL_HANDLE (channel)),
-		    ((BOOL) (CHANNEL_BUFFERED (channel))),
-		    buffer,
-		    n_bytes));
-  if (bytes_read == 0xFFFFFFFF)
-    {
-      /* For pleasantness give up rest of this timeslice.  */
-      Sleep (0);
-      REQUEST_INTERRUPT (INT_Global_1);	/* windows polling */
-      return (-1);
-    }
-  return (bytes_read);
-}
-
-static long
-screen_channel_write (Tchannel channel, const void * buffer,
-		      unsigned long n_bytes)
-{
-  HANDLE h = (CHANNEL_HANDLE (channel));
-  SendMessage (h, SCREEN_WRITE, ((WPARAM) n_bytes), ((LPARAM) buffer));
-  if (h == master_tty_window)
-    SendMessage (h, WM_PAINT, 0, 0);
-  return (n_bytes);
-}
-
-static long
-screen_channel_n_read (Tchannel channel)
-{
-  /* This is incorrect.  However, it's a pain to do the right thing.
-     Furthermore, NT_channel_n_read is only used by "select", and for
-     that particular case, this is the correct value.  */
-  return (CHANNEL_N_READ_WOULD_BLOCK);
-}
-
-static void
-initialize_channel_class_screen (void)
-{
-  channel_class_t * class = (OS_malloc (sizeof (channel_class_t)));
-  (CHANNEL_CLASS_TYPE (class)) = channel_type_terminal;
-  (CHANNEL_CLASS_OP_READ (class)) = screen_channel_read;
-  (CHANNEL_CLASS_OP_WRITE (class)) = screen_channel_write;
-  (CHANNEL_CLASS_OP_CLOSE (class)) = 0;
-  (CHANNEL_CLASS_OP_N_READ (class)) = screen_channel_n_read;
-  NT_channel_class_screen = class;
-}
-
 void
 OS_make_pipe (Tchannel * readerp, Tchannel * writerp)
 {
@@ -374,19 +326,9 @@ OS_make_pipe (Tchannel * readerp, Tchannel * writerp)
 static long
 pipe_channel_read (Tchannel channel, void * buffer, unsigned long n_bytes)
 {
-#ifdef TRACE_NTIO
-  fprintf (trace_file, "pipe_channel_read: channel=%d blocking=%s\n",
-	   channel,
-	   ((CHANNEL_NONBLOCKING (channel)) ? "no" : "yes"));
-  fflush (trace_file);
-#endif
   if (CHANNEL_NONBLOCKING (channel))
     {
       long n = (NT_channel_n_read (channel));
-#ifdef TRACE_NTIO
-      fprintf (trace_file, "pipe_channel_read: n=%d\n", n);
-      fflush (trace_file);
-#endif
       if (n <= 0)
 	return (n);
     }
@@ -397,10 +339,6 @@ static long
 pipe_channel_n_read (Tchannel channel)
 {
   DWORD n;
-#ifdef TRACE_NTIO
-  fprintf (trace_file, "pipe_channel_n_read: channel=%d\n", channel);
-  fflush (trace_file);
-#endif
   if (!PeekNamedPipe ((CHANNEL_HANDLE (channel)), 0, 0, 0, (&n), 0))
     {
       DWORD code = (GetLastError ());
@@ -411,10 +349,6 @@ pipe_channel_n_read (Tchannel channel)
 	return (0);
       NT_error_api_call (code, apicall_PeekNamedPipe);
     }
-#ifdef TRACE_NTIO
-  fprintf (trace_file, "pipe_channel_n_read: n=%d\n", n);
-  fflush (trace_file);
-#endif
   return ((n == 0) ? CHANNEL_N_READ_WOULD_BLOCK : n);
 }
 
@@ -562,7 +496,7 @@ OS_terminal_raw_output (Tchannel channel)
 void
 OS_terminal_flush_input (Tchannel channel)
 {
-  if ((CHANNEL_CLASS (channel)) == NT_channel_class_console)
+  if (channel == (OS_tty_input_channel ()))
     NT_console_flush_input ();
 }
 
@@ -654,9 +588,8 @@ OS_have_ptys_p (void)
 
 /* Initialization/Termination code. */
 
-int OS_have_select_p = 0;
+int OS_have_select_p = 1;
 
-extern HANDLE master_tty_window;
 extern void NT_initialize_channels (void);
 extern void NT_reset_channels (void);
 extern void NT_restore_channels (void);
@@ -672,29 +605,12 @@ NT_reset_channels (void)
 void
 NT_restore_channels (void)
 {
-#ifdef _WIN64
   NT_restore_console ();
-#endif
-  if (master_tty_window != ((HANDLE) NULL))
-    Screen_Destroy (TRUE, master_tty_window);
-  master_tty_window = ((HANDLE) NULL);
 }
 
 void
 NT_initialize_channels (void)
 {
-#ifndef _WIN64
-  /* The 64-bit port's terminal is the console (ntconsole.c).  */
-  master_tty_window = (Screen_Create (NULL, "MIT/GNU Scheme", SW_SHOWNORMAL));
-#endif
-  if (win32_under_win32s_p ())
-    OS_have_select_p = 0;
-  else
-    OS_have_select_p = 1;
-  /* The following API call boosts the number of available handles to
-     its maximum value.  This has no effect under NT, which does not
-     place a limit on the number of handles.  */
-  (void) SetHandleCount (255);
   OS_channel_table_size = NT_DEFAULT_CHANNEL_TABLE_SIZE;
   NT_channel_table
     = (OS_malloc (OS_channel_table_size * (sizeof (struct channel))));
@@ -706,7 +622,6 @@ NT_initialize_channels (void)
   add_reload_cleanup (NT_channel_close_all);
   initialize_channel_class_generic ();
   initialize_channel_class_file ();
-  initialize_channel_class_screen ();
   initialize_channel_class_anonymous_pipe ();
   initialize_channel_class_named_pipe ();
 }
@@ -839,26 +754,10 @@ int
 OS_test_select_registry (select_registry_t registry, int blockp)
 {
   struct select_registry_s * r = registry;
-  if (win32_trace_level > 1)
-    {
-      fprintf (win32_trace_file, "OS_test_select_registry: ");
-      fprintf (win32_trace_file, "n_channels=%d blockp=%d\n",
-	       (r -> n_channels), blockp);
-      fflush (win32_trace_file);
-    }
-  {
-    int result
-      = (blockp
-	 ? (wait_on_multiple_objects (r))
-	 : (test_multiple_objects (r)));
-    if (win32_trace_level > 1)
-      {
-	fprintf (win32_trace_file, "OS_test_select_registry: ");
-	fprintf (win32_trace_file, "result=%d\n", result);
-	fflush (win32_trace_file);
-      }
-    return (result);
-  }
+  return
+    (blockp
+     ? (wait_on_multiple_objects (r))
+     : (test_multiple_objects (r)));
 }
 
 int
@@ -965,18 +864,7 @@ test_single_object_1 (Tchannel channel, unsigned int qmode)
 {
   unsigned int rmode = (qmode & SELECT_MODE_WRITE);
   if (((qmode & SELECT_MODE_READ) != 0)
-      && (((channel == (OS_tty_input_channel ())) && (master_tty_window != 0))
-	  ? (test_for_pending_event ())
-	  : ((NT_channel_n_read (channel)) >= 0)))
+      && ((NT_channel_n_read (channel)) >= 0))
     rmode |= SELECT_MODE_READ;
   return (rmode);
-}
-
-static int
-test_for_pending_event (void)
-{
-  MSG m;
-  while (PeekMessage ((&m), 0, 0, 0, PM_REMOVE))
-    DispatchMessage (&m);
-  return (Screen_pending_events_p ());
 }

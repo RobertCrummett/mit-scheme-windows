@@ -125,6 +125,7 @@ static const char * channel_type_names [] =
   "unix-fifo",
   "terminal",
   "unix-pty-master",
+  "unix-server-socket",
   "unix-stream-socket",
   "tcp-stream-socket",
   "tcp-server-socket",

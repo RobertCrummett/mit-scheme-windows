@@ -25,188 +25,23 @@ USA.
 
 */
 
-/* Primitives to do the NT equivalent of Unix select. */
+/* Channel and subprocess primitives. */
 
 #include <windows.h>
 #include "scheme.h"
 #include "prims.h"
 #include "ntio.h"
 #include "nt.h"
-#include "ntscreen.h"
-#include "ntgui.h"
-#include "ntconsole.h"
 #include "syscall.h"
 #include "ntproc.h"
 #include "ostty.h"
 
-extern HANDLE master_tty_window;
-extern Tchannel arg_to_channel (SCHEME_OBJECT, int);
-
-static Tchannel * object_to_channel_vector
-  (SCHEME_OBJECT, int, unsigned long *, long *);
-static long wait_for_multiple_objects (unsigned long, Tchannel *, long, int);
-static long wait_for_multiple_objects_1 (unsigned long, Tchannel *, long, int);
-
 DEFINE_PRIMITIVE ("CHANNEL-DESCRIPTOR", Prim_channel_descriptor, 1, 1, 0)
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN (ulong_to_integer (arg_channel (1)));
 }
 
-DEFINE_PRIMITIVE ("WIN32-GUI-TRACE", Prim_win32_gui_trace, 2, 2, 0)
-{
-  PRIMITIVE_HEADER (2);
-  {
-    win32_trace_level = (arg_ulong_integer (1));
-    if (win32_trace_file != 0)
-      {
-	fflush (win32_trace_file);
-	fclose (win32_trace_file);
-	win32_trace_file = 0;
-      }
-    if (win32_trace_level > 0)
-      win32_trace_file
-	= (fopen ((((ARG_REF (2)) == SHARP_F)
-		   ? WIN32_TRACE_FILENAME
-		   : (STRING_ARG (2))),
-		  "w"));
-  }
-  PRIMITIVE_RETURN (UNSPECIFIC);
-}
-
-DEFINE_PRIMITIVE ("NT:MSGWAITFORMULTIPLEOBJECTS", Prim_nt_msgwaitformultipleobjects, 4, 4, 0)
-{
-  PRIMITIVE_HEADER (4);
-  error_unimplemented_primitive ();
-  PRIMITIVE_RETURN (UNSPECIFIC);
-}
-
-DEFINE_PRIMITIVE ("NT:WAITFORMULTIPLEOBJECTS", Prim_nt_waitformultipleobjects, 3, 3, 0)
-{
-  PRIMITIVE_HEADER (3);
-  {
-    SCHEME_OBJECT channel_vector = (VECTOR_ARG (1));
-    int blockp = (BOOLEAN_ARG (3));
-    unsigned long nc;
-    long console_index = (-1);
-    Tchannel * channels;
-    long result;
-
-    if (BOOLEAN_ARG (2))
-      error_bad_range_arg (2);
-    transaction_begin ();
-    channels
-      = (object_to_channel_vector
-	 (channel_vector, 1, (&nc), (&console_index)));
-    result
-      = (wait_for_multiple_objects (nc, channels, console_index, blockp));
-    transaction_commit ();
-    PRIMITIVE_RETURN (long_to_integer (result));
-  }
-}
-
-static Tchannel *
-object_to_channel_vector (SCHEME_OBJECT channel_vector,
-			  int argno,
-			  unsigned long * ncp,
-			  long * console_index)
-{
-  unsigned int index = 0;
-  Tchannel tty_input_channel = (OS_tty_input_channel ());
-  unsigned long nc = (VECTOR_LENGTH (channel_vector));
-  Tchannel * channels
-    = ((nc == 0) ? 0 : (dstack_alloc (nc * (sizeof (Tchannel)))));
-  while (index < nc)
-    {
-      Tchannel channel
-	= (arg_to_channel ((VECTOR_REF (channel_vector, (index))), argno));
-      if (channel == tty_input_channel)
-	{
-	  (*console_index) = index;
-	  (channels[index]) = NO_CHANNEL;
-	}
-      else
-	(channels[index]) = channel;
-      index += 1;
-    }
-  (*ncp) = nc;
-  return (channels);
-}
-
-static long
-wait_for_multiple_objects (unsigned long n_channels, Tchannel * channels,
-			   long console_index, int blockp)
-{
-  if (win32_trace_level > 1)
-    {
-      fprintf (win32_trace_file, "wait_for_multiple_objects: ");
-      fprintf (win32_trace_file, "n_channels=%d console_index=%d blockp=%d\n",
-	       n_channels, console_index, blockp);
-      fflush (win32_trace_file);
-    }
-  {
-    long result
-      = (wait_for_multiple_objects_1
-	 (n_channels, channels, console_index, blockp));
-    if (win32_trace_level > 1)
-      {
-	fprintf (win32_trace_file, "wait_for_multiple_objects: ");
-	fprintf (win32_trace_file, "result=0x%x\n", result);
-	fflush (win32_trace_file);
-      }
-    return (result);
-  }
-}
-
-static long
-wait_for_multiple_objects_1 (unsigned long n_channels, Tchannel * channels,
-			     long console_index, int blockp)
-{
-  while (1)
-    {
-      if (console_index < 0)
-	{
-	  if (pending_interrupts_p ())
-	    return (-2);
-	}
-      else if ((master_tty_window == 0)
-	       ? (NT_console_input_ready_p ())
-	       : (Screen_pending_events_p ()))
-	return (console_index);
-      else if (master_tty_window != 0)
-	{
-	  MSG m;
-	  while (PeekMessage ((&m), 0, 0, 0, PM_NOREMOVE))
-	    {
-	      if ((m . message) != WM_SCHEME_INTERRUPT)
-		return (console_index);
-	      else if (pending_interrupts_p ())
-		return (-2);
-	      else
-		PeekMessage ((&m), 0, 0, 0, PM_REMOVE);
-	    }
-	}
-      {
-	unsigned int index;
-	for (index = 0; (index < n_channels); index += 1)
-	  if ((index != ((unsigned long) console_index))
-	      && ((NT_channel_n_read (channels[index])) != (-1)))
-	    return (index);
-      }
-      if (OS_process_any_status_change ())
-	return (-3);
-      if (!blockp)
-	return (-1);
-      /* Block waiting for a message to arrive.  The asynchronous
-	 interrupt thread guarantees that a message will arrive in a
-	 reasonable amount of time.  */
-      if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
-	  == WAIT_FAILED)
-	NT_error_api_call
-	  ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
-    }
-}
-
 #define PROCESS_CHANNEL_ARG(arg, type, channel)				\
 {									\
   if ((ARG_REF (arg)) == SHARP_F)					\
@@ -255,11 +90,11 @@ OPTIONS is a vector of options.")
     const char * working_directory
       = (((ARG_REF (4)) == SHARP_F) ? 0 : (STRING_ARG (4)));
     enum process_channel_type channel_in_type;
-    Tchannel channel_in;
+    Tchannel channel_in = 0;
     enum process_channel_type channel_out_type;
-    Tchannel channel_out;
+    Tchannel channel_out = 0;
     enum process_channel_type channel_err_type;
-    Tchannel channel_err;
+    Tchannel channel_err = 0;
     int hide_windows_p;
 
     PROCESS_CHANNEL_ARG (5, channel_in_type, channel_in);

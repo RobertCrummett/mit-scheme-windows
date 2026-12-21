@@ -488,19 +488,9 @@ extern void * alpha_heap_malloc (unsigned long);
 
 #ifdef __WIN32__
 
-extern void win32_stack_reset (void);
-#define STACK_RESET win32_stack_reset
-
 #define HEAP_MALLOC(size) (WIN32_ALLOCATE_HEAP ((size), (&scheme_heap_handle)))
 #define HEAP_FREE(base)							\
   WIN32_RELEASE_HEAP (((char *) (base)), scheme_heap_handle)
-
-/* We must not define `main' as that causes conflicts when compiling
-   this code with the Watcom C compiler.  The 64-bit port is a console
-   program, whose entry point is main.  */
-#ifndef _WIN64
-#  define main_name scheme_main
-#endif
 
 #endif /* __WIN32__ */
 

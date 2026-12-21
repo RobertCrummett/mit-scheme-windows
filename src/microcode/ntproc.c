@@ -28,8 +28,6 @@ USA.
 #include "nt.h"
 #include "ntproc.h"
 #include "ntio.h"
-#include "ntscreen.h"
-#include "ntgui.h"
 
 extern const char * OS_working_dir_pathname (void);
 
@@ -86,31 +84,18 @@ static CRITICAL_SECTION process_table_lock;
    a random non-zero value.  */
 #define TERMINATE_PROCESS_EXIT_CODE 0xFF
 
-#undef TRACE_NTPROC
-#ifdef TRACE_NTPROC
-FILE * trace_file;
-#ifndef TRACE_NTPROC_FILENAME
-#define TRACE_NTPROC_FILENAME "nttrace.out"
-#endif
-#endif
-
 static void lock_process_table (void);
 static void lock_process_table_1 (void *);
 static HANDLE stdio_handle (DWORD, Tchannel, enum process_channel_type);
 static HANDLE copy_handle (HANDLE);
 static Tprocess allocate_process (void);
 static void allocate_process_abort (void *);
-static HWND find_child_console (DWORD);
-static BOOL CALLBACK find_child_console_1 (HWND, LPARAM);
 static void process_wait_1 (Tprocess, DWORD);
 static void process_death (Tprocess);
 
 void
 NT_initialize_processes (void)
 {
-#ifdef TRACE_NTPROC
-  trace_file = (fopen (TRACE_NTPROC_FILENAME, "w"));
-#endif
   OS_process_table_size = NT_DEFAULT_PROCESS_TABLE_SIZE;
   process_table = (OS_malloc (OS_process_table_size * (sizeof (process_t))));
   {
@@ -193,7 +178,10 @@ NT_make_subprocess (const char * filename,
       (&sap),
       0,
       TRUE,
-      (CREATE_DEFAULT_ERROR_MODE | CREATE_NEW_CONSOLE),
+      /* A console program gets a console with no window: its
+	 standard handles are Scheme's channels, and a window would
+	 flash on the desktop.  */
+      (CREATE_DEFAULT_ERROR_MODE | CREATE_NO_WINDOW),
       ((LPVOID) environment),
       ((LPCTSTR) working_directory),
       (&si),
@@ -202,26 +190,35 @@ NT_make_subprocess (const char * filename,
   (PROCESS_RAW_REASON (child)) = STILL_ACTIVE;
   (PROCESS_TICK (child)) = process_tick;
   PROCESS_STATUS_SYNC (child);
-  STD_BOOL_API_CALL (CloseHandle, (si . hStdInput));
-  STD_BOOL_API_CALL (CloseHandle, (si . hStdOutput));
-  STD_BOOL_API_CALL (CloseHandle, (si . hStdError));
+  if ((si . hStdInput) != 0)
+    STD_BOOL_API_CALL (CloseHandle, (si . hStdInput));
+  if ((si . hStdOutput) != 0)
+    STD_BOOL_API_CALL (CloseHandle, (si . hStdOutput));
+  if ((si . hStdError) != 0)
+    STD_BOOL_API_CALL (CloseHandle, (si . hStdError));
   transaction_commit ();
   STD_BOOL_API_CALL (CloseHandle, ((PROCESS_HANDLES (child)) . hThread));
   ((PROCESS_HANDLES (child)) . hThread) = INVALID_HANDLE_VALUE;
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "Subprocess created: id=0x%x\n", (PROCESS_ID (child)));
-  fflush (trace_file);
-#endif
   return (child);
 }
 
+/* The child's standard handle: a channel's, Scheme's own (inherit, or
+   the controlling terminal, which is Scheme's console), or none (the
+   child's is closed, as on Unix).  */
+
 static HANDLE
 stdio_handle (DWORD target, Tchannel channel, enum process_channel_type type)
 {
-  return
-    (copy_handle ((type == process_channel_type_explicit)
-		  ? (CHANNEL_HANDLE (channel))
-		  : (GetStdHandle (target))));
+  switch (type)
+    {
+    case process_channel_type_explicit:
+      return (copy_handle (CHANNEL_HANDLE (channel)));
+    case process_channel_type_inherit:
+    case process_channel_type_ctty:
+      return (copy_handle (GetStdHandle (target)));
+    default:
+      return (0);
+    }
 }
 
 static HANDLE
@@ -229,6 +226,9 @@ copy_handle (HANDLE handle)
 {
   HANDLE parent = (GetCurrentProcess ());
   HANDLE copy;
+  /* Scheme may itself have no such handle.  */
+  if ((handle == 0) || (handle == INVALID_HANDLE_VALUE))
+    return (0);
   STD_BOOL_API_CALL
     (DuplicateHandle,
      (parent, handle, parent, (&copy), 0, TRUE, DUPLICATE_SAME_ACCESS));
@@ -260,46 +260,6 @@ allocate_process_abort (void * environment)
   OS_process_deallocate (process);
 }
 
-struct fcc_info
-{
-  DWORD pid;
-  HWND hwnd;
-};
-
-static HWND
-find_child_console (DWORD pid)
-{
-  struct fcc_info fi;
-  (fi . pid) = pid;
-  (fi . hwnd) = INVALID_HANDLE_VALUE;
-  EnumWindows (find_child_console_1, ((LPARAM) (&fi)));
-  return (fi . hwnd);
-}
-
-static BOOL CALLBACK
-find_child_console_1 (HWND hwnd, LPARAM lfi)
-{
-  struct fcc_info * fi = ((struct fcc_info *) lfi);
-  DWORD pid;
-
-  (void) GetWindowThreadProcessId (hwnd, (&pid));
-  if (pid == (fi -> pid))
-    {
-      char window_class [32];
-      unsigned int n
-	= (GetClassName (hwnd, window_class, (sizeof (window_class))));
-      const char * console_class
-	= ((NT_windows_type == wintype_95) ? "tty" : "ConsoleWindowClass");
-      if ((n == (strlen (console_class)))
-	  && ((strcmp (window_class, console_class)) == 0))
-	{
-	  (fi -> hwnd) = hwnd;
-	  return (FALSE);
-	}
-    }
-  /* keep looking */
-  return (TRUE);
-}
 
 void
 OS_process_deallocate (Tprocess process)
@@ -310,7 +270,7 @@ OS_process_deallocate (Tprocess process)
 int
 OS_process_valid_p (Tprocess process)
 {
-  if (process > OS_process_table_size)
+  if (process >= OS_process_table_size)
     return (0);
   switch (PROCESS_RAW_STATUS (process))
     {
@@ -350,23 +310,12 @@ OS_process_jc_status (Tprocess process)
 int
 OS_process_status_sync (Tprocess process)
 {
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_status_sync: id=0x%x\n",
-	   (PROCESS_ID (process)));
-  fflush (trace_file);
-#endif
   transaction_begin ();
   lock_process_table ();
   {
     int result = ((PROCESS_TICK (process)) != (PROCESS_SYNC_TICK (process)));
     if (result)
       {
-#ifdef TRACE_NTPROC
-	fprintf (trace_file, "(status=0x%x raw_status=0x%x)\n",
-		 (PROCESS_STATUS (process)),
-		 (PROCESS_RAW_STATUS (process)));
-	fflush (trace_file);
-#endif
 	PROCESS_STATUS_SYNC (process);
       }
     transaction_commit ();
@@ -377,20 +326,12 @@ OS_process_status_sync (Tprocess process)
 int
 OS_process_status_sync_all (void)
 {
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_status_sync_all\n");
-  fflush (trace_file);
-#endif
   transaction_begin ();
   lock_process_table ();
   {
     int result = (process_tick != sync_tick);
     if (result)
       {
-#ifdef TRACE_NTPROC
-	fprintf (trace_file, "(status change)\n");
-	fflush (trace_file);
-#endif
 	sync_tick = process_tick;
       }
     transaction_commit ();
@@ -401,12 +342,6 @@ OS_process_status_sync_all (void)
 enum process_status
 OS_process_status (Tprocess process)
 {
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_status: id=0x%x status=0x%x\n",
-	   (PROCESS_ID (process)),
-	   (PROCESS_STATUS (process)));
-  fflush (trace_file);
-#endif
   return (PROCESS_STATUS (process));
 }
 
@@ -425,33 +360,13 @@ OS_process_send_signal (Tprocess process, int sig)
 void
 OS_process_kill (Tprocess process)
 {
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_kill: id=0x%x\n", (PROCESS_ID (process)));
-  fflush (trace_file);
-#endif
-  if (NT_windows_type == wintype_nt)
-    {
-      HWND hwnd = (find_child_console (PROCESS_ID (process)));
-      if (hwnd != INVALID_HANDLE_VALUE)
-	{
-	  PostMessage (hwnd, WM_CLOSE, 0, 0);
-	  return;
-	}
-    }
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "(using TerminateProcess)\n");
-  fflush (trace_file);
-#endif
   if (!TerminateProcess ((PROCESS_HANDLE (process)),
 			 TERMINATE_PROCESS_EXIT_CODE))
     {
       DWORD code = (GetLastError ());
+      /* Denied: it has already exited.  */
       if (code != ERROR_ACCESS_DENIED)
-	NT_error_api_call ((GetLastError ()), apicall_TerminateProcess);
-#ifdef TRACE_NTPROC
-      fprintf (trace_file, "(ERROR_ACCESS_DENIED)\n");
-      fflush (trace_file);
-#endif
+	NT_error_api_call (code, apicall_TerminateProcess);
     }
 }
 
@@ -461,46 +376,14 @@ OS_process_stop (Tprocess process)
   error_unimplemented_primitive ();
 }
 
+/* Windows can send Ctrl-C or Ctrl-Break (GenerateConsoleCtrlEvent)
+   only to processes on the sender's console, which a subprocess does
+   not share.  */
+
 void
 OS_process_interrupt (Tprocess process)
 {
-  HWND hwnd;
-  BYTE control_scan_code;
-  BYTE vk_break_code;
-  BYTE break_scan_code;
-  /* BYTE keyboard_state [256]; */
-  HWND foreground_window;
-
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_interrupt: id=0x%x\n",
-	   (PROCESS_ID (process)));
-  fflush (trace_file);
-#endif
-  hwnd = (find_child_console (PROCESS_ID (process)));
-  if (hwnd == INVALID_HANDLE_VALUE)
-    return;
-  control_scan_code = ((BYTE) (MapVirtualKey (VK_CONTROL, 0)));
-  vk_break_code = VK_CANCEL;
-  break_scan_code = ((BYTE) (MapVirtualKey (vk_break_code, 0)));
-  if (break_scan_code == 0)
-    {
-      /* Fake Ctrl-C if we can't manage Ctrl-Break. */
-      vk_break_code = 'C';
-      break_scan_code = ((BYTE) (MapVirtualKey (vk_break_code, 0)));
-    }
-  /* STD_BOOL_API_CALL (GetKeyboardState, (keyboard_state)); */
-  foreground_window = (GetForegroundWindow ());
-  if (SetForegroundWindow (hwnd))
-    {
-      /* Generate keystrokes as if user had typed Ctrl-Break or Ctrl-C.  */
-      keybd_event (VK_CONTROL, control_scan_code, 0, 0);
-      keybd_event (vk_break_code, break_scan_code, 0, 0);
-      keybd_event (vk_break_code, break_scan_code, KEYEVENTF_KEYUP, 0);
-      keybd_event (VK_CONTROL, control_scan_code, KEYEVENTF_KEYUP, 0);
-      if (foreground_window)
-	(void) SetForegroundWindow (foreground_window);
-    }
-  /* STD_BOOL_API_CALL (SetKeyboardState, (keyboard_state)); */
+  error_unimplemented_primitive ();
 }
 
 void
@@ -551,12 +434,6 @@ OS_process_wait (Tprocess process)
 static void
 process_wait_1 (Tprocess process, DWORD interval)
 {
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "process_wait_1: id=0x%x raw_status=0x%x\n",
-	   (PROCESS_ID (process)),
-	   (PROCESS_RAW_STATUS (process)));
-  fflush (trace_file);
-#endif
   if ((PROCESS_RAW_STATUS (process)) == process_status_running)
     {
       DWORD code
@@ -565,10 +442,6 @@ process_wait_1 (Tprocess process, DWORD interval)
 				      FALSE,
 				      interval,
 				      QS_ALLINPUT));
-#ifdef TRACE_NTPROC
-      fprintf (trace_file, "(wait result = 0x%x)\n", code);
-      fflush (trace_file);
-#endif
       switch (code)
 	{
 	case WAIT_OBJECT_0:
@@ -586,10 +459,6 @@ int
 OS_process_any_status_change (void)
 {
   Tprocess process;
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "OS_process_any_status_change\n");
-  fflush (trace_file);
-#endif
   for (process = 0; (process < OS_process_table_size); process += 1)
     if ((PROCESS_RAW_STATUS (process)) == process_status_running)
       switch (WaitForSingleObject ((PROCESS_HANDLE (process)), 0))
@@ -602,13 +471,6 @@ OS_process_any_status_change (void)
 			     apicall_MsgWaitForMultipleObjects);
 	  break;
 	}
-#ifdef TRACE_NTPROC
-  if (process_tick != sync_tick)
-    {
-      fprintf (trace_file, "(status change)\n");
-      fflush (trace_file);
-    }
-#endif
   return (process_tick != sync_tick);
 }
 
@@ -616,16 +478,8 @@ static void
 process_death (Tprocess process)
 {
   DWORD exit_code;
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "process_death: id=0x%x\n", (PROCESS_ID (process)));
-  fflush (trace_file);
-#endif
   STD_BOOL_API_CALL
     (GetExitCodeProcess, ((PROCESS_HANDLE (process)), (&exit_code)));
-#ifdef TRACE_NTPROC
-  fprintf (trace_file, "(exit_code = 0x%x)\n", exit_code);
-  fflush (trace_file);
-#endif
   GRAB_PROCESS_TABLE ();
   (PROCESS_RAW_STATUS (process))
     = ((exit_code == STATUS_CONTROL_C_EXIT)

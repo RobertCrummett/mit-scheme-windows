@@ -201,11 +201,7 @@ typedef struct
 
 #define READ_UUO_TARGET(a, r) read_uuo_target (a)
 
-#if defined(__WIN32__) && defined(__WATCOMC__)
-#  define ASM_ENTRY_POINT(name) (__cdecl name)
-#else
-#  define ASM_ENTRY_POINT(name) name
-#endif
+#define ASM_ENTRY_POINT(name) name
 
 extern void ASM_ENTRY_POINT (within_c_stack) (void (*) (void *), void *);
 

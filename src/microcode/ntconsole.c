@@ -41,13 +41,14 @@ USA.
    modes, as ISIG does on Unix.
 
    When standard input is a pipe or a file, its bytes are passed on
-   untouched.  Text is UTF-8 throughout.  */
+   untouched, and its channel says so (the runtime echoes input from a
+   file, and the line editor works only on a terminal).  Text is UTF-8
+   throughout.  */
 
 #include "scheme.h"
 #include "prims.h"
 #include "nt.h"
 #include "ntio.h"
-#include "ntgui.h"
 #include "ostty.h"
 #include "ntconsole.h"
 
@@ -55,8 +56,6 @@ extern int signal_keyboard_character_interrupt (int);
 extern unsigned char keyboard_interrupt_table [];
 
 #define NO_INTERRUPT_CHAR '0'
-
-channel_class_t * NT_channel_class_console;
 
 static HANDLE in_handle = INVALID_HANDLE_VALUE;
 static HANDLE out_handle = INVALID_HANDLE_VALUE;
@@ -66,11 +65,7 @@ static bool out_console_p = false;
 static bool modes_saved = false;
 static DWORD saved_in_mode;
 static DWORD saved_out_mode;
-static UINT saved_in_cp;
 static UINT saved_out_cp;
-
-static DWORD scheme_thread_id;
-static HANDLE reader_thread = 0;
 
 /* The queue of bytes read by the reader thread.  */
 static CRITICAL_SECTION queue_lock;
@@ -125,7 +120,7 @@ queue_append (const unsigned char * bytes, size_t n)
   memcpy ((queue + queue_end), bytes, n);
   queue_end += n;
   LeaveCriticalSection (&queue_lock);
-  PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 }
 
 static void
@@ -134,7 +129,7 @@ queue_mark_eof (void)
   EnterCriticalSection (&queue_lock);
   queue_eof = true;
   LeaveCriticalSection (&queue_lock);
-  PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 }
 
 /* Take up to N bytes from the queue.  Returns the number taken, 0 at
@@ -165,16 +160,6 @@ queue_take (unsigned char * buffer, size_t n)
   return (result);
 }
 
-static bool
-queue_ready_p (void)
-{
-  bool result;
-  EnterCriticalSection (&queue_lock);
-  result = ((queue_end > queue_start) || queue_eof);
-  LeaveCriticalSection (&queue_lock);
-  return (result);
-}
-
 /* Reader thread */
 
 static void
@@ -196,7 +181,7 @@ deliver_input (const unsigned char * bytes, size_t n)
 	      if (scan > start)
 		queue_append (start, (scan - start));
 	      (void) signal_keyboard_character_interrupt (c);
-	      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+	      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 	      start = (scan + 1);
 	    }
 	  scan += 1;
@@ -274,6 +259,26 @@ echo (const char * s, size_t n)
   DWORD written;
   if (out_console_p)
     (void) WriteFile (out_handle, s, n, (&written), 0);
+}
+
+/* Echo the last character of the line once all of its bytes are in.  */
+
+static void
+echo_last_char (void)
+{
+  size_t start = (line_length - 1);
+  unsigned char lead;
+  size_t length;
+  while ((start > 0) && (((line [start]) & 0xC0) == 0x80)
+	 && ((line_length - start) < 4))
+    start -= 1;
+  lead = (line [start]);
+  length = (((lead & 0xE0) == 0xC0) ? 2
+	    : ((lead & 0xF0) == 0xE0) ? 3
+	    : ((lead & 0xF8) == 0xF0) ? 4
+	    : 1);
+  if ((line_length - start) >= length)
+    echo (((const char *) (line + start)), (line_length - start));
 }
 
 static void
@@ -368,7 +373,7 @@ discipline (unsigned char c)
       if (line_length < (LINE_SIZE - 1))
 	{
 	  (line [line_length++]) = c;
-	  echo (((const char *) (&c)), 1);
+	  echo_last_char ();
 	}
       return;
     }
@@ -405,43 +410,36 @@ cooked_p (Tchannel channel)
 
 /* Channel operations */
 
+/* Hand over up to N bytes of the line in hand.  */
+
+static size_t
+hand_over_line (unsigned char * buffer, size_t n)
+{
+  size_t available = (line_length - line_delivered);
+  if (n > available)
+    n = available;
+  memcpy (buffer, (line + line_delivered), n);
+  line_delivered += n;
+  if (line_delivered == line_length)
+    {
+      line_length = 0;
+      line_delivered = 0;
+      line_complete = false;
+    }
+  return (n);
+}
+
 static intptr_t
 console_take (Tchannel channel, unsigned char * buffer, size_t n)
 {
   if (cooked_p (channel))
-    {
-      size_t available;
-      if (!fill_line ())
-	return (-1);
-      available = (line_length - line_delivered);
-      if (n > available)
-	n = available;
-      memcpy (buffer, (line + line_delivered), n);
-      line_delivered += n;
-      if (line_delivered == line_length)
-	{
-	  line_length = 0;
-	  line_delivered = 0;
-	  line_complete = false;
-	}
-      return (n);
-    }
+    return ((fill_line ()) ? ((intptr_t) (hand_over_line (buffer, n))) : -1);
   if (line_complete || (line_length > 0))
     {
       /* Switched to raw mode with a line in hand: hand it over.  */
-      size_t available = (line_length - line_delivered);
-      if (n > available)
-	n = available;
-      memcpy (buffer, (line + line_delivered), n);
-      line_delivered += n;
-      if (line_delivered == line_length)
-	{
-	  line_length = 0;
-	  line_delivered = 0;
-	  line_complete = false;
-	}
-      if (n > 0)
-	return (n);
+      size_t taken = (hand_over_line (buffer, n));
+      if (taken > 0)
+	return (taken);
     }
   return (queue_take (buffer, n));
 }
@@ -452,11 +450,7 @@ wait_for_input (void)
   if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
       == WAIT_FAILED)
     NT_error_api_call ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
-  {
-    MSG m;
-    while (PeekMessage ((&m), 0, 0, 0, PM_REMOVE))
-      DispatchMessage (&m);
-  }
+  NT_empty_message_queue ();
 }
 
 static long
@@ -501,13 +495,21 @@ static long
 console_channel_write (Tchannel channel, const void * buffer,
 		       unsigned long n_bytes)
 {
+  HANDLE handle = (CHANNEL_HANDLE (channel));
   DWORD n_written;
-  if (!WriteFile ((CHANNEL_HANDLE (channel)), buffer, n_bytes,
-		  (&n_written), 0))
+  /* No standard handle (a program started without one): discard.  */
+  if ((handle == 0) || (handle == INVALID_HANDLE_VALUE))
+    return (n_bytes);
+  if (!WriteFile (handle, buffer, n_bytes, (&n_written), 0))
     {
       DWORD code = (GetLastError ());
+      /* The reader of a pipe has gone.  Unix's microcode ignores
+	 SIGPIPE, so there the write fails and Scheme signals an
+	 error; here the output is discarded, so that a REPL whose
+	 output is gone does not loop reporting errors it cannot
+	 show.  It ends when its input does.  */
       if ((code == ERROR_BROKEN_PIPE) || (code == ERROR_NO_DATA))
-	return (n_bytes);	/* reader gone: discard, as with SIGPIPE */
+	return (n_bytes);
       NT_error_api_call (code, apicall_WriteFile);
     }
   return (n_written);
@@ -519,15 +521,6 @@ console_channel_close (Tchannel channel, int errorp)
   /* The standard handles stay open.  */
   (void) channel;
   (void) errorp;
-}
-
-/* Is there input to hand over on the console?  For select.  */
-
-bool
-NT_console_input_ready_p (void)
-{
-  Tchannel channel = (OS_tty_input_channel ());
-  return ((console_channel_n_read (channel)) >= 0);
 }
 
 void
@@ -544,12 +537,6 @@ NT_console_flush_input (void)
   line_delivered = 0;
   line_complete = false;
   escape_state = 0;
-}
-
-bool
-NT_console_output_p (void)
-{
-  return (out_console_p);
 }
 
 void
@@ -577,22 +564,41 @@ console_control_handler (DWORD type)
     {
     case CTRL_C_EVENT:
       (void) signal_keyboard_character_interrupt ('\003');
-      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
       return (TRUE);
     case CTRL_BREAK_EVENT:
       (void) signal_keyboard_character_interrupt (-2);
-      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
       return (TRUE);
     default:
       return (FALSE);
     }
 }
 
+/* The channel type of a standard handle: a terminal only if it is a
+   console.  */
+
+static enum channel_type
+std_handle_type (HANDLE handle)
+{
+  DWORD mode;
+  if ((handle == 0) || (handle == INVALID_HANDLE_VALUE))
+    return (channel_type_unknown);
+  if (GetConsoleMode (handle, (&mode)))
+    return (channel_type_terminal);
+  switch (GetFileType (handle))
+    {
+    case FILE_TYPE_DISK: return (channel_type_file);
+    case FILE_TYPE_PIPE: return (channel_type_win32_anonymous_pipe);
+    default: return (channel_type_unknown);
+    }
+}
+
 static channel_class_t *
-make_console_class (void)
+make_console_class (HANDLE handle)
 {
   channel_class_t * class = (OS_malloc (sizeof (channel_class_t)));
-  (CHANNEL_CLASS_TYPE (class)) = channel_type_terminal;
+  (CHANNEL_CLASS_TYPE (class)) = (std_handle_type (handle));
   (CHANNEL_CLASS_OP_READ (class)) = console_channel_read;
   (CHANNEL_CLASS_OP_WRITE (class)) = console_channel_write;
   (CHANNEL_CLASS_OP_CLOSE (class)) = console_channel_close;
@@ -603,7 +609,7 @@ make_console_class (void)
 static Tchannel
 make_std_channel (HANDLE handle)
 {
-  Tchannel channel = (NT_make_channel (handle, NT_channel_class_console));
+  Tchannel channel = (NT_make_channel (handle, (make_console_class (handle))));
   (CHANNEL_INTERNAL (channel)) = 1;
   (CHANNEL_COOKED (channel)) = 0;	/* no CR/LF mapping */
   return (channel);
@@ -615,8 +621,6 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   HANDLE err_handle = (GetStdHandle (STD_ERROR_HANDLE));
   DWORD mode;
 
-  scheme_thread_id = (GetCurrentThreadId ());
-  NT_channel_class_console = (make_console_class ());
   InitializeCriticalSection (&queue_lock);
   queue_size = 4096;
   queue = (malloc (queue_size));
@@ -630,11 +634,11 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   out_console_p = ((out_handle != 0) && (out_handle != INVALID_HANDLE_VALUE)
 		   && (GetConsoleMode (out_handle, (&mode))));
 
-  if (in_console_p || out_console_p)
+  /* Console input is read as UTF-16 (ReadConsoleW); output is written
+     as UTF-8.  */
+  if (out_console_p)
     {
-      saved_in_cp = (GetConsoleCP ());
       saved_out_cp = (GetConsoleOutputCP ());
-      SetConsoleCP (CP_UTF8);
       SetConsoleOutputCP (CP_UTF8);
     }
   if (in_console_p)
@@ -661,9 +665,13 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   if ((in_handle == 0) || (in_handle == INVALID_HANDLE_VALUE))
     queue_eof = true;
   else
-    reader_thread
-      = (CreateThread (0, 0, (in_console_p ? console_reader : stream_reader),
-		       0, 0, 0));
+    {
+      HANDLE reader
+	= (CreateThread (0, 0, (in_console_p ? console_reader : stream_reader),
+			 0, 0, 0));
+      if (reader != 0)
+	CloseHandle (reader);
+    }
 
   (*in_r) = (make_std_channel (in_handle));
   (*out_r) = (make_std_channel (out_handle));
@@ -682,11 +690,8 @@ NT_restore_console (void)
 	SetConsoleMode (in_handle, saved_in_mode);
       if (out_console_p)
 	SetConsoleMode (out_handle, saved_out_mode);
-      if (in_console_p || out_console_p)
-	{
-	  SetConsoleCP (saved_in_cp);
-	  SetConsoleOutputCP (saved_out_cp);
-	}
+      if (out_console_p)
+	SetConsoleOutputCP (saved_out_cp);
       modes_saved = false;
     }
 }

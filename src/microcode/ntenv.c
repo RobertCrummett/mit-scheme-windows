@@ -28,7 +28,6 @@ USA.
 #include "scheme.h"
 #include "nt.h"
 #include "osenv.h"
-#include "ntscreen.h"
 
 extern unsigned long file_time_to_unix_time (FILETIME *);
 extern void unix_time_to_file_time (unsigned long, FILETIME *);
@@ -238,179 +237,63 @@ OS_jiffies_per_second (void)
   return (CLOCKS_PER_SEC);
 }
 
-/* The timers are all the same.
-   This just provides three distinct timers.
- */
+/* Scheme's three timers (process, profile and real) all count real
+   time.  Each has a deadline, which the polling interrupt's handler
+   checks every 50 ms or so (ntsig.c), and an interval for the next
+   deadline after it, or 0 if it goes off once.  Times are in
+   milliseconds.  */
 
-#define TIMER_ID_REAL		(TIMER_ID_BASE + 2)
-#define TIMER_ID_PROFILE	(TIMER_ID_BASE + 1)
-#define TIMER_ID_PROCESS	(TIMER_ID_BASE + 0)
-
-#ifdef USE_WM_TIMER
-
-#define TIMER_ID_BASE		0x100
-
-enum timer_next
-{
-  timer_next_none,
-  timer_next_normal,
-  timer_next_disable,
-  timer_next_set_period
-};
+#define TIMER_ID_PROCESS	0
+#define TIMER_ID_PROFILE	1
+#define TIMER_ID_REAL		2
 
 struct timer_state_s
 {
-  int local_id;
-  int global_id;
-  clock_t period;
-  enum timer_next next;
+  ULONGLONG deadline;		/* 0: not set */
+  clock_t interval;
 };
 
-struct timer_state_s scheme_timers[3] =
-{
-  { TIMER_ID_PROCESS, 0, 0, timer_next_none, },
-  { TIMER_ID_PROFILE, 0, 0, timer_next_none, },
-  { TIMER_ID_REAL,    0, 0, timer_next_none, },
-};
-
-extern HANDLE master_tty_window;
-
-static void
-clear_timer (int timer_id)
-{
-  struct timer_state_s * timer = &scheme_timers[timer_id - TIMER_ID_BASE];
-  if (timer->global_id != 0)
-    KillTimer (master_tty_window, timer->global_id);
-  timer->global_id = 0;
-  timer->next = timer_next_none;
-  return;
-}
-
-extern VOID /* CALLBACK */ TimerProc (HWND, UINT, UINT, DWORD);
-
-#define THE_TIMER_PROC ((TIMERPROC) NULL) /* TimerProc */
-
-VOID /* CALLBACK */
-TimerProc (HWND hwnd, UINT umsg, UINT timer_id, DWORD dwtime)
-{
-  if (hwnd == master_tty_window)
-  {
-    struct timer_state_s * timer;
-
-    REQUEST_INTERRUPT (INT_Timer);
-    timer = &scheme_timers[timer_id - TIMER_ID_BASE];
-    switch (timer->next)
-    {
-    case timer_next_set_period:
-      // clear_timer (timer_id);
-      timer->global_id = (SetTimer (master_tty_window,
-				    timer->local_id,
-				    timer->period,
-				    THE_TIMER_PROC));
-      timer->next = timer_next_normal;
-      break;
-
-    case timer_next_normal:
-      break;
-
-    case timer_next_none:
-    case timer_next_disable:
-    default:
-      clear_timer (timer_id);
-      break;
-    }
-  }
-  return;
-}
-
-static void
-set_timer (int timer_id, clock_t first, clock_t interval)
-{
-  struct timer_state_s * timer = &scheme_timers[timer_id - TIMER_ID_BASE];
-  if (timer->global_id != 0)
-  {
-    KillTimer (master_tty_window, timer->global_id);
-    timer->global_id = 0;
-  }
-
-  timer->period = interval;
-  if ((first == 0) || (interval == first))
-    timer->next = timer_next_normal;
-  else if (interval == 0)
-    timer->next = timer_next_disable;
-  else
-    timer->next = timer_next_set_period;
-  timer->global_id = (SetTimer (master_tty_window,
-				timer->local_id,
-				((first == 0) ? interval : first),
-				THE_TIMER_PROC));
-  if (timer->global_id == 0)
-  {
-    timer->next = timer_next_none;
-    NT_error_api_call ((GetLastError ()), apicall_SetTimer);
-  }
-  return;
-}
-
-#else /* not USE_WM_TIMER */
-
-#define TIMER_ID_BASE		0
-
-struct timer_state_s
-{
-  int counter;
-  int reload;
-};
-
-struct timer_state_s scheme_timers[3] = { { 0, 0, }, { 0, 0, }, { 0, 0, } };
+static struct timer_state_s scheme_timers[3];
 
 extern void low_level_timer_tick (void);
 
 void
 low_level_timer_tick (void)
 {
+  ULONGLONG now = (GetTickCount64 ());
+  bool signalled = false;
   int i;
-  int number_signalled = 0;
 
   for (i = 0; i < 3; i++)
-    if (scheme_timers[i].counter != 0)
     {
-      scheme_timers[i].counter -= 1;
-      if (scheme_timers[i].counter == 0)
-      {
-	scheme_timers[i].counter = scheme_timers[i].reload;
-	number_signalled += 1;
-      }
+      struct timer_state_s * timer = (&scheme_timers[i]);
+      if (((timer -> deadline) != 0) && (now >= (timer -> deadline)))
+	{
+	  signalled = true;
+	  (timer -> deadline)
+	    = (((timer -> interval) == 0) ? 0 : (now + (timer -> interval)));
+	}
     }
-
-  if (number_signalled != 0)
+  if (signalled)
     REQUEST_INTERRUPT (INT_Timer);
-  return;
 }
 
 static void
 set_timer (int timer_id, clock_t first, clock_t interval)
 {
-  struct timer_state_s * timer = &scheme_timers[timer_id];
-
-  /* Round up. */
-  timer->counter = ((first + 49) / 50);
-  timer->reload = ((interval + 49) / 50);
-  return;
+  struct timer_state_s * timer = (&scheme_timers[timer_id]);
+  (timer -> interval) = interval;
+  (timer -> deadline) = ((first == 0) ? 0 : ((GetTickCount64 ()) + first));
 }
 
 static void
 clear_timer (int timer_id)
 {
-  struct timer_state_s * timer = &scheme_timers[timer_id];
-
-  timer->counter = 0;
-  timer->reload = 0;
-  return;
+  struct timer_state_s * timer = (&scheme_timers[timer_id]);
+  (timer -> deadline) = 0;
+  (timer -> interval) = 0;
 }
 
-#endif /* USE_WM_TIMER */
-
 void
 OS_process_timer_set (clock_t first, clock_t interval)
 {

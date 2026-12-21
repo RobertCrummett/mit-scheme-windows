@@ -48,6 +48,12 @@ USA.
 #define REFRESH_MSEC 30
 /* A window position of DEFAULT_POSITION lets the system choose.  */
 #define DEFAULT_POSITION (-1000000)
+/* Coordinates are clamped to this, which GDI's 32-bit ones can take.  */
+#define MAX_COORDINATE 1000000
+#define TITLE_SIZE 256		/* characters, with the null */
+/* Graphics windows do not take the focus when they open, but are
+   listed in the taskbar (which WS_EX_NOACTIVATE alone prevents).  */
+#define WINDOW_EX_STYLE (WS_EX_NOACTIVATE | WS_EX_APPWINDOW)
 
 #define WM_GRAPHICS_OPEN (WM_APP + 1)
 #define WM_GRAPHICS_CLOSE (WM_APP + 2)
@@ -76,7 +82,7 @@ struct graphics_window
   /* Requests to the window thread.  */
   int frame_x;
   int frame_y;
-  WCHAR title [256];
+  WCHAR title [TITLE_SIZE];
 };
 
 static struct graphics_window windows [MAX_WINDOWS];
@@ -145,8 +151,11 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
       return (0);
 
     case WM_MOUSEACTIVATE:
-      /* A click on the picture need not take the focus.  */
-      return (MA_NOACTIVATE);
+      /* A click on the picture need not take the focus; one on the
+	 frame (to move or resize the window) activates it.  */
+      if ((LOWORD (lparam)) == HTCLIENT)
+	return (MA_NOACTIVATE);
+      return (DefWindowProcW (hwnd, message, wparam, lparam));
 
     default:
       return (DefWindowProcW (hwnd, message, wparam, lparam));
@@ -157,7 +166,7 @@ static void
 frame_size (int width, int height, int * frame_width, int * frame_height)
 {
   RECT r = { 0, 0, width, height };
-  AdjustWindowRectEx ((&r), WS_OVERLAPPEDWINDOW, FALSE, WS_EX_NOACTIVATE);
+  AdjustWindowRectEx ((&r), WS_OVERLAPPEDWINDOW, FALSE, WINDOW_EX_STYLE);
   (*frame_width) = ((r . right) - (r . left));
   (*frame_height) = ((r . bottom) - (r . top));
 }
@@ -192,6 +201,9 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
     case WM_TIMER:
       {
 	int i;
+	/* The table changes on Scheme's thread.  InvalidateRect only
+	   posts a message to this thread, so it may hold the lock.  */
+	EnterCriticalSection (&graphics_lock);
 	for (i = 0; (i < MAX_WINDOWS); i += 1)
 	  {
 	    struct graphics_window * w = (&windows[i]);
@@ -199,6 +211,7 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 		&& (InterlockedExchange ((&w -> dirty), 0)))
 	      InvalidateRect ((w -> hwnd), 0, FALSE);
 	  }
+	LeaveCriticalSection (&graphics_lock);
 	return (0);
       }
 
@@ -217,7 +230,7 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	else
 	  frame_position (w, fw, fh, (&x), (&y));
 	window
-	  = (CreateWindowExW (WS_EX_NOACTIVATE, window_class, (w -> title),
+	  = (CreateWindowExW (WINDOW_EX_STYLE, window_class, (w -> title),
 			      WS_OVERLAPPEDWINDOW, x, y, fw, fh, 0, 0,
 			      (GetModuleHandleW (0)), 0));
 	if (window != 0)
@@ -342,12 +355,17 @@ arg_window (int n)
 }
 
 static int
+clamp_coordinate (intptr_t v)
+{
+  if (v < (-MAX_COORDINATE)) return (-MAX_COORDINATE);
+  if (v > MAX_COORDINATE) return (MAX_COORDINATE);
+  return ((int) v);
+}
+
+static int
 arg_coordinate (int n)
 {
-  intptr_t v = (arg_integer (n));
-  if (v < -1000000) return (-1000000);
-  if (v > 1000000) return (1000000);
-  return ((int) v);
+  return (clamp_coordinate (arg_integer (n)));
 }
 
 static COLORREF
@@ -430,15 +448,19 @@ make_bitmap (struct graphics_window * w, int width, int height)
     {
       HDC old_dc = (CreateCompatibleDC (w -> dc));
       HBITMAP old = (w -> bitmap);
+      HBITMAP old_dc_bitmap;
       RECT r = { 0, 0, width, height };
       HBRUSH brush = (CreateSolidBrush (w -> background));
-      SelectObject (old_dc, old);
+      /* A bitmap can be in one DC at a time: take the old one out of
+	 the window's DC before putting it in OLD_DC.  */
       SelectObject ((w -> dc), bitmap);
+      old_dc_bitmap = (SelectObject (old_dc, old));
       SelectClipRgn ((w -> dc), 0);
       FillRect ((w -> dc), (&r), brush);
       DeleteObject (brush);
       BitBlt ((w -> dc), 0, 0, (w -> width), (w -> height), old_dc, 0, 0,
 	      SRCCOPY);
+      SelectObject (old_dc, old_dc_bitmap);
       DeleteDC (old_dc);
       DeleteObject (old);
       (w -> bitmap) = bitmap;
@@ -467,17 +489,34 @@ arg_utf8_text (int n, int * length_r)
   return (wide);
 }
 
+/* Copy argument N, a title, into TITLE (TITLE_SIZE characters).  */
 static void
-copy_title (struct graphics_window * w, int n)
+arg_title (int n, WCHAR * title)
 {
   int length;
   WCHAR * wide = (arg_utf8_text (n, (&length)));
-  size_t limit = (((sizeof (w -> title)) / (sizeof (WCHAR))) - 1);
-  if (((size_t) length) > limit)
-    length = ((int) limit);
-  memcpy ((w -> title), wide, (length * (sizeof (WCHAR))));
-  ((w -> title) [length]) = 0;
+  if (length > (TITLE_SIZE - 1))
+    length = (TITLE_SIZE - 1);
+  memcpy (title, wide, (length * (sizeof (WCHAR))));
+  (title [length]) = 0;
   OS_free (wide);
+}
+
+/* Free a window's drawing objects and its slot; under graphics_lock.  */
+static void
+release_window (struct graphics_window * w)
+{
+  if ((w -> dc) != 0)
+    {
+      SelectObject ((w -> dc), (w -> initial_bitmap));
+      SelectObject ((w -> dc), (GetStockObject (BLACK_PEN)));
+      SelectObject ((w -> dc), (GetStockObject (WHITE_BRUSH)));
+      DeleteDC (w -> dc);
+    }
+  if ((w -> bitmap) != 0) DeleteObject (w -> bitmap);
+  if ((w -> pen) != 0) DeleteObject (w -> pen);
+  if ((w -> brush) != 0) DeleteObject (w -> brush);
+  ZeroMemory (w, (sizeof (*w)));
 }
 
 #define DRAW(w, body) do						\
@@ -508,10 +547,14 @@ bytevector).  Return its index.")
     int height = (arg_index_integer (2, 16385));
     int x = (arg_coordinate (4));
     int y = (arg_coordinate (5));
+    WCHAR title [TITLE_SIZE];
     int i;
+    int ok = 0;
     struct graphics_window * w = 0;
     if ((width == 0) || (height == 0))
       error_bad_range_arg ((width == 0) ? 1 : 2);
+    /* Every argument before taking a slot, which an error would leak.  */
+    arg_title (3, title);
     initialize_graphics ();
     if (control_window == 0)
       error_external_return ();
@@ -524,28 +567,28 @@ bytevector).  Return its index.")
 	  (w -> in_use) = 1;
 	  break;
 	}
+    if (w != 0)
+      {
+	(w -> foreground) = (RGB (0, 0, 0));
+	(w -> background) = (RGB (255, 255, 255));
+	(w -> line_width) = 1;
+	(w -> drawing_mode) = 3;
+	(w -> frame_x) = x;
+	(w -> frame_y) = y;
+	memcpy ((w -> title), title, (sizeof (title)));
+	ok = (make_bitmap (w, width, height));
+	if (ok)
+	  update_pen (w);
+	else
+	  release_window (w);
+      }
     LeaveCriticalSection (&graphics_lock);
-    if (w == 0)
-      error_external_return ();
-    (w -> foreground) = (RGB (0, 0, 0));
-    (w -> background) = (RGB (255, 255, 255));
-    (w -> line_width) = 1;
-    (w -> drawing_mode) = 3;
-    (w -> frame_x) = x;
-    (w -> frame_y) = y;
-    copy_title (w, 3);
-    EnterCriticalSection (&graphics_lock);
-    if (make_bitmap (w, width, height))
-      update_pen (w);
-    else
-      (w -> in_use) = 0;
-    LeaveCriticalSection (&graphics_lock);
-    if (! (w -> in_use))
+    if ((w == 0) || (!ok))
       error_external_return ();
     if (! (SendMessageW (control_window, WM_GRAPHICS_OPEN, i, 0)))
       {
 	EnterCriticalSection (&graphics_lock);
-	(w -> in_use) = 0;
+	release_window (w);
 	LeaveCriticalSection (&graphics_lock);
 	error_external_return ();
       }
@@ -562,16 +605,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLOSE", Prim_win32_graphics_close, 1, 1,
     HWND hwnd = (w -> hwnd);
     SendMessageW (control_window, WM_GRAPHICS_CLOSE, 0, ((LPARAM) hwnd));
     EnterCriticalSection (&graphics_lock);
-    SelectObject ((w -> dc), (w -> initial_bitmap));
-    SelectObject ((w -> dc), (GetStockObject (BLACK_PEN)));
-    SelectObject ((w -> dc), (GetStockObject (WHITE_BRUSH)));
-    DeleteObject (w -> bitmap);
-    if ((w -> pen) != 0) DeleteObject (w -> pen);
-    if ((w -> brush) != 0) DeleteObject (w -> brush);
-    DeleteDC (w -> dc);
-    (w -> in_use) = 0;
-    (w -> hwnd) = 0;
-    (w -> dc) = 0;
+    release_window (w);
     LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -678,8 +712,10 @@ POINTS: X0 Y0 X1 Y1 ..., in pixels.")
     points = (OS_malloc (n * (sizeof (POINT))));
     for (i = 0; (i < n); i += 1)
       {
-	((points[i]) . x) = (FIXNUM_TO_LONG (VECTOR_REF (v, (2 * i))));
-	((points[i]) . y) = (FIXNUM_TO_LONG (VECTOR_REF (v, ((2 * i) + 1))));
+	((points[i]) . x)
+	  = (clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, (2 * i)))));
+	((points[i]) . y)
+	  = (clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, ((2 * i) + 1)))));
       }
     DRAW (w, Polygon ((w -> dc), points, ((int) n)));
     OS_free (points);
@@ -796,7 +832,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-TITLE", Prim_win32_graphics_set_title, 2, 
   PRIMITIVE_HEADER (2);
   {
     struct graphics_window * w = (arg_window (1));
-    copy_title (w, 2);
+    arg_title (2, (w -> title));
     SendMessageW (control_window, WM_GRAPHICS_TITLE, 0, ((LPARAM) (w -> hwnd)));
   }
   PRIMITIVE_RETURN (UNSPECIFIC);

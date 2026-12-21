@@ -42,8 +42,6 @@ USA.
 
 #include <fcntl.h>
 
-enum windows_type { wintype_unknown, wintype_31, wintype_95, wintype_nt };
-extern enum windows_type NT_windows_type;
 
 #ifndef ERRNO_NONBLOCK
 #  define ERRNO_NONBLOCK 1998
@@ -56,7 +54,6 @@ extern enum windows_type NT_windows_type;
 #include "intext.h"
 #include "dstack.h"
 #include "osscheme.h"
-#include "ntsys.h"
 #include "syscall.h"
 #include "ntapi.h"
 #include <time.h>
@@ -80,10 +77,6 @@ extern enum windows_type NT_windows_type;
 
 #define ALERT_CHAR '\a'
 #define ALERT_STRING "\a"
-
-#ifndef GUI
-  extern HANDLE  STDIN_HANDLE,  STDOUT_HANDLE,  STDERR_HANDLE;
-#endif
 
 /* constants for open() and fcntl() */
 #ifndef O_RDONLY
@@ -130,5 +123,22 @@ extern char * getlogin (void);
 #else
 #define NT_SC_OPEN_MAX() 16
 #endif
+
+/* Messages that the timer and console threads post to Scheme's thread,
+   to wake it when it waits (MsgWaitForMultipleObjects).  */
+#define WM_SCHEME_INTERRUPT (WM_USER + 1)
+#define WM_SCHEME_INPUT (WM_USER + 2)
+
+/* Set by OS_initialize (nttop.c).  */
+extern DWORD NT_scheme_thread_id;
+extern bool NT_trap_debug_p;	/* MITSCHEME_TRAP_DEBUG is set */
+
+extern void NT_empty_message_queue (void);	/* ntsig.c */
+extern const char * NT_program_pathname (void);	/* nttop.c */
+
+/* The directory reader (ntfs.c): a name is at most this many bytes in
+   UTF-8, with its terminating null.  */
+#define NT_DIRECTORY_NAME_SIZE ((3 * MAX_PATH) + 1)
+extern const char * win32_directory_read (unsigned int, WIN32_FIND_DATAW *);
 
 #endif /* SCM_NT_H */
