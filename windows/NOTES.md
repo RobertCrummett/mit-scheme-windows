@@ -220,5 +220,5 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 - Subprocesses run through `cmd.exe`; Unix commands are not there.
 - A non-ASCII file name typed as a string (`(cd "José")`) fails; names
   from Windows work (above).
-- MSVC gives about 350 warnings, nearly all upstream's integer
+- MSVC gives about 200 warnings, nearly all upstream's integer
   conversions (C4244, C4267, C4018) and deprecations.
