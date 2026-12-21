@@ -11,12 +11,13 @@
 ;;; otherwise starts a new, indented line.  Ctrl-Enter or Alt-Enter (or
 ;;; Shift-Enter where the terminal tells it apart) always starts a new
 ;;; line.  Up/Down move between lines and through history.  Left/Right,
-;;; Home/End, Ctrl-Left/Right, Ctrl-A/E/B/F/P/N, Backspace, Delete,
+;;; Home/End, Ctrl-Left/Right, Ctrl-A/E/F/P/N, Backspace, Delete,
 ;;; Ctrl-K/W/Y (kill/yank), Tab completes names (file names inside a
 ;;; string), Shift-Tab shows the parameters of the call being typed,
-;;; Ctrl-R searches history, Ctrl-L redraws, Ctrl-D on an empty line asks
-;;; to exit.  Ctrl-C, Ctrl-G and Ctrl-U keep their MIT meanings (the
-;;; microcode takes them as interrupts before the editor sees them).
+;;; Ctrl-R searches history, Ctrl-L clears the screen, Ctrl-D on an empty
+;;; line asks to exit.  Ctrl-C, Ctrl-G, Ctrl-U, Ctrl-B and Ctrl-X keep
+;;; their MIT meanings (the microcode takes them as interrupts before the
+;;; editor sees them).
 ;;;
 ;;; Line breaks inside pasted or sent text (vim-slime sends LF) act like
 ;;; Enter, so sent code runs form by form; a line break typed on its own
@@ -56,9 +57,21 @@
 	  (for-each (lambda (x) (display x p) (write-char #\space p)) items)
 	  (newline p)))))
 
-(define (env-flag? name)
+(define (env-value name)                ;#f if unset or empty
   (let ((v (get-environment-variable name)))
-    (and v (not (string=? v "")) (not (string=? v "0")))))
+    (and v (not (string=? v "")) v)))
+
+(define (env-flag? name)
+  (let ((v (env-value name)))
+    (and v (not (string=? v "0")))))
+
+;; THUNK's value, or #f if it signals an error.
+(define (quietly thunk)
+  (call-with-current-continuation
+   (lambda (k)
+     (bind-condition-handler (list condition-type:error)
+	 (lambda (condition) condition (k #f))
+       thunk))))
 
 ;;; Both directions must be a terminal: not a pipe or a file, as with
 ;;; input from a file or Emacs's run-scheme, and not a dumb terminal.
@@ -74,9 +87,7 @@
 
 (define (line-editor:install!)		;#t if the editor is (now) on
   (let ((port the-console-port))
-    (set! trace-file
-	  (let ((name (get-environment-variable "MITSCHEME_REPL_TRACE")))
-	    (and name (not (string=? name "")) name)))
+    (set! trace-file (env-value "MITSCHEME_REPL_TRACE"))
     (cond
      ((and editor-port-type
 	   (eq? (textual-port-type port) editor-port-type))
@@ -115,8 +126,9 @@
   (lambda (on?)
     (if on? (line-editor:install!) (begin (line-editor:uninstall!) #f))))
 
-;;; (clear) clears the screen and prints nothing: no ";No value" message
-;;; for it, and no blank line above the next prompt.
+;;; (clear) clears the screen and prints nothing: no ";No return value."
+;;; (or ";Unspecified return value") for it, and no blank line above the
+;;; next prompt.
 (define base-clear #f)
 (define screen-cleared? #f)		;by (clear), in this evaluation
 (define prompt-at-top? #f)		;the next prompt goes on the top line
@@ -312,11 +324,7 @@
 		     (ls (line-start text open))
 		     (col (- open ls))
 		     (head-start (+ open 1))
-		     (head-end (let loop ((i head-start))
-				 (if (and (< i pos)
-					  (symbol-char? (string-ref text i)))
-				     (loop (+ i 1))
-				     i)))
+		     (head-end (min pos (token-end text head-start)))
 		     (head (substring text head-start head-end)))
 		(cond ((= head-start head-end) (+ col 1))
 		      ((or (member head body-forms)
@@ -345,10 +353,6 @@
 ;;; prompt whenever it has changed.  If it signals an error, that is
 ;;; reported in one line and the defaults are used until it is fixed.
 
-(define style-names
-  '(prompt keyword definition string number quoted comment paren-match
-    hint value error restarts time))
-
 (define default-styles
   '((prompt bold magenta)
     (keyword bold blue)
@@ -369,7 +373,8 @@
 (define attribute-codes
   '((bold . 1) (dim . 2) (italic . 3) (underline . 4) (reverse . 7)))
 
-;; The settings in force.
+;; The settings in force, set by apply-settings! (the defaults are in
+;; default-settings).
 (define colors? #t)
 (define style-codes '())		;((style-name . escape-sequence) ...)
 (define extra-keywords '())		;strings
@@ -421,8 +426,7 @@
 
 (define (apply-settings! s)
   (define (get key) (cdr (assq key s)))
-  (let ((no-color (get-environment-variable "NO_COLOR")))
-    (set! colors? (and (get 'colors) (not (and no-color (not (string=? no-color "")))))))
+  (set! colors? (and (get 'colors) (not (env-value "NO_COLOR"))))
   ;; Without colours only the parenthesis match (reverse video) is kept.
   (set! style-codes
 	(filter-map (lambda (entry)
@@ -457,13 +461,16 @@
       (cond ((symbol? name) (symbol->string name))
 	    ((string? name) name)
 	    (else (error "Not a name:" name))))
-    (environment-define env 'colors
-      (lambda (on?)
-	(if (not (boolean? on?)) (error "colors takes #t or #f, not" on?))
-	(put! 'colors on?)))
+    (define (setting! name valid? expected)   ;a procedure taking one value
+      (environment-define env name
+	(lambda (value)
+	  (if (not (valid? value))
+	      (error (string-append (symbol->string name) " takes " expected ", not")
+		     value))
+	  (put! name value))))
     (environment-define env 'style
       (lambda (name words)
-	(if (not (memq name style-names)) (error "Unknown style name:" name))
+	(if (not (assq name default-styles)) (error "Unknown style name:" name))
 	(if (not (list? words)) (error "A style is a list of words, not" words))
 	(for-each (lambda (w)
 		    (if (not (style-word-code w)) (error "Unknown style word:" w)))
@@ -475,37 +482,23 @@
     (environment-define env 'indent-body
       (lambda names
 	(put! 'indent-body (append (get 'indent-body) (map name->string names)))))
-    (environment-define env 'history-size
-      (lambda (n)
-	(if (not (and (exact-integer? n) (> n 0)))
-	    (error "history-size takes a positive whole number, not" n))
-	(put! 'history-size n)))
-    (environment-define env 'error-levels
-      (lambda (on?)
-	(if (not (boolean? on?)) (error "error-levels takes #t or #f, not" on?))
-	(put! 'error-levels on?)))
-    (environment-define env 'show-time
-      (lambda (seconds)
-	(if (not (or (not seconds) (and (real? seconds) (>= seconds 0))))
-	    (error "show-time takes a number of seconds or #f, not" seconds))
-	(put! 'show-time seconds)))
-    (environment-define env 'float-digits
-      (lambda (n)
-	(if (not (or (not n) (and (exact-integer? n) (<= 1 n 17))))
-	    (error "float-digits takes a number of digits (1 to 17) or #f, not" n))
-	(put! 'float-digits n)))
-    (environment-define env 'math-display
-      (lambda (on?)
-	(if (not (boolean? on?)) (error "math-display takes #t or #f, not" on?))
-	(put! 'math-display on?)))
+    (setting! 'colors boolean? "#t or #f")
+    (setting! 'error-levels boolean? "#t or #f")
+    (setting! 'math-display boolean? "#t or #f")
+    (setting! 'history-size exact-positive-integer? "a positive whole number")
+    (setting! 'show-time (lambda (x) (or (not x) (and (real? x) (>= x 0))))
+	      "a number of seconds or #f")
+    (setting! 'float-digits
+	      (lambda (n) (or (not n) (and (exact-integer? n) (<= 1 n 17))))
+	      "a number of digits (1 to 17) or #f")
     env))
 
 ;; The user's folder for MIT Scheme: %APPDATA%\MIT-Scheme on Windows,
 ;; otherwise ~/.mit-scheme.  Computed when needed, since this file is
 ;; built into bands that run on other machines.
 (define (user-data-directory)
-  (let ((appdata (get-environment-variable "APPDATA")))
-    (if (and appdata (not (string=? appdata "")))
+  (let ((appdata (env-value "APPDATA")))
+    (if appdata
 	(pathname-as-directory
 	 (merge-pathnames "MIT-Scheme" (pathname-as-directory appdata)))
 	(pathname-as-directory
@@ -515,10 +508,8 @@
   (->namestring (merge-pathnames name (user-data-directory))))
 
 (define (settings-pathname)
-  (let ((v (get-environment-variable "MITSCHEME_REPL_SETTINGS")))
-    (if (and v (not (string=? v "")))
-	v
-	(user-data-file "repl-settings.scm"))))
+  (or (env-value "MITSCHEME_REPL_SETTINGS")
+      (user-data-file "repl-settings.scm")))
 
 (define settings-read-from #f)		;(pathname modification-time . length)
 
@@ -584,6 +575,11 @@
       (if (and (< j n) (symbol-char? (string-ref text j)))
 	  (loop (+ j 1))
 	  (min j n)))))
+
+(define (token-start text i)            ;start of the name that ends at I
+  (if (and (> i 0) (symbol-char? (string-ref text (- i 1))))
+      (token-start text (- i 1))
+      i))
 
 ;; End of a string literal whose opening quote is just before I.
 (define (string-literal-end text i)
@@ -795,8 +791,8 @@
 	    (if (and (eq? port the-console-port) (style-code 'error))
 		(write-style port 'error))))
 	 (if (stay-at-prompt? repl condition)
-	     (without-restart-list
-	      (lambda () (saved-repl-message repl message)))
+	     (fluid-let ((repl:allow-restart-notifications? #f))
+	       (saved-repl-message repl message))
 	     (saved-repl-message repl message))
 	 (cmdl-message/active
 	  (lambda (port)
@@ -805,19 +801,6 @@
 	    (if (eq? port the-console-port)
 		(suggest-names port condition)))))
 	(saved-repl-message repl message))))
-
-(define (without-restart-list thunk)
-  (let ((saved #t))
-    (dynamic-wind
-     (lambda ()
-       (set! saved (environment-lookup rep-environment
-				       'repl:allow-restart-notifications?))
-       (environment-assign! rep-environment
-			    'repl:allow-restart-notifications? #f))
-     thunk
-     (lambda ()
-       (environment-assign! rep-environment
-			    'repl:allow-restart-notifications? saved)))))
 
 (define (editor-error-decision repl condition)
   (if (stay-at-prompt? repl condition)
@@ -833,34 +816,30 @@
 	  (write-style port 'restarts))))
    (saved-restarts-message condition)))
 
+;; Put PROCEDURE in the (runtime rep) variable NAME, unless it is there
+;; already, and hand SAVE! the procedure it replaces.
+(define (replace-hook! name procedure save!)
+  (let ((current (environment-lookup rep-environment name)))
+    (if (not (eq? current procedure))
+	(begin
+	  (save! current)
+	  (environment-assign! rep-environment name procedure)))))
+
+(define (restore-hook! name procedure saved)    ;if PROCEDURE is still there
+  (if (eq? (environment-lookup rep-environment name) procedure)
+      (environment-assign! rep-environment name saved)))
+
 (define (install-output-colors!)
   (quietly
    (lambda ()
-     (let ((current (environment-lookup rep-environment 'hook/repl-write)))
-       (if (not (eq? current colored-repl-write))
-	   (begin
-	     (set! saved-repl-write current)
-	     (environment-assign! rep-environment 'hook/repl-write
-				  colored-repl-write))))
-     (let ((current
-	    (environment-lookup rep-environment 'condition-restarts-message)))
-       (if (not (eq? current colored-restarts-message))
-	   (begin
-	     (set! saved-restarts-message current)
-	     (environment-assign! rep-environment 'condition-restarts-message
-				  colored-restarts-message))))
-     (let ((current (environment-lookup rep-environment 'make-repl-message)))
-       (if (not (eq? current colored-repl-message))
-	   (begin
-	     (set! saved-repl-message current)
-	     (environment-assign! rep-environment 'make-repl-message
-				  colored-repl-message))))
-     (let ((current (environment-lookup rep-environment 'hook/repl-eval)))
-       (if (not (eq? current timed-repl-eval))
-	   (begin
-	     (set! saved-repl-eval current)
-	     (environment-assign! rep-environment 'hook/repl-eval
-				  timed-repl-eval))))
+     (replace-hook! 'hook/repl-write colored-repl-write
+		    (lambda (p) (set! saved-repl-write p)))
+     (replace-hook! 'condition-restarts-message colored-restarts-message
+		    (lambda (p) (set! saved-restarts-message p)))
+     (replace-hook! 'make-repl-message colored-repl-message
+		    (lambda (p) (set! saved-repl-message p)))
+     (replace-hook! 'hook/repl-eval timed-repl-eval
+		    (lambda (p) (set! saved-repl-eval p)))
      ;; Taken only if free: the Emacs interface uses it too.
      (if (not (environment-lookup rep-environment 'hook/error-decision))
 	 (environment-assign! rep-environment 'hook/error-decision
@@ -869,25 +848,12 @@
 (define (uninstall-output-colors!)
   (quietly
    (lambda ()
-     (if (eq? (environment-lookup rep-environment 'hook/repl-write)
-	      colored-repl-write)
-	 (environment-assign! rep-environment 'hook/repl-write
-			      saved-repl-write))
-     (if (eq? (environment-lookup rep-environment 'condition-restarts-message)
-	      colored-restarts-message)
-	 (environment-assign! rep-environment 'condition-restarts-message
-			      saved-restarts-message))
-     (if (eq? (environment-lookup rep-environment 'make-repl-message)
-	      colored-repl-message)
-	 (environment-assign! rep-environment 'make-repl-message
-			      saved-repl-message))
-     (if (eq? (environment-lookup rep-environment 'hook/repl-eval)
-	      timed-repl-eval)
-	 (environment-assign! rep-environment 'hook/repl-eval
-			      saved-repl-eval))
-     (if (eq? (environment-lookup rep-environment 'hook/error-decision)
-	      editor-error-decision)
-	 (environment-assign! rep-environment 'hook/error-decision #f)))))
+     (restore-hook! 'hook/repl-write colored-repl-write saved-repl-write)
+     (restore-hook! 'condition-restarts-message colored-restarts-message
+		    saved-restarts-message)
+     (restore-hook! 'make-repl-message colored-repl-message saved-repl-message)
+     (restore-hook! 'hook/repl-eval timed-repl-eval saved-repl-eval)
+     (restore-hook! 'hook/error-decision editor-error-decision #f))))
 
 ;;;; Did you mean
 
@@ -932,13 +898,10 @@
 	  (and (= (car a) (car b)) (string<? (cdr a) (cdr b)))))
     (if (= limit 0)
 	'()
-	(let loop ((env env) (found '()))
-	  (let ((found (fold-left add-near found (environment-bound-names env))))
-	    (if (environment-has-parent? env)
-		(loop (environment-parent env) found)
-		;; A name bound in more than one frame comes once.
-		(let ((names (dedupe (map cdr (sort found nearer?)))))
-		  (list-head names (min 3 (length names))))))))))
+	;; A name bound in more than one frame comes once.
+	(let ((names (dedupe (map cdr (sort (fold-left add-near '() (bound-names env))
+					    nearer?)))))
+	  (list-head names (min 3 (length names)))))))
 
 ;; The number of slips between A and B, or #f if more than LIMIT (the
 ;; optimal string alignment distance, a row at a time, given up as soon
@@ -1038,7 +1001,10 @@
       ((#\_) (win32-key ps))
       (else 'ignore))))
 
-;; Windows "win32-input-mode" key reports: ESC [ Vk;Sc;Uc;Kd;Cs;Rc _
+;; Windows "win32-input-mode" key reports: ESC [ Vk;Sc;Uc;Kd;Cs;Rc _, from a
+;; terminal that passes them through (Cygwin's console can; this
+;; microcode's console gives plain bytes).  Control keys that come this way
+;; miss the microcode's interrupt characters: Ctrl-C is then ignored.
 (define (win32-key ps)
   (if (< (length ps) 5)
       'ignore
@@ -1254,20 +1220,13 @@
       (let skip ((i pos))
 	(if (and (> i 0) (not (symbol-char? (string-ref buf (- i 1)))))
 	    (skip (- i 1))
-	    (let word ((i i))
-	      (if (and (> i 0) (symbol-char? (string-ref buf (- i 1))))
-		  (word (- i 1))
-		  i)))))
+	    (token-start buf i))))
 
     (define (word-right pos)
-      (let ((n (string-length buf)))
-	(let skip ((i pos))
-	  (if (and (< i n) (not (symbol-char? (string-ref buf i))))
-	      (skip (+ i 1))
-	      (let word ((i i))
-		(if (and (< i n) (symbol-char? (string-ref buf i)))
-		    (word (+ i 1))
-		    i))))))
+      (let skip ((i pos))
+	(if (and (< i (string-length buf)) (not (symbol-char? (string-ref buf i))))
+	    (skip (+ i 1))
+	    (token-end buf i))))
 
     (define (vertical! delta)
       ;; Move up or down a line inside BUF; #f if there is no such line.
@@ -1292,50 +1251,50 @@
 	  (complete-name!)))
 
     (define (complete-name!)
-      (let* ((start (let loop ((i pt))
-		      (if (and (> i 0) (symbol-char? (string-ref buf (- i 1))))
-			  (loop (- i 1))
-			  i)))
+      (let* ((start (token-start buf pt))
 	     (prefix (substring buf start pt)))
 	(if (string=? prefix "")
 	    (insert! "  ")
-	    (let ((names (completions prefix)))
-	      (cond ((null? names) #f)
-		    ((null? (cdr names))
-		     (insert! (string-tail (car names) (string-length prefix))))
-		    (else
-		     (let ((common (common-prefix names)))
-		       (if (> (string-length common) (string-length prefix))
-			   (insert! (string-tail common (string-length prefix)))
-			   (if (eqv? last-key #\tab)
-			       (list-names! names))))))))))
+	    (complete-from! prefix (completions prefix)
+			    (lambda (name)
+			      (insert! (string-tail name (string-length prefix))))))))
 
     ;; In a string: a file name, in the directory typed so far (or the
-    ;; working directory).
+    ;; working directory).  FROM is where its last part starts in BUF, after
+    ;; the last / or \\ (an escaped backslash).
     (define (complete-file-name!)
       (let* ((open (let loop ((i (- pt 1)))
 		     (if (and (char=? (string-ref buf i) #\")
 			      (not (eq? 'string (car (scan buf i)))))
 			 i
 			 (loop (- i 1)))))
-	     (typed (string-unescape (substring buf (+ open 1) pt)))
-	     (split (let loop ((i (string-length typed)))
-		      (if (or (= i 0) (memv (string-ref typed (- i 1)) '(#\/ #\\)))
-			  i
-			  (loop (- i 1)))))
-	     (prefix (string-tail typed split))
-	     (names (file-name-completions (string-head typed split) prefix)))
-	(define (put! name)		;in place of the typed prefix
-	  (delete-range! (- pt (string-length prefix)) pt)
-	  (insert! (string-escape name)))
-	(cond ((null? names) #f)
-	      ((null? (cdr names)) (put! (car names)))
-	      (else
-	       (let ((common (common-prefix names)))
-		 (if (> (string-length common) (string-length prefix))
-		     (put! common)
-		     (if (eqv? last-key #\tab)
-			 (list-names! names))))))))
+	     (from (let loop ((i (+ open 1)) (from (+ open 1)))
+		     (cond ((>= i pt) from)
+			   ((char=? (string-ref buf i) #\/) (loop (+ i 1) (+ i 1)))
+			   ((char=? (string-ref buf i) #\\)
+			    (if (and (< (+ i 1) pt)
+				     (char=? (string-ref buf (+ i 1)) #\\))
+				(loop (+ i 2) (+ i 2))
+				(loop (+ i 2) from)))
+			   (else (loop (+ i 1) from)))))
+	     (prefix (string-unescape (substring buf from pt))))
+	(complete-from! prefix
+			(file-name-completions
+			 (string-unescape (substring buf (+ open 1) from))
+			 prefix)
+			(lambda (name)
+			  (delete-range! from pt)
+			  (insert! (string-escape name))))))
+
+    ;; NAMES all start with PREFIX: PUT! puts their common start in its
+    ;; place; if that adds nothing, a second Tab lists them.
+    (define (complete-from! prefix names put!)
+      (if (pair? names)
+	  (let ((common (common-prefix names)))
+	    (cond ((or (null? (cdr names))
+		       (> (string-length common) (string-length prefix)))
+		   (put! common))
+		  ((eqv? last-key #\tab) (list-names! names))))))
 
     (define (list-names! names)
       (render! #f)
@@ -1398,14 +1357,13 @@
 
     ;; -- the key loop --
 
-    (define (newline! #!optional sent?)
+    (define (newline! sent?)
       ;; SENT?: the break came in sent text, which has its own indentation.
       (insert! (string #\newline))
-      (if (not (or (and (not (default-object? sent?)) sent?)
-		   (char-ready? port)))	;typed, not pasted: indent
+      (if (not (or sent? (char-ready? port)))   ;typed, not pasted: indent
 	  (insert! (make-string (indentation buf (- pt 1)) #\space))))
 
-    (define (enter! #!optional sent?)
+    (define (enter! sent?)
       (case (classify buf)
 	((complete)
 	 (add-history! buf)
@@ -1428,11 +1386,11 @@
 		      ;; A pasted CR LF is one line break.
 		      (if (and (char-ready? port) (eqv? (peek-char port) #\newline))
 			  (read-char port))
-		      (enter!))
+		      (enter! #f))
 		     ((char=? key #\newline)
 		      ;; Typed (Ctrl-J, or Ctrl-Enter in some terminals): a new
 		      ;; line.  In pasted or sent text (vim-slime sends LF): Enter.
-		      (if in-burst? (enter! #t) (begin (newline!) #f)))
+		      (if in-burst? (enter! #t) (begin (newline! #f) #f)))
 		     ((char=? key #\tab)
 		      (if (char-ready? port)	;pasted: keep it as text
 			  (insert! (string #\tab))
@@ -1443,7 +1401,6 @@
 		      #f)
 		     ((= code 1) (set! pt (line-start buf pt)) #f)
 		     ((= code 5) (set! pt (line-end buf pt)) #f)
-		     ((= code 2) (set! pt (max 0 (- pt 1))) #f)
 		     ((= code 6) (set! pt (min (string-length buf) (+ pt 1))) #f)
 		     ((= code 16) (do-key! 'up))
 		     ((= code 14) (do-key! 'down))
@@ -1451,7 +1408,7 @@
 		      (cond ((string=? buf "")
 			     (set-text! "(exit)" 6)
 			     (finish! buf))
-			    (else (delete-range! pt (+ pt 1)) #f)))
+			    (else (do-key! 'delete))))
 		     ((= code 11)
 		      (let ((e (line-end buf pt)))
 			(set! kill (substring buf pt (if (= e pt) (min (+ e 1) (string-length buf)) e)))
@@ -1475,7 +1432,7 @@
 		     (else (insert! (string key)) #f))))
 	    (else
 	     (case key
-	       ((newline) (newline!) #f)
+	       ((newline) (newline! #f) #f)
 	       ((show-parameters) (show-hint!) #f)
 	       ((left) (set! pt (max 0 (- pt 1))) #f)
 	       ((right) (set! pt (min (string-length buf) (+ pt 1))) #f)
@@ -1515,20 +1472,18 @@
 	   ;; A key read with no redraw since the one before, or within
 	   ;; 30 ms of it, came in a burst: pasted or sent, not typed.
 	   (let loop ((rendered? #t) (previous-time (real-time-clock)))
-	     (let* ((key (begin (trace "read-key") (read-key port)))
+	     (let* ((key (read-key port))
 		    (now (real-time-clock)))
 	       (set! in-burst? (or (not rendered?) (< (- now previous-time) 30)))
-	       (set! hint #f)		;shown until the next key
-	       (let ((result (begin (trace "key" (if (char? key) (char->integer key) key)
-					   (if in-burst? "burst" ""))
-				    (do-key! key))))
+	       (set! hint #f)           ;shown until the next key
+	       (trace "key" (if (char? key) (char->integer key) key)
+		      (if in-burst? "burst" ""))
+	       (let ((result (do-key! key)))
 		 (set! last-key key)
 		 (or result
-		     (begin
-		       (trace "char-ready?")
-		       (if (char-ready? port)
-			   (loop #f now)
-			   (begin (trace "render") (render! #t) (loop #t now)))))))))))))
+		     (if (char-ready? port)
+			 (loop #f now)
+			 (begin (render! #t) (loop #t now))))))))))))
      (lambda ()
        ;; Left by ^G, an error, ...: put the cursor below the input.
        (if (not done?)
@@ -1557,10 +1512,7 @@
 	(and (pair? stack)
 	     (or (name-from (+ (car stack) 1))
 		 (loop (cdr stack)))))
-      (name-from (let loop ((i pos))
-		   (if (and (> i 0) (symbol-char? (string-ref text (- i 1))))
-		       (loop (- i 1))
-		       i)))))
+      (name-from (token-start text pos))))
 
 ;; What to show for NAME in ENV: its parameters, if it is a procedure.
 (define (parameter-hint name env)
@@ -1609,17 +1561,16 @@
 
 ;;;; Completion candidates
 
+(define (bound-names env)               ;in ENV and its ancestors, with repeats
+  (append (environment-bound-names env)
+	  (if (environment-has-parent? env)
+	      (bound-names (environment-parent env))
+	      '())))
+
 (define (completions prefix)
-  (let loop ((env (nearest-repl/environment)) (acc '()))
-    (let ((acc
-	   (fold-left (lambda (acc name)
-			(let ((s (symbol->string name)))
-			  (if (string-prefix? prefix s) (cons s acc) acc)))
-		      acc
-		      (environment-bound-names env))))
-      (if (environment-has-parent? env)
-	  (loop (environment-parent env) acc)
-	  (dedupe (sort acc string<?))))))
+  (dedupe (sort (filter (lambda (s) (string-prefix? prefix s))
+			(map symbol->string (bound-names (nearest-repl/environment))))
+		string<?)))
 
 ;; The names in directory DIR (as typed: relative to the working
 ;; directory) that start with PREFIX, ignoring case on Windows; a
@@ -1685,17 +1636,8 @@
 ;;;; History file
 
 (define (history-pathname)
-  (let ((v (get-environment-variable "MITSCHEME_REPL_HISTORY")))
-    (if (and v (not (string=? v "")))
-	v
-	(user-data-file "repl-history"))))
-
-(define (quietly thunk)
-  (call-with-current-continuation
-   (lambda (k)
-     (bind-condition-handler (list condition-type:error)
-	 (lambda (condition) condition (k #f))
-       thunk))))
+  (or (env-value "MITSCHEME_REPL_HISTORY")
+      (user-data-file "repl-history")))
 
 (define (escape-entry s)
   (call-with-output-string

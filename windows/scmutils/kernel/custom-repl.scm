@@ -117,15 +117,11 @@ USA.
 	  (lambda (condition) condition (k #f))
 	(lambda ()
 	  (let ((lines
-		 (call-with-input-string
-		     (with-output-to-string
-		       (lambda () (2d-show-expression val)))
-		   (lambda (in)
-		     (let loop ()
-		       (let ((line (read-line in)))
-			 (if (eof-object? line)
-			     '()
-			     (cons (string-trim-right line) (loop)))))))))
+		 (map string-trim-right
+		      (burst-string (with-output-to-string
+				      (lambda () (2d-show-expression val)))
+				    #\newline
+				    #f))))
 	    ;; Without the blank lines it puts around the picture.
 	    (reverse (drop-blank (reverse (drop-blank lines))))))))))
 
