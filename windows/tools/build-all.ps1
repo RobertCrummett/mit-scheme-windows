@@ -102,7 +102,8 @@ Step 'scmutils'
 # The package: the program (also as mechanics.exe, whose name makes it
 # start scmutils), and the library as an installation has it: compiled
 # code, debugging information and package descriptions, without the
-# sources and intermediate files.
+# sources and intermediate files; but scmutils (in mechanics.com) as its
+# sources, for (source 'name).
 Step 'package'
 $dist = Join-Path $BuildDir "dist\$PackageName"
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
@@ -113,8 +114,9 @@ foreach ($file in 'all.com', 'mechanics.com', 'optiondb.scm') {
   Copy-Item (Join-Path $lib $file) (Join-Path $dist 'lib')
 }
 $keep = '*.com', '*.bci', '*-w32.pkd', '*.comld', '*.bcild'
-Get-ChildItem -Directory $lib | Where-Object { $_.Name -ne 'scmutils' } | ForEach-Object {
-  Get-ChildItem -Recurse -File -Path $_.FullName -Include $keep | ForEach-Object {
+Get-ChildItem -Directory $lib | ForEach-Object {
+  $include = if ($_.Name -eq 'scmutils') { '*.scm' } else { $keep }
+  Get-ChildItem -Recurse -File -Path $_.FullName -Include $include | ForEach-Object {
     $to = Join-Path (Join-Path $dist 'lib') ($_.FullName.Substring($lib.Length + 1))
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item $_.FullName $to

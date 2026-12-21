@@ -22,7 +22,10 @@ The branch `windows` starts at upstream's tag `release-12.1`.
 - `src/runtime/` : the Win32 runtime files upstream removed in 2022
   (`ntprm.scm`, `dos-pathname.scm`, `ntgraph.scm`), brought up to 12.1,
   and their entries in `runtime.pkg`.  Directory listing is Unix's
-  `unxdir.scm`.
+  `unxdir.scm`.  One upstream bug fixed in `string.scm`:
+  `string-search-forward` (and `-backward`, `-all`) checked the start
+  index against the caller's optional end, so a start other than 0
+  failed without an end.
 - `tests/check.scm` : leaves out `ffi/test-ffi` on Windows (no FFI).
 - `windows/build.cmd` : the one command a user runs.
 - `windows/microcode/` : the CMake build, Windows `config.h`, the
@@ -30,7 +33,9 @@ The branch `windows` starts at upstream's tag `release-12.1`.
 - `windows/repl/` : the REPL line editor (`line-edit.scm`), built into
   every band by `install.scm`.
 - `windows/scmutils/` : scmutils files changed for Windows, and
-  `windows.scm`, loaded into the scmutils band.
+  `windows.scm`, loaded into the scmutils band (frame sizes, the mouse,
+  and `(source 'name)`, which searches scmutils' sources: the package
+  has them in `lib\scmutils`).
 - `windows/dist/README.txt` : the package's README (CRLF).
 - `windows/tools/` : the build and test scripts, below.
 - `build/` (ignored) : everything the build makes.

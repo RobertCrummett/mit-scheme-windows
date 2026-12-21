@@ -1374,7 +1374,7 @@ USA.
       (if (fix:= 0 pend)
 	  (error:bad-range-argument pend caller))
       (let* ((tend (fix:end-index end (string-length text) caller))
-	     (tstart (fix:start-index start end caller)))
+	     (tstart (fix:start-index start tend caller)))
 	(if (fix:< pend kmp-pattern-min)
 	    (naive pattern pend text tstart tend)
 	    (kmp pattern pend text tstart tend))))))

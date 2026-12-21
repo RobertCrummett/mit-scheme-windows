@@ -12,10 +12,11 @@
 ;;; Shift-Enter where the terminal tells it apart) always starts a new
 ;;; line.  Up/Down move between lines and through history.  Left/Right,
 ;;; Home/End, Ctrl-Left/Right, Ctrl-A/E/B/F/P/N, Backspace, Delete,
-;;; Ctrl-K/U/W/Y (kill/yank), Tab completes names (file names inside a
+;;; Ctrl-K/W/Y (kill/yank), Tab completes names (file names inside a
 ;;; string), Shift-Tab shows the parameters of the call being typed,
 ;;; Ctrl-R searches history, Ctrl-L redraws, Ctrl-D on an empty line asks
-;;; to exit.  Ctrl-C and Ctrl-G keep their MIT meanings.
+;;; to exit.  Ctrl-C, Ctrl-G and Ctrl-U keep their MIT meanings (the
+;;; microcode takes them as interrupts before the editor sees them).
 ;;;
 ;;; Line breaks inside pasted or sent text (vim-slime sends LF) act like
 ;;; Enter, so sent code runs form by form; a line break typed on its own
@@ -1455,11 +1456,6 @@
 		      (let ((e (line-end buf pt)))
 			(set! kill (substring buf pt (if (= e pt) (min (+ e 1) (string-length buf)) e)))
 			(delete-range! pt (+ pt (string-length kill)))
-			#f))
-		     ((= code 21)
-		      (let ((s (line-start buf pt)))
-			(set! kill (substring buf s pt))
-			(delete-range! s pt)
 			#f))
 		     ((= code 23) (do-key! 'backward-kill-word))
 		     ((= code 25) (insert! kill) #f)

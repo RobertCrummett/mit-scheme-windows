@@ -30,6 +30,11 @@ In mechanics.exe:
   (define win (frame 0 10 -1.5 1.5))
   (plot-function win (lambda (t) (cos t)) 0 10 .01)
 
+  (source 'Lagrange-equations)    ; how scmutils defines it
+
+scmutils' source files are in lib\scmutils; (source 'name) shows the
+definition of any of its procedures, with the file and line.
+
 Graphics windows keep their pictures when covered or resized, and do
 not take the keyboard from the console.  Closing one hides it; the next
 (graphics-clear win) shows it again.
@@ -56,7 +61,7 @@ In a console, the REPL has a line editor:
   Tab              completes a name, or a file name inside a string;
                    Shift-Tab shows a procedure's parameters
   Ctrl-R           searches earlier inputs
-  Ctrl-C, Ctrl-G   interrupt, as in MIT Scheme
+  Ctrl-C, Ctrl-G   interrupt, as in MIT Scheme (Ctrl-U: up a level)
   Ctrl-D           on an empty line, offers to exit
 
 Input, values and errors are coloured (NO_COLOR=1 turns colours off).
