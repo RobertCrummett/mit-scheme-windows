@@ -181,6 +181,11 @@ A clone made with Git's default `core.autocrlf=true` builds:
 `.gitattributes` checks text out with LF, and make-lib.ps1 ignores line
 endings anyway.  Tested from a fresh clone in a long path: 79 s.
 
+On x86-64 Linux (LP64), `tools/check-lp64.sh` builds the release's
+microcode and this branch's side by side and runs the tests with each:
+the same 14 compiler warnings, and 96 of 96 test files pass with both
+(2026-12-20, in WSL Ubuntu 24.04, GCC 13).
+
 ## Known gaps
 
 - `ntgui.c` still has the old GUI's foreign-function primitives
