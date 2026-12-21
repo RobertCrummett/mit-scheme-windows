@@ -1,200 +1,193 @@
-# MIT/GNU Scheme on native Windows: working notes
+# Maintaining the Windows port
 
-Unofficial port of MIT/GNU Scheme 12.1 (x86-64 native code) and scmutils
-to 64-bit Windows, without Cygwin, MSYS or X11.  Started 2026-12-20 for
-the SICM reader in `C:\Users\rncru\sicm`; meant for public release later.
+MIT/GNU Scheme 12.1 (native x86-64 code) and scmutils, built for 64-bit
+Windows with no Cygwin, MSYS or X11.  The package is a folder to unzip:
+`mit-scheme.exe` and `mechanics.exe` run in any terminal, and plots open
+ordinary windows.  Building needs a C compiler (MSVC or MinGW-w64 GCC),
+CMake and Ninja; everything else is downloaded from MIT by the build.
 
-## Goals (from the user)
+This is an unofficial community port, not a release of MIT or of the GNU
+Project.  MIT/GNU Scheme and scmutils are GPL: a public copy must carry
+the licences, the sources of what it ships, and a list of changes (this
+branch's history against `release-12.1`).  Never ship the book (*SICM*)
+or its text; link to the authors' HTML edition instead.
 
-- **Using it**: unzip and run `mechanics.exe` (scmutils) or
-  `mit-scheme.exe` in any terminal.  No installer, no DLLs, no Cygwin, no
-  X server.  Plotting opens ordinary Windows windows.
-- **Building it**: as few dependencies as possible.  A C compiler only:
-  MinGW-w64 GCC or MSVC, both must work.  As with upstream's x86-64
-  distribution, the source release ships compiled Scheme files, so a
-  build needs no m4, Python or pre-installed MIT Scheme.  Aim for a plain
-  `build.cmd` next to CMake.
-- Developers who change Scheme code need a working MIT Scheme to
-  recompile it: the Windows build itself, once it exists.
+## Layout
 
-## Repository layout
+The branch `windows` starts at upstream's tag `release-12.1`.
 
-This is a clone of upstream (remote `upstream` = savannah, fetch only),
-branch `windows` from tag `release-12.1`.  No remote of our own yet (user:
-keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
-
-- `windows/build.cmd` : builds and packages everything (`tools/build-all.ps1`).
-- `windows/microcode/` : CMake build, Windows `config.h`, generated
-  assembly (`gen-cmpauxmd.sh` regenerates it with any m4), the
-  application manifest and version resource.
-- `windows/tools/` : `build.ps1` (Idle-priority microcode build + error
-  summary), `make-lib.ps1`, `make-bands.ps1`, `make-mechanics.ps1` (the
-  Scheme side, below), `run.ps1` (run the exe for a test), `ptytest.c`
-  (drive it in a pseudoconsole, optionally on a private desktop, and
-  capture graphics windows), `llp64.py` (the one-off long -> intptr_t
-  rewriter; kept for review and for porting later upstream releases).
-- `windows/repl/` : the REPL line editor built into the bands.
+- `src/microcode/` : upstream's microcode, made LLP64-clean, with the
+  Win32 layer (`nt*.c`, `prnt*.c`) brought to x86-64.
+- `src/runtime/` : the Win32 runtime files upstream removed in 2022
+  (`ntprm.scm`, `ntdir.scm`, `dos-pathname.scm`, `ntgraph.scm`, ...),
+  brought up to 12.1, and their entries in `runtime.pkg`.
+- `tests/check.scm` : leaves out `ffi/test-ffi` on Windows (no FFI).
+- `windows/build.cmd` : the one command a user runs.
+- `windows/microcode/` : the CMake build, Windows `config.h`, the
+  assembly interface (generated, committed), manifest, version resource.
+- `windows/repl/` : the REPL line editor (`line-edit.scm`), built into
+  every band by `install.scm`.
 - `windows/scmutils/` : scmutils files changed for Windows, and
-  `windows.scm` (settings loaded into the scmutils band).
-- `windows/dist/` : the package's README.
-- `build/` (ignored) : build trees.  `build/cygwin-lp64/` is the LP64
-  regression check (see below).
-- `ref/` (ignored) : reference material.
+  `windows.scm`, loaded into the scmutils band.
+- `windows/dist/README.txt` : the package's README (CRLF).
+- `windows/tools/` : the build and test scripts, below.
+- `build/` (ignored) : everything the build makes.
 
-## History of the branch
+## How the build works
 
-1. Revert of upstream 3cd11ff49 (2022-09-10, "Eliminate win32 support
-   from runtime and a few other places"): restores runtime `ntprm.scm`,
-   `ntdir.scm`, `dos-pathname.scm`, `win32-registry.scm`, the `src/win32`
-   package (FFI + `graphics.scm`, the `'win32` graphics device scmutils
-   uses) and `etc/windows` build scripts.  The microcode `nt*.c` files were
-   never removed (last maintained around 2018).
-2. The Cygwin-native patch from the sicm project: `WIN64_ABI` in
-   `cmpauxmd/x86-64.m4`, Cygwin trap delivery, fasdump fix.
-3. CMake build skeleton.
-4. LLP64 cleanup: `long` -> `intptr_t` in the shared microcode.
-5. Win32 fixes, ongoing.
+`windows\build.cmd [-Toolchain auto|msvc|mingw]` runs
+`tools/build-all.ps1`, which runs each step as a child process with its
+output in `build\logs\<step>.log`; a failing step shows the log's end.
+`common.ps1` holds what the steps share (versions, download hashes,
+toolchain detection, `Invoke-Program`).
 
-## Key findings
+1. **microcode** (`build.ps1`): CMake and Ninja in `build\<toolchain>`.
+   `auto` takes Visual Studio's compiler if vswhere finds one (no
+   developer prompt needed), else GCC on PATH.  `findprim` makes the
+   primitive table from a list file (a command line with every source
+   path passes cmd's 8191-character limit).
+2. **sources**: MIT's x86-64 binary release and the scmutils source,
+   downloaded to `build\downloads`, checked against SHA-256, unpacked
+   into `build\sources`.  Windows' tar cannot make the tarball's symbolic
+   links without privileges; the build skips them and copies the six
+   under `src/compiler` it needs.
+3. **library** (`make-lib.ps1`): `build\lib` gets the release's compiled
+   files, and the runtime files this branch adds or changes are compiled
+   there, with the `*-w32.pkd` package sets.  The compiler is MIT's own
+   Unix band (`lib/all.com` from the release), run on the new Windows
+   microcode with `MITSCHEME_UNIX_BAND=1`, which makes the microcode say
+   "unix".  That band needs paths in the form `/Users/...`:
+   drive-relative to Windows, absolute to the Unix runtime.
+4. **bands** (`make-bands.ps1`): the native microcode cold-loads the
+   runtime (`runtime.com`), then adds the compiler, sf and the line
+   editor (`all.com`).
+5. **scmutils** (`make-mechanics.ps1`): compiles scmutils from source
+   (MIT's binary tarball has only a Unix band) and saves
+   `mechanics.com`.  MIT's tarballs lack `kernel/ghelper.scm` and
+   `solve/solve.scm` (links in MIT's tree); MIT's band shows they are
+   `ghelper-pro.scm` and `nnsolve.scm`.  `kernel/custom-repl.scm` needs
+   Edwin when it loads; `windows/scmutils/` has a changed copy, applied
+   only if the original's hash matches.
+6. **package**: `build\dist\mit-scheme-12.1-windows-x86-64` and its zip.
 
-- **LLP64** was the main blocker: `typedef unsigned long SCHEME_OBJECT`.
-  Done by `llp64.py` (see that commit message).  Verified neutral on LP64:
-  Cygwin rebuild gives byte-identical objects except the two intended.
-  Re-run that check after touching shared files:
-  `build/cygwin-lp64/microcode` is a copy of the sicm Cygwin build tree;
-  copy the sources in, `make scheme` under `.cygwin\bin\bash.exe` (PATH
-  /usr/bin, nice 19), compare `*.o` with `../microcode-old`.
-- **Cross-file type mismatches** are real bugs on LLP64 (a `long *` in one
-  file, `uintptr_t *` in another).  `build.ps1 -Check` builds with LTO and
-  `-Werror=lto-type-mismatch`; run it after changing declarations.  It
-  found the bug that corrupted `Free` on the first cold load
-  (`OS_syscall_names`).
-- **Traps**: a vectored exception handler (`nttrap.c`) moves a fault on
-  Scheme's thread to a trampoline that runs uxtrap.c's recovery.  MinGW
-  needs `__USE_MINGW_SETJMP_NON_SEH` (config.h) so longjmp does not unwind
-  through SEH.  `MITSCHEME_TRAP_DEBUG=1` reports traps and Win32 errors.
-- **Console** (`ntconsole.c`): a console program with `main`.  A thread
-  reads standard input into a queue; a console is in raw VT mode with a
-  small line discipline for cooked mode; pipes pass through.  The old
-  GUI terminal window (`ntscreen.c`) is not used.
-- **Interrupts from other threads** (timer, console reader, Ctrl-C) must
-  suspend Scheme's thread while they change the interrupt registers
-  (`OS_grab_interrupt_registers`, nttop.c): compiled code changes the
-  interrupt mask and MemTop without the lock, as on Unix where requests
-  come from signal handlers on the same thread.  Without this, a stale
-  MemTop sends compiled code into the interrupt path with no interrupt
-  pending: "Illegal interrupt: 65536".
-- **Compiled code is OS-independent**: the x86-64 dist's `.com` files load
-  unchanged under the native microcode.  Only the Windows runtime files
-  and the `nt` package sets (`*-w32.pkd`) have to be made.
-- **Runtime files restored from 9.2** missed 12.1 changes made only to
-  their unix siblings: boot initialization (`add-boot-init!`,
-  `define-deferred`), the removal of `string-for-primitive`, SRFI 112.
-- **Symbolic links** in MIT's tarball (`compiler/machine`, `lib/*`, ...)
-  cannot be made by Windows' tar without privileges; make-lib.ps1 copies
-  their targets.  Cygwin's symlinks are reparse points Windows cannot open
-  (`ERROR_CANT_ACCESS_FILE`), now read from their directory entry.
-- **MIT's Unix band runs on the Windows microcode** well enough to be the
-  build's host: see below.  What it needed: `MITSCHEME_UNIX_BAND=1` (the
-  microcode says "unix"); paths as `/Users/...` (drive-relative for
-  Windows, absolute for the Unix runtime; `HOME` and `TMPDIR` too); the
-  Unix primitives Windows can provide (prntenv.c, prntfs.c); the polling
-  interrupt handler installed in every fixed-objects vector (hooks.c).
-- **Graphics** (`ntgraph.c`, `runtime/ntgraph.scm`): device type `win32`.
-  Scheme draws into an off-screen bitmap per window; a microcode thread
-  owns the windows and repaints them from it, so pictures survive covering
-  and resizing while Scheme computes.  Windows never take the focus.
-- **Floating point**: the microcode's own C99 environment
-  (`cmpintmd/x86-fenv.c`, x87 and SSE through cmpauxmd), not the C
-  library's: config.h claims no `fenv.h`.  MinGW-w64's `fesetenv` ignores
-  MXCSR (saved environments and `FE_DFL_ENV` did not restore trap masks);
-  the Microsoft library's `fenv_t` is its own format.  A trap on the
-  Scheme thread is Scheme's even inside a DLL (msvcrt's math); the handler
-  clears the flags in both copies of MXCSR and a pending x87 exception.
-  MinGW's libm raises no flags for its special cases (`log 0`, `exp`
-  overflow, `sin` of infinity): 24 upstream tests fail with MinGW, none
-  with MSVC.  MinGW's `fma` is inexact, so that build uses `fma.c`.
-- **MSVC**: `cmpauxmd-x86-64.asm` is translated from the `.s` file by
-  `tools/gas-to-masm.py`; `tools/check-masm.ps1` proves them the same
-  code (both linked by GNU ld, disassembly compared).  setjmp: the
-  library's longjmp unwinds (SEH) when the buffer names a frame, so
-  config.h zeroes `Frame` after setjmp.  MSVC deletes stores through a
-  pointer it can trace to a dying local: nttrap.c passes the trampoline
-  frame's address through a volatile.  `src/microcode/ntutl` must not be
-  on the include path (1990s `float.h`/`limits.h`).  The C runtime is
-  linked in (/MT).
-- **Timers**: `ntscreen.h` chose WM_TIMER timers, run by the old GUI
-  terminal's window; with no such window none fired (sleeps never
-  returned, threads were never preempted).  Now the timer thread's 50 ms
-  polling interrupt ticks them (`low_level_timer_tick`).
-- **scmutils**: MIT's tarballs (binary and `scmutils-src-*`, all releases)
-  lack `kernel/ghelper.scm` and `solve/solve.scm`, symbolic links in MIT's
-  tree.  MIT's own band shows they are `ghelper-pro.scm` and
-  `nnsolve.scm`.  The binary tarball has no `.com` files (only the Unix
-  band), so scmutils is compiled from source.  `kernel/custom-repl.scm`
-  needs Edwin at load time; `windows/scmutils/` has the changed copy.
-- `cmpauxmd/x86-64.m4` has an unfinished `WIN32` mode (Intel syntax for
-  MASM).  MinGW uses the GNU-syntax output; MSVC will need MASM output (or
-  clang's assembler): to do.
-- File positions in `ntfile.c` are 32-bit (`SetFilePointer`): fix with
-  `SetFilePointerEx`.
+Compiled Scheme is OS-independent: the release's `.com` files load
+unchanged under the Windows microcode, so only the files above are
+compiled.  A step is one `(begin ...)` on standard input: at the end of
+input Scheme exits with code 14 if it is in an error REPL, else 0.
 
-## Bootstrapping the Scheme side
+PowerShell 5.1 (the one in Windows) is the target for the scripts.  Its
+traps: `$input` is an automatic variable; native stderr under
+`ErrorActionPreference=Stop` throws; `Start-Process -ArgumentList` does
+not quote; .NET adds a byte-order mark to a child's input when the
+console code page is 65001.  `Invoke-Program` deals with the last three.
 
-`windows\build.cmd` does all of this; by hand:
+## Design notes
 
-1. `make-lib.ps1 -Tarball mit-scheme-12.1-x86-64.tar.gz`: unpacks MIT's
-   release, copies its compiled files and this branch's new or changed
-   runtime files (those that differ from the release's and are named in
-   runtime.pkg), and runs the release's Unix band on the Windows
-   microcode to compile them and write the `*-w32.pkd` package sets.  No
-   Scheme but the one being built, no Cygwin.
-2. `make-bands.ps1`: the native microcode cold-loads the runtime
-   (`runtime.com`), then loads compiler, sf and the line editor
-   (`all.com`).
-3. `make-mechanics.ps1 -Scmutils <scmutils-src>`: compiles scmutils and
-   saves `mechanics.com`.
-4. `build-all.ps1` packages `build\dist\mit-scheme-12.1-windows-x86-64`
-   and its zip.
+**LLP64.**  Upstream assumes `long` holds a pointer (`typedef unsigned
+long SCHEME_OBJECT`).  The shared microcode now uses `intptr_t` and
+`uintptr_t`; the commit "microcode: keep Scheme objects in
+intptr_t/uintptr_t, not long" says how it was done.  A `long *` in one
+file against a `uintptr_t *` in another is a real bug on Windows that
+the compiler cannot see: `build.ps1 -Check` (MinGW) builds with LTO and
+`-Werror=lto-type-mismatch`; run it after changing declarations.
 
-## Building (current state)
+**Traps** (`nttrap.c`): a vectored exception handler moves a fault on
+Scheme's thread to a trampoline that runs `uxtrap.c`'s recovery.  MinGW
+needs `__USE_MINGW_SETJMP_NON_SEH` (config.h) so `longjmp` does not
+unwind through SEH.  MSVC's `longjmp` unwinds when the buffer names a
+frame, so config.h zeroes `Frame` after `setjmp`; and nttrap.c passes the
+trampoline frame's address through a volatile, or MSVC deletes the
+stores.  `MITSCHEME_TRAP_DEBUG=1` reports traps and Win32 errors.
 
-    windows\build.cmd [-Toolchain auto|msvc|mingw] [-NoMechanics] [-NoZip]
-    powershell -File windows\tools\build.ps1 [-Toolchain auto|msvc|mingw] [-Clean] [-Check]
+**Console** (`ntconsole.c`): a console program with `main`.  A thread
+reads standard input into a queue.  A console is put in VT mode with a
+small line discipline for cooked mode; pipes and files pass through.
 
-`auto` takes Visual Studio's compiler when it is installed (found with
-vswhere; no developer prompt needed), else MinGW-w64 GCC on PATH.
+**Interrupts from other threads** (timer, console reader, Ctrl-C) suspend
+Scheme's thread while they change the interrupt registers
+(`OS_grab_interrupt_registers`, nttop.c).  Compiled code changes the
+interrupt mask and MemTop without a lock, which is safe on Unix because
+signal handlers run on the same thread.  Without the suspension a stale
+MemTop sends compiled code into the interrupt path with nothing pending
+("Illegal interrupt").  Scheme's timers are ticked by the timer thread's
+50 ms polling interrupt (`low_level_timer_tick`); the old WM_TIMER timers
+needed the GUI terminal window, which is gone.
 
-The upstream tests, after a build: `windows\tools\run-tests.ps1
-[-Toolchain ...] [-Test runtime/test-string]` (about 75 s; the log is
-`build\tests-<toolchain>.log`).  `tests\check.scm` leaves out
-`ffi/test-ffi` on Windows, which has no FFI.
+**Graphics** (`ntgraph.c`, `runtime/ntgraph.scm`, device type `win32`):
+Scheme draws into an off-screen bitmap per window; a microcode thread
+owns the windows and repaints them from the bitmap, so pictures survive
+covering and resizing while Scheme computes.
 
-MinGW-w64 GCC 13.2 (UCRT) from Strawberry Perl is on PATH on gauss; MSVC
-14.51 with ml64 and CMake/Ninja come with Visual Studio 18 (2026).
+**Floating point**: the microcode's own C99 environment
+(`cmpintmd/x86-fenv.c`), not the C library's (config.h claims no
+`fenv.h`): MinGW-w64's `fesetenv` ignores MXCSR, and Microsoft's `fenv_t`
+has its own format.  A trap on Scheme's thread is Scheme's even inside a
+DLL; the handler clears the flags in both copies of MXCSR and any pending
+x87 exception.  MinGW's libm raises no flags for its special cases
+(`log 0`, `exp` overflow, `sin` of infinity), and its `fma` is inexact
+(that build uses `fma.c`).  So MSVC is the better toolchain.
 
-Results (2026-12-20): with MSVC, 94 of 96 test files
-pass; the 9 failing tests in `test-process` and `test-syncproc` run
-`/bin/sh` or `cat`, or wait for Unix signals.  With MinGW, also
-`test-flonum-except` and `test-floenv` (its libm, above).
+**MSVC**: `cmpauxmd-x86-64.asm` is translated from the GNU `.s` file by
+`tools/gas-to-masm.py`.  `src/microcode/ntutl` must not be on the include
+path (its 1990s `float.h` and `limits.h`).  The C runtime is linked
+statically (/MT), so the package needs no DLLs.
 
-A clone made with Git's default `core.autocrlf=true` builds:
-`.gitattributes` checks text out with LF, and make-lib.ps1 ignores line
-endings anyway.  Tested from a fresh clone in a long path: 79 s.
+**File names**: the manifest sets the process code page to UTF-8, so the
+microcode reads and writes file names as UTF-8 (Windows 10 1903 or
+later).  The 12.1 runtime hands a string's characters below 256 to the
+microcode as bytes and makes strings from the bytes it gets back, so
+names that come from Windows (the working directory, environment
+variables, directory listings) round-trip, but a typed `"é"` reaches
+Windows as one Latin-1 byte.  The build scripts write non-ASCII paths as
+UTF-8 byte escapes (`ConvertTo-SchemeString`).  Upstream on Linux behaves
+the same way.
 
-On x86-64 Linux (LP64), `tools/check-lp64.sh` builds the release's
-microcode and this branch's side by side and runs the tests with each:
-the same 14 compiler warnings, and 96 of 96 test files pass with both
-(2026-12-20, in WSL Ubuntu 24.04, GCC 13).
+## Testing
+
+- `tools\run-tests.ps1 [-Toolchain msvc|mingw] [-Test runtime/test-string]`
+  runs upstream's tests with a built microcode and `build\lib` (about a
+  minute; log in `build\logs`).  Expected (MSVC): 94 of 96 test files
+  pass; `test-process` and `test-syncproc` run `/bin/sh` or `cat`, or
+  wait for Unix signals.  MinGW also fails `test-flonum-except` and
+  `test-floenv` (its libm, above).
+- `tools\build.ps1 -Toolchain mingw -Check`: the LTO type check above.
+- `tools\check-masm.ps1`: shows that the `.asm` and `.s` files are the same
+  code (both assembled and linked by GNU ld, disassembly compared).  Run it
+  after regenerating them.
+- `tools/check-lp64.sh`, on x86-64 Linux or WSL: builds the release's
+  microcode and this branch's side by side and runs the tests with both,
+  to show the shared changes are neutral on LP64.  Expected: the same
+  compiler warnings, and all 96 test files pass with both.
+- `tools/ptytest.c` drives `mit-scheme.exe` in a pseudoconsole, as a
+  terminal would, optionally on a private desktop (`-d name`) so that no
+  window appears on yours, and captures graphics windows to BMP files.
+  Build it with `cl /O2 ptytest.c gdi32.lib user32.lib` or `gcc -O2 -o
+  ptytest.exe ptytest.c -lgdi32 -luser32`.
+
+The REPL keeps its history and settings in `%APPDATA%\MIT-Scheme`; tests
+should set `MITSCHEME_REPL_HISTORY` and `MITSCHEME_REPL_SETTINGS` to
+scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
+
+## Updating and releasing
+
+- **New upstream release**: rebase `windows` onto the new tag (most
+  conflicts will be the LLP64 changes in the shared microcode).  Update
+  `$MitVersion` and the two downloads (URL and SHA-256) in `common.ps1`,
+  and `$originals` in `make-mechanics.ps1` if scmutils changed.  Then
+  build with both toolchains, run the tests, `-Check`, and
+  `check-lp64.sh`.
+- **Changed `cmpauxmd/x86-64.m4`**: run `windows/microcode/gen-cmpauxmd.sh`
+  (any m4), then `tools/gas-to-masm.py` for the `.asm`, then
+  `check-masm.ps1`.
+- **Before publishing**: set `$SourceUrl` in `common.ps1` (the package's
+  README names it as the source; the build warns while it is empty), and
+  build from a clean checkout so the README's commit is not `-dirty`.
 
 ## Known gaps
 
-- `ntgui.c` still has the old GUI's foreign-function primitives
-  (`CALL-FF`, `GET-HANDLE`, `REGISTER-CLASS`, ...), written for 32-bit
-  stdcall and `long` handles.  Only `src/win32` (not built) used them;
-  they are wrong on x86-64 and should not be called.
-- MSVC warns about 350 things, nearly all upstream conversions
-  (`C4244`, `C4267`, `C4018`) and deprecations; the pointer truncations
-  left are in `obstack_free`'s non-GCC macro (a discarded value) and the
-  ntgui.c primitives above.
-- No mouse input in graphics windows yet.
+- No mouse input in graphics windows.
+- No FFI (`ffi/test-ffi` is skipped); `ntgui.c`'s old foreign-function
+  primitives were written for 32-bit stdcall and must not be called.
+- Subprocesses run through `cmd.exe`; Unix commands are not there.
+- MSVC gives about 350 warnings, nearly all upstream's integer
+  conversions (C4244, C4267, C4018) and deprecations.
