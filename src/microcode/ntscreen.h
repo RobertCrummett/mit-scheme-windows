@@ -228,7 +228,12 @@ struct screen_write_char_s
 };
 
 /* Do user-level timer interrupts by using WM_TIMER.  */
+/* The old GUI terminal's message loop ran Scheme's timers.  The console
+   program has no such window: its timer thread's polling interrupt
+   ticks them instead (low_level_timer_tick, ntenv.c).  */
+#ifndef _WIN64
 #define USE_WM_TIMER
+#endif
 
 extern FILE * win32_trace_file;
 extern unsigned long win32_trace_level;
