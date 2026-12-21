@@ -61,6 +61,65 @@ int fedisableexcept(unsigned int excepts)
   return (old_excepts);
 }
 
+# elif defined (_WIN64)
+
+/* The SSE unit does Scheme's floating point, and the C code's; the
+   exception masks are bits 7-12 of its control register, in the
+   order of the status flags (bits 0-5).  MinGW's FE_ constants are
+   those flags, but the Microsoft C library's are not, so map them.  */
+
+#include <xmmintrin.h>
+
+static unsigned int
+fe_to_mxcsr (unsigned int excepts)
+{
+  return
+    (((excepts & FE_INVALID) ? 0x01 : 0)
+#ifdef FE_DENORMAL
+     | ((excepts & FE_DENORMAL) ? 0x02 : 0)
+#endif
+     | ((excepts & FE_DIVBYZERO) ? 0x04 : 0)
+     | ((excepts & FE_OVERFLOW) ? 0x08 : 0)
+     | ((excepts & FE_UNDERFLOW) ? 0x10 : 0)
+     | ((excepts & FE_INEXACT) ? 0x20 : 0));
+}
+
+static int
+mxcsr_to_fe (unsigned int flags)
+{
+  return
+    (((flags & 0x01) ? FE_INVALID : 0)
+#ifdef FE_DENORMAL
+     | ((flags & 0x02) ? FE_DENORMAL : 0)
+#endif
+     | ((flags & 0x04) ? FE_DIVBYZERO : 0)
+     | ((flags & 0x08) ? FE_OVERFLOW : 0)
+     | ((flags & 0x10) ? FE_UNDERFLOW : 0)
+     | ((flags & 0x20) ? FE_INEXACT : 0));
+}
+
+/* The exceptions whose traps are enabled (unmasked).  */
+int fegetexcept(void)
+{
+  return (mxcsr_to_fe ((~ ((_mm_getcsr ()) >> 7)) & 0x3f));
+}
+
+int feenableexcept(unsigned int excepts)
+{
+  unsigned int csr = (_mm_getcsr ());
+  int old_excepts = (mxcsr_to_fe ((~ (csr >> 7)) & 0x3f));
+  _mm_setcsr (csr & (~ ((fe_to_mxcsr (excepts)) << 7)));
+  return (old_excepts);
+}
+
+int fedisableexcept(unsigned int excepts)
+{
+  unsigned int csr = (_mm_getcsr ());
+  int old_excepts = (mxcsr_to_fe ((~ (csr >> 7)) & 0x3f));
+  _mm_setcsr (csr | ((fe_to_mxcsr (excepts)) << 7));
+  return (old_excepts);
+}
+
 # else
 
 // From http://www-personal.umich.edu/~williams/archive/computation/fe-handling-example.c
