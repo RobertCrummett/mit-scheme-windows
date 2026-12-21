@@ -42,9 +42,10 @@
 (define base-port-type #f)
 (define editor-port-type #f)
 
+(define trace-file #f)			;MITSCHEME_REPL_TRACE, read by install!
+
 (define (trace . items)
-  (define trace-file (get-environment-variable "MITSCHEME_REPL_TRACE"))
-  (if (and trace-file (not (string=? trace-file "")))
+  (if trace-file
       (call-with-append-file trace-file
 	(lambda (p)
 	  (for-each (lambda (x) (display x p) (write-char #\space p)) items)
@@ -54,12 +55,23 @@
   (let ((v (get-environment-variable name)))
     (and v (not (string=? v "")) (not (string=? v "0")))))
 
+;;; Both directions must be a terminal: not a pipe or a file, as with
+;;; input from a file or Emacs's run-scheme, and not a dumb terminal.
 (define (console-terminal? port)
-  (let ((channel (input-port-channel port)))
-    (and channel (channel-type=terminal? channel))))
+  (let ((in (input-port-channel port))
+	(out (output-port-channel port))
+	(term (get-environment-variable "TERM")))
+    (and in
+	 out
+	 (channel-type=terminal? in)
+	 (channel-type=terminal? out)
+	 (not (and term (string=? term "dumb"))))))
 
 (define (line-editor:install!)		;#t if the editor is (now) on
   (let ((port the-console-port))
+    (set! trace-file
+	  (let ((name (get-environment-variable "MITSCHEME_REPL_TRACE")))
+	    (and name (not (string=? name "")) name)))
     (cond
      ((and editor-port-type
 	   (eq? (textual-port-type port) editor-port-type))
@@ -95,6 +107,12 @@
 (environment-define system-global-environment 'line-editor
   (lambda (on?)
     (if on? (line-editor:install!) (begin (line-editor:uninstall!) #f))))
+
+;;; When a band starts: decide again, for this terminal and these
+;;; settings, even if the band was saved with the editor on.
+(define (line-editor:restart!)
+  (line-editor:uninstall!)
+  (line-editor:install!))
 
 ;;;; The prompt operation
 
@@ -900,8 +918,20 @@
 		((= vk 8) #\delete)
 		((and (= vk 9) (not (= 0 (bitwise-and cs #x10))))
 		 'show-parameters)		;Shift-Tab
+		((<= #xD800 uc #xDBFF)	;first half of a UTF-16 pair
+		 (set! pending-high-surrogate uc)
+		 'ignore)
+		((<= #xDC00 uc #xDFFF)
+		 (let ((high pending-high-surrogate))
+		   (set! pending-high-surrogate #f)
+		   (if high
+		       (integer->char
+			(+ #x10000 (* (- high #xD800) #x400) (- uc #xDC00)))
+		       'ignore)))
 		((> uc 0) (integer->char uc))
 		(else 'ignore))))))
+
+(define pending-high-surrogate #f)
 
 ;;;; The editor
 

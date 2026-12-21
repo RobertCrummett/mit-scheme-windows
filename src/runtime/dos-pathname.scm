@@ -71,7 +71,7 @@ USA.
   (call-with-values
       (lambda ()
 	(parse-device-and-path
-	 (map string-downcase
+	 (map ascii-downcase
 	      (expand-directory-prefixes
 	       (string-components string sub-directory-delimiters)))))
     (lambda (device components)
@@ -80,28 +80,38 @@ USA.
 	  (dos/make-pathname
 	   host
 	   device
-	   (let ((components (except-last-pair components)))
-	     (and (not (null? components))
-		  (simplify-directory
-		   (if (fix:= 0 (string-length (car components)))
-		       (cons 'absolute
-			     (if (and (pair? (cdr components))
-				      (fix:= 0
-					     (string-length
-					      (cadr components))))
-				 ;; Handle "\\foo\bar" notation here:
-				 ;; the "\\foo" isn't part of the
-				 ;; directory path.
-				 (cons (cadr components)
-				       (parse-directory-components
-					(cddr components)))
-				 (parse-directory-components
-				  (cdr components))))
-		       (cons 'relative
-			     (parse-directory-components components))))))
+	   (parse-directory (except-last-pair components) device)
 	   name
 	   type
 	   'unspecific))))))
+
+;;; Names from the system are UTF-8, one byte per character, so only
+;;; ASCII letters are folded: full Unicode case mapping would change
+;;; the bytes of any other letter, and the name would no longer exist.
+(define (ascii-downcase string)
+  (string-map (lambda (char)
+		(if (and (char<=? #\A char) (char<=? char #\Z))
+		    (char-downcase char)
+		    char))
+	      string))
+
+;;; COMPONENTS are the directory's parts, split at the separators.  An
+;;; empty first part makes it absolute.  Without a drive, a second empty
+;;; part means a UNC path, \\server\share\...: the directory keeps an
+;;; empty component before "server", which the printer turns back into
+;;; the two separators.  Other empty parts, from doubled separators, are
+;;; dropped, as on Unix.
+(define (parse-directory components device)
+  (and (pair? components)
+       (simplify-directory
+	(if (fix:= 0 (string-length (car components)))
+	    (cons 'absolute
+		  (if (and (not device)
+			   (pair? (cdr components))
+			   (fix:= 0 (string-length (cadr components))))
+		      (cons "" (parse-directory-components (cddr components)))
+		      (parse-directory-components (cdr components))))
+	    (cons 'relative (parse-directory-components components))))))
 
 (define (expand-directory-prefixes components)
   (let ((string (car components))
@@ -155,11 +165,10 @@ USA.
 	(else directory)))
 
 (define (parse-directory-components components)
-  (if (any (lambda (component)
-	     (fix:= 0 (string-length component)))
-	   components)
-      (error "Directory contains null component:" components))
-  (map parse-directory-component components))
+  (map parse-directory-component
+       (remove (lambda (component)
+		 (fix:= 0 (string-length component)))
+	       components)))
 
 (define (parse-directory-component component)
   (cond ((string=? ".." component) 'up)

@@ -3,9 +3,10 @@
 ;;; The editor (line-edit.scm, next to this file) goes into an environment
 ;;; of its own, extending the package that can see the console port's
 ;;; internals; only `line-editor' is added globally.  Whenever the band
-;;; starts, the editor switches itself on if the REPL is on a terminal
-;;; (not for piped input, --emacs or --batch-mode, nor with
-;;; MITSCHEME_PLAIN_REPL=1).  (line-editor #f) turns it off for the
+;;; starts, the editor decides again whether to be on: only when the
+;;; console's input and output are both a terminal (not a pipe or a
+;;; file, and not TERM=dumb), and not with --emacs, --batch-mode or
+;;; MITSCHEME_PLAIN_REPL=1.  (line-editor #f) turns it off for the
 ;;; session, (line-editor #t) on again.
 
 (let ((env (extend-top-level-environment
@@ -14,7 +15,7 @@
     (load (merge-pathnames "line-edit.scm"
 			   (directory-pathname (current-load-pathname)))
 	  env))
-  (let ((install! (environment-lookup env 'line-editor:install!)))
+  (let ((restart! (environment-lookup env 'line-editor:restart!)))
     (add-event-receiver! event:after-restore
       (lambda ()
 	;; Starting Scheme must not fail because of the editor.
@@ -22,4 +23,4 @@
 	  (lambda (k)
 	    (with-exception-handler
 		(lambda (condition) condition (k #f))
-	      install!)))))))
+	      restart!)))))))
