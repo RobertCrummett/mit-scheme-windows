@@ -5,7 +5,8 @@
 #
 # Needs a C compiler (common.ps1, Resolve-Toolchain).  MIT's x86-64
 # release and scmutils are downloaded once into build\downloads and
-# checked.  The steps, each a script in this folder:
+# checked; with them there, the build needs no internet connection.
+# The steps, each a script in this folder:
 #   build.ps1           the microcode, mit-scheme.exe
 #   make-lib.ps1        the library: the release's compiled code, and the
 #                       Windows runtime files compiled by its Unix band
@@ -23,13 +24,20 @@ $sources = Join-Path $BuildDir 'sources'
 
 function Step($text) { ''; "== $text" }
 
+# One of $Downloads in build\downloads, fetched if it is not there yet,
+# and checked.
 function Get-Download($download) {
   $path = Join-Path $downloadDir $download.File
   if (-not (Test-Path $path)) {
-    "downloading $($download.Url)"
+    Write-Host "downloading $($download.Url)"
     New-Item -ItemType Directory -Force $downloadDir | Out-Null
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri $download.Url -OutFile "$path.part"
+    try { Invoke-WebRequest -UseBasicParsing -Uri $download.Url -OutFile "$path.part" }
+    catch {
+      Remove-Item -Force -ErrorAction SilentlyContinue "$path.part"
+      throw ("could not download $($download.Url): $($_.Exception.Message)`n" +
+             "To build without the internet, put that file in $downloadDir.")
+    }
     Move-Item -Force "$path.part" $path
   }
   $hash = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLower()

@@ -46,6 +46,9 @@ compiles what Windows needs with Scheme itself, and makes
 two; the logs are in `build\logs`. `windows\tools\run-tests.ps1` then
 runs MIT Scheme's own tests.
 
+To build with no internet connection, put those two files in
+`build\downloads` first; the build then downloads nothing.
+
 Visual Studio is used when it is installed. It is the better choice:
 MinGW's math library does not raise IEEE floating-point exceptions in some
 special cases (`log 0`, overflow in `exp`, ...).

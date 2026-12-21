@@ -4,7 +4,8 @@ MIT/GNU Scheme 12.1 (native x86-64 code) and scmutils, built for 64-bit
 Windows with no Cygwin, MSYS or X11.  The package is a folder to unzip:
 `mit-scheme.exe` and `mechanics.exe` run in any terminal, and plots open
 ordinary windows.  Building needs a C compiler (MSVC or MinGW-w64 GCC),
-CMake and Ninja; everything else is downloaded from MIT by the build.
+CMake and Ninja; everything else is downloaded from MIT by the build
+(or put in `build\downloads` beforehand, to build offline).
 
 This is an unofficial community port, not a release of MIT or of the GNU
 Project.  MIT/GNU Scheme and scmutils are GPL: a public copy must carry
@@ -48,10 +49,11 @@ toolchain detection, `Invoke-Program`).
    primitive table from a list file (a command line with every source
    path passes cmd's 8191-character limit).
 2. **sources**: MIT's x86-64 binary release and the scmutils source,
-   downloaded to `build\downloads`, checked against SHA-256, unpacked
-   into `build\sources`.  Windows' tar cannot make the tarball's symbolic
-   links without privileges; the build skips them and copies the six
-   under `src/compiler` it needs.
+   downloaded to `build\downloads` (a failed download says what to put
+   there), checked against SHA-256, unpacked into `build\sources`.
+   Windows' tar cannot make the tarball's symbolic links without
+   privileges; the build skips them and copies the six under
+   `src/compiler` it needs.
 3. **library** (`make-lib.ps1`): `build\lib` gets the release's compiled
    files, and the runtime files this branch adds or changes are compiled
    there, with the `*-w32.pkd` package sets.  The compiler is MIT's own
