@@ -47,5 +47,6 @@ $errs | Select-Object -First $Show | ForEach-Object {
     "  " + $s.Substring(0, [Math]::Min(200, $s.Length))
 }
 $exe = Join-Path $bdir 'mit-scheme.exe'
-if ((Test-Path $exe) -and ((Get-Item $exe).LastWriteTime -ge $started)) { "built: $exe" }
-else { "NOT built (no new mit-scheme.exe)" }
+if ($errs.Count -gt 0 -or -not (Test-Path $exe)) { throw "the microcode did not build (log: $log)" }
+if ((Get-Item $exe).LastWriteTime -ge $started) { "built: $exe" }
+else { "up to date: $exe" }
