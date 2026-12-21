@@ -317,10 +317,59 @@ USA.
 (define (win32-graphics/set-window-name device name)
   ((ucode-primitive win32-graphics-set-title 2) (index device) (utf8 name)))
 
-(define (win32-graphics/save-bitmap device filename)
-  ((ucode-primitive win32-graphics-save-bitmap 2)
-   (index device)
-   (->namestring (merge-pathnames filename))))
+;;; Pictures: saved in the format the file name's extension names, or
+;;; put on the clipboard.  (A window's menu also has both.)
+(define (win32-graphics/save-image device filename)
+  (let ((pathname (merge-pathnames filename)))
+    (if (not (member (and (pathname-type pathname)
+			  (string-downcase (pathname-type pathname)))
+		     '("png" "bmp" "jpg" "jpeg" "gif" "tif" "tiff")))
+	(error "An image file's name ends in .png, .bmp, .jpg, .gif or .tif:"
+	       filename))
+    ((ucode-primitive win32-graphics-save-image 2)
+     (index device)
+     (utf8 (->namestring pathname)))))
+
+(define (win32-graphics/copy-image device)
+  ((ucode-primitive win32-graphics-copy-image 1) (index device)))
+
+;;;; Mouse
+
+;;; A button press, as the window's coordinates and the button: 0 (left),
+;;; 1 (middle, or Ctrl and left) or 2 (right), as with X.  The microcode
+;;; queues the presses; this waits for one.
+(define (win32-graphics/read-button device)
+  (let ((window (descriptor device)))
+    (let loop ()
+      (let ((press ((ucode-primitive win32-graphics-read-button 1)
+		    (window-index window))))
+	(cond ((vector? press)
+	       (values (virtual-x window (vector-ref press 0))
+		       (virtual-y window (vector-ref press 1))
+		       (vector-ref press 2)))
+	      (press
+	       (error "Window closed while waiting for a button press:"
+		      device))
+	      (else
+	       (sleep-current-thread 20)
+	       (loop)))))))
+
+(define (win32-graphics/discard-events device)
+  ((ucode-primitive win32-graphics-discard-buttons 1) (index device)))
+
+(define (virtual-x window x)
+  (let ((scale (window-x-scale window)))
+    (exact->inexact
+     (if (zero? scale)
+	 (window-x-left window)
+	 (+ (window-x-left window) (/ x scale))))))
+
+(define (virtual-y window y)
+  (let ((scale (window-y-scale window)))
+    (exact->inexact
+     (if (zero? scale)
+	 (window-y-top window)
+	 (- (window-y-top window) (/ y scale))))))
 
 (define (win32-graphics/ignore device . arguments)
   (declare (ignore arguments))
@@ -339,8 +388,10 @@ USA.
 	    (clear ,win32-graphics/clear)
 	    (close ,win32-graphics/close)
 	    (coordinate-limits ,win32-graphics/coordinate-limits)
+	    (copy-image ,win32-graphics/copy-image)
 	    (device-coordinate-limits
 	     ,win32-graphics/device-coordinate-limits)
+	    (discard-events ,win32-graphics/discard-events)
 	    (drag-cursor ,win32-graphics/drag-cursor)
 	    (draw-line ,win32-graphics/draw-line)
 	    (draw-point ,win32-graphics/draw-point)
@@ -351,9 +402,11 @@ USA.
 	    (move-window ,win32-graphics/move-window)
 	    (open ,win32-graphics/open)
 	    (open? ,win32-graphics/open?)
+	    (read-button ,win32-graphics/read-button)
 	    (reset-clip-rectangle ,win32-graphics/reset-clip-rectangle)
 	    (resize-window ,win32-graphics/resize-window)
-	    (save-bitmap ,win32-graphics/save-bitmap)
+	    (save-bitmap ,win32-graphics/save-image)	;the old device's name
+	    (save-image ,win32-graphics/save-image)
 	    (set-background-color ,win32-graphics/set-background-color)
 	    (set-clip-rectangle ,win32-graphics/set-clip-rectangle)
 	    (set-coordinate-limits ,win32-graphics/set-coordinate-limits)

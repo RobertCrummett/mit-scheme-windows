@@ -128,7 +128,7 @@ if(NOT MSVC)
   target_compile_definitions(mit-scheme PRIVATE _FILE_OFFSET_BITS=64)
 endif()
 target_link_libraries(mit-scheme PRIVATE
-  ws2_32 user32 gdi32 bcrypt)
+  ws2_32 user32 gdi32 bcrypt ole32 comdlg32 windowscodecs)
 
 if(MSVC)
   target_compile_options(mit-scheme PRIVATE

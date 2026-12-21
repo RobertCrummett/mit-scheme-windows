@@ -14,6 +14,8 @@
      resize C R    resize the pseudoconsole
      capture FILE  (with -d) save what the program's first graphics window
                    shows, as a BMP file
+     click X Y B   (with -d) press and release mouse button B (0 left,
+                   1 middle, 2 right) at X, Y in that window's picture
      # ...         comment
    The exit code is the program's, or 124 if a wait or the whole run
    timed out (the program is then killed).
@@ -83,6 +85,29 @@ find_graphics_window (HWND hwnd, LPARAM result)
       return (FALSE);
     }
   return (TRUE);
+}
+
+static int click_x, click_y, click_button, click_ok;
+
+static DWORD WINAPI
+click_thread (LPVOID arg)
+{
+  static const UINT down [] = { WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN };
+  static const UINT up [] = { WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP };
+  static const WPARAM keys [] = { MK_LBUTTON, MK_MBUTTON, MK_RBUTTON };
+  HWND hwnd = 0;
+  LPARAM at = (MAKELPARAM (click_x, click_y));
+  (void) arg;
+  click_ok = 0;
+  if ((!SetThreadDesktop (the_desktop))
+      || (click_button < 0) || (click_button > 2))
+    return (1);
+  EnumDesktopWindows (the_desktop, find_graphics_window, ((LPARAM) (&hwnd)));
+  if (hwnd == 0)
+    return (1);
+  click_ok = ((PostMessageW (hwnd, (down [click_button]), (keys [click_button]), at))
+	      && (PostMessageW (hwnd, (up [click_button]), 0, at)));
+  return (0);
 }
 
 static DWORD WINAPI
@@ -364,6 +389,21 @@ main (int argc, char ** argv)
 	      CloseHandle (t);
 	      fprintf (stderr, "\nptytest: capture %s: %s\n", capture_file,
 		       (capture_ok ? "saved" : "FAILED"));
+	    }
+	}
+      else if (strncmp (line, "click ", 6) == 0)
+	{
+	  HANDLE t;
+	  if (the_desktop == 0)
+	    fprintf (stderr, "ptytest: click needs -d\n");
+	  else if (((sscanf ((line + 6), "%d %d %d", (&click_x), (&click_y),
+			     (&click_button))) == 3)
+		   && ((t = (CreateThread (0, 0, click_thread, 0, 0, 0))) != 0))
+	    {
+	      WaitForSingleObject (t, 10000);
+	      CloseHandle (t);
+	      fprintf (stderr, "\nptytest: click %d %d %d: %s\n", click_x, click_y,
+		       click_button, (click_ok ? "sent" : "FAILED"));
 	    }
 	}
       else

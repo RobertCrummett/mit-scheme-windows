@@ -126,7 +126,14 @@ Scheme draws into an off-screen bitmap per window; a microcode thread
 owns the windows and repaints them from the bitmap, so pictures survive
 covering and resizing while Scheme computes.  The windows have taskbar
 buttons; a click on the frame activates one, a click on the picture
-leaves the focus in the console.
+leaves the focus in the console.  Button presses on the picture are
+queued per window (in picture pixels, X's numbering: 0 left, 1 middle or
+Ctrl+left, 2 right) for the `read-button` operation, which scmutils
+reaches as `x-graphics/read-button` (defined in
+`windows/scmutils/windows.scm`).  Pictures are saved by WIC
+(`save-image`, the format from the extension) and copied to the
+clipboard as a DIB (`copy-image`); the window menu has both, run on the
+window thread (which initializes COM for them).
 
 **Console**: `(clear)` scrolls the lines in use into the terminal's
 scrollback before clearing (`OS_tty_command_clear`), and the line editor
@@ -194,7 +201,8 @@ keys.
   compiler warnings, and all 96 test files pass with both.
 - `tools/ptytest.c` drives `mit-scheme.exe` in a pseudoconsole, as a
   terminal would, optionally on a private desktop (`-d name`) so that no
-  window appears on yours, and captures graphics windows to BMP files.
+  window appears on yours, captures graphics windows to BMP files, and
+  clicks in them (`click X Y BUTTON`).
   Build it with `cl /O2 ptytest.c gdi32.lib user32.lib` or `gcc -O2 -o
   ptytest.exe ptytest.c -lgdi32 -luser32`.
 
@@ -219,7 +227,6 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 
 ## Known gaps
 
-- No mouse input in graphics windows.
 - No FFI (`ffi/test-ffi` is skipped).
 - The microcode uses the A (code page) Win32 functions, so a file name
   over 260 bytes of UTF-8 needs Windows' LongPathsEnabled setting.

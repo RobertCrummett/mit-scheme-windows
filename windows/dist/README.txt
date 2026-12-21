@@ -34,6 +34,15 @@ Graphics windows keep their pictures when covered or resized, and do
 not take the keyboard from the console.  Closing one hides it; the next
 (graphics-clear win) shows it again.
 
+The mouse works as with X: in (explore-map win map) of chapter 3, the
+left button starts a trajectory, the middle one (or Ctrl and the left)
+continues it, and the right one shows the coordinates.  A window's menu
+(right-click its title bar) has "Copy picture" and "Save picture as";
+from Scheme:
+
+  (graphics-operation win 'save-image "orbit.png")  ; or .jpg .bmp .gif .tif
+  (graphics-operation win 'copy-image)              ; to the clipboard
+
 
 Typing at the REPL
 ------------------

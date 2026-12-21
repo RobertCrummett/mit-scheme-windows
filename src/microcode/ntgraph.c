@@ -43,6 +43,12 @@ USA.
 #include "scheme.h"
 #include "prims.h"
 #include "nt.h"
+#include <commdlg.h>
+/* Pictures are saved by the Windows Imaging Component.  Its GUIDs are
+   defined here (selectany: any other definition is the same).  */
+#define COBJMACROS
+#include <initguid.h>
+#include <wincodec.h>
 
 #define MAX_WINDOWS 64
 #define REFRESH_MSEC 30
@@ -51,6 +57,7 @@ USA.
 /* Coordinates are clamped to this, which GDI's 32-bit ones can take.  */
 #define MAX_COORDINATE 1000000
 #define TITLE_SIZE 256		/* characters, with the null */
+#define MAX_PRESSES 16		/* mouse button presses kept for Scheme */
 /* Graphics windows do not take the focus when they open, but are
    listed in the taskbar (which WS_EX_NOACTIVATE alone prevents).  */
 #define WINDOW_EX_STYLE (WS_EX_NOACTIVATE | WS_EX_APPWINDOW)
@@ -60,6 +67,12 @@ USA.
 #define WM_GRAPHICS_SHOW (WM_APP + 3)
 #define WM_GRAPHICS_FRAME (WM_APP + 4)
 #define WM_GRAPHICS_TITLE (WM_APP + 5)
+#define WM_GRAPHICS_SAVE (WM_APP + 6)
+#define WM_GRAPHICS_COPY (WM_APP + 7)
+
+/* The window menu's own items (multiples of 16, below 0xF000).  */
+#define IDM_COPY 0x10
+#define IDM_SAVE 0x20
 
 struct graphics_window
 {
@@ -79,6 +92,10 @@ struct graphics_window
   HBRUSH brush;
   volatile LONG dirty;
   int hidden;			/* closed by the user */
+  /* Mouse button presses on the picture, oldest first, waiting for
+     Scheme to read them: x and y in pixels of the picture, button.  */
+  int n_presses;
+  int presses [MAX_PRESSES] [3];
   /* Requests to the window thread.  */
   int frame_x;
   int frame_y;
@@ -100,6 +117,170 @@ static struct graphics_window *
 window_of (HWND hwnd)
 {
   return ((struct graphics_window *) (GetWindowLongPtrW (hwnd, GWLP_USERDATA)));
+}
+
+/* Copying and saving pictures, on the window thread */
+
+/* W's picture as a 24-bit DIB in one block: the header, then the rows,
+   the top row first if TOP_DOWN (as WIC takes them) or last (as the
+   clipboard does).  Free it with free.  */
+static BITMAPINFOHEADER *
+picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
+{
+  BITMAPINFOHEADER * ih = 0;
+  EnterCriticalSection (&graphics_lock);
+  if ((w -> in_use) && ((w -> dc) != 0))
+    {
+      int stride = ((((w -> width) * 3) + 3) & ~3);
+      DWORD size = ((sizeof (*ih)) + (stride * (w -> height)));
+      ih = (malloc (size));
+      if (ih != 0)
+	{
+	  ZeroMemory (ih, (sizeof (*ih)));
+	  (ih -> biSize) = (sizeof (*ih));
+	  (ih -> biWidth) = (w -> width);
+	  (ih -> biHeight) = (top_down ? (- (w -> height)) : (w -> height));
+	  (ih -> biPlanes) = 1;
+	  (ih -> biBitCount) = 24;
+	  (ih -> biCompression) = BI_RGB;
+	  if ((GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height),
+			  (ih + 1), ((BITMAPINFO *) ih), DIB_RGB_COLORS))
+	      == (w -> height))
+	    (*size_r) = size;
+	  else
+	    {
+	      free (ih);
+	      ih = 0;
+	    }
+	}
+    }
+  LeaveCriticalSection (&graphics_lock);
+  return (ih);
+}
+
+static int
+copy_picture (struct graphics_window * w, HWND hwnd)
+{
+  DWORD size;
+  BITMAPINFOHEADER * dib = (picture_dib (w, 0, (&size)));
+  HGLOBAL h = ((dib == 0) ? 0 : (GlobalAlloc (GMEM_MOVEABLE, size)));
+  int ok = 0;
+  if (h != 0)
+    {
+      memcpy ((GlobalLock (h)), dib, size);
+      GlobalUnlock (h);
+      if (OpenClipboard (hwnd))
+	{
+	  EmptyClipboard ();
+	  ok = ((SetClipboardData (CF_DIB, h)) != 0);
+	  CloseClipboard ();
+	}
+      if (!ok)
+	GlobalFree (h);
+    }
+  free (dib);
+  return (ok);
+}
+
+/* The image format a file name's extension asks for, or 0.  */
+static const GUID *
+image_format (const WCHAR * name)
+{
+  static const struct { const WCHAR * extension; const GUID * format; } formats [] =
+    { { L".png", (&GUID_ContainerFormatPng) },
+      { L".bmp", (&GUID_ContainerFormatBmp) },
+      { L".jpg", (&GUID_ContainerFormatJpeg) },
+      { L".jpeg", (&GUID_ContainerFormatJpeg) },
+      { L".gif", (&GUID_ContainerFormatGif) },
+      { L".tif", (&GUID_ContainerFormatTiff) },
+      { L".tiff", (&GUID_ContainerFormatTiff) } };
+  const WCHAR * dot = (wcsrchr (name, L'.'));
+  size_t i;
+  if ((dot == 0) || ((wcspbrk (dot, L"\\/")) != 0))
+    return (0);
+  for (i = 0; (i < ((sizeof (formats)) / (sizeof (formats[0])))); i += 1)
+    if ((_wcsicmp (dot, ((formats[i]) . extension))) == 0)
+      return ((formats[i]) . format);
+  return (0);
+}
+
+static HRESULT
+save_picture (struct graphics_window * w, const WCHAR * name)
+{
+  const GUID * format = (image_format (name));
+  DWORD size;
+  BITMAPINFOHEADER * dib;
+  IWICImagingFactory * factory = 0;
+  IWICBitmap * bitmap = 0;
+  IWICStream * stream = 0;
+  IWICBitmapEncoder * encoder = 0;
+  IWICBitmapFrameEncode * frame = 0;
+  HRESULT hr;
+  if (format == 0)
+    return (E_INVALIDARG);
+  dib = (picture_dib (w, 1, (&size)));
+  if (dib == 0)
+    return (E_FAIL);
+  hr = (CoCreateInstance ((&CLSID_WICImagingFactory), 0, CLSCTX_INPROC_SERVER,
+			  (&IID_IWICImagingFactory), ((void **) (&factory))));
+  if (SUCCEEDED (hr))
+    hr = (IWICImagingFactory_CreateBitmapFromMemory
+	  (factory, (dib -> biWidth), (- (dib -> biHeight)),
+	   (&GUID_WICPixelFormat24bppBGR), ((((dib -> biWidth) * 3) + 3) & ~3),
+	   (size - (sizeof (*dib))), ((BYTE *) (dib + 1)), (&bitmap)));
+  if (SUCCEEDED (hr))
+    hr = (IWICImagingFactory_CreateStream (factory, (&stream)));
+  if (SUCCEEDED (hr))
+    hr = (IWICStream_InitializeFromFilename (stream, name, GENERIC_WRITE));
+  if (SUCCEEDED (hr))
+    hr = (IWICImagingFactory_CreateEncoder (factory, format, 0, (&encoder)));
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapEncoder_Initialize (encoder, ((IStream *) stream),
+					WICBitmapEncoderNoCache));
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapEncoder_CreateNewFrame (encoder, (&frame), 0));
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapFrameEncode_Initialize (frame, 0));
+  /* WriteSource converts the pixels to a format the encoder takes.  */
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapFrameEncode_WriteSource
+	  (frame, ((IWICBitmapSource *) bitmap), 0));
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapFrameEncode_Commit (frame));
+  if (SUCCEEDED (hr))
+    hr = (IWICBitmapEncoder_Commit (encoder));
+  if (frame != 0) IWICBitmapFrameEncode_Release (frame);
+  if (encoder != 0) IWICBitmapEncoder_Release (encoder);
+  if (stream != 0) IWICStream_Release (stream);
+  if (bitmap != 0) IWICBitmap_Release (bitmap);
+  if (factory != 0) IWICImagingFactory_Release (factory);
+  free (dib);
+  if (FAILED (hr) && (stream != 0))
+    DeleteFileW (name);
+  return (hr);
+}
+
+/* The window menu's "Save picture as...".  */
+static void
+save_picture_as (struct graphics_window * w, HWND hwnd)
+{
+  WCHAR name [MAX_PATH] = L"plot.png";
+  OPENFILENAMEW ofn;
+  ZeroMemory ((&ofn), (sizeof (ofn)));
+  (ofn . lStructSize) = (sizeof (ofn));
+  (ofn . hwndOwner) = hwnd;
+  (ofn . lpstrFilter)
+    = (L"PNG image (*.png)\0*.png\0BMP image (*.bmp)\0*.bmp\0"
+       L"JPEG image (*.jpg)\0*.jpg;*.jpeg\0");
+  (ofn . lpstrFile) = name;
+  (ofn . nMaxFile) = MAX_PATH;
+  (ofn . lpstrDefExt) = L"png";
+  (ofn . Flags) = (OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR);
+  if ((GetSaveFileNameW (&ofn))
+      && (FAILED (save_picture (w, name))))
+    MessageBoxW (hwnd,
+		 L"The picture was not saved.  Use a name ending in .png, .bmp or .jpg.",
+		 L"Save picture", (MB_OK | MB_ICONERROR));
 }
 
 static LRESULT CALLBACK
@@ -149,6 +330,49 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	(w -> hidden) = 1;
       ShowWindow (hwnd, SW_HIDE);
       return (0);
+
+    case WM_LBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+      {
+	/* Buttons are numbered as X numbers them, from 0: left, middle,
+	   right.  Ctrl with the left button is the middle one, for mice
+	   and touchpads without it.  */
+	int button = ((message == WM_RBUTTONDOWN) ? 2
+		      : ((message == WM_MBUTTONDOWN)
+			 || ((wparam & MK_CONTROL) != 0)) ? 1
+		      : 0);
+	RECT client;
+	GetClientRect (hwnd, (&client));
+	EnterCriticalSection (&graphics_lock);
+	if ((w != 0) && (w -> in_use) && ((w -> n_presses) < MAX_PRESSES)
+	    && ((client . right) > 0) && ((client . bottom) > 0))
+	  {
+	    /* The picture is stretched to the window's size.  */
+	    int * press = ((w -> presses) [w -> n_presses]);
+	    (press[0]) = (MulDiv (((short) (LOWORD (lparam))), (w -> width),
+				  (client . right)));
+	    (press[1]) = (MulDiv (((short) (HIWORD (lparam))), (w -> height),
+				  (client . bottom)));
+	    (press[2]) = button;
+	    (w -> n_presses) += 1;
+	  }
+	LeaveCriticalSection (&graphics_lock);
+	return (0);
+      }
+
+    case WM_SYSCOMMAND:
+      if ((w != 0) && ((wparam & 0xFFF0) == IDM_COPY))
+	{
+	  copy_picture (w, hwnd);
+	  return (0);
+	}
+      if ((w != 0) && ((wparam & 0xFFF0) == IDM_SAVE))
+	{
+	  save_picture_as (w, hwnd);
+	  return (0);
+	}
+      return (DefWindowProcW (hwnd, message, wparam, lparam));
 
     case WM_MOUSEACTIVATE:
       /* A click on the picture need not take the focus; one on the
@@ -235,7 +459,14 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 			      (GetModuleHandleW (0)), 0));
 	if (window != 0)
 	  {
+	    HMENU menu = (GetSystemMenu (window, FALSE));
 	    SetWindowLongPtrW (window, GWLP_USERDATA, ((LONG_PTR) w));
+	    if (menu != 0)
+	      {
+		AppendMenuW (menu, MF_SEPARATOR, 0, 0);
+		AppendMenuW (menu, MF_STRING, IDM_COPY, L"&Copy picture");
+		AppendMenuW (menu, MF_STRING, IDM_SAVE, L"&Save picture as...");
+	      }
 	    ShowWindow (window, SW_SHOWNOACTIVATE);
 	  }
 	(w -> hwnd) = window;
@@ -276,6 +507,16 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	return (0);
       }
 
+    case WM_GRAPHICS_SAVE:
+      return ((LRESULT) (save_picture (((struct graphics_window *) wparam),
+				       ((const WCHAR *) lparam))));
+
+    case WM_GRAPHICS_COPY:
+      {
+	struct graphics_window * w = ((struct graphics_window *) wparam);
+	return (copy_picture (w, (w -> hwnd)));
+      }
+
     case WM_GRAPHICS_TITLE:
       {
 	struct graphics_window * w = (window_of ((HWND) lparam));
@@ -295,6 +536,8 @@ window_thread_procedure (LPVOID arg)
   MSG msg;
   WNDCLASSEXW wc;
   (void) arg;
+  /* For the image encoder and the file dialog.  */
+  CoInitializeEx (0, (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
 
   ZeroMemory ((&wc), (sizeof (wc)));
   (wc . cbSize) = (sizeof (wc));
@@ -543,8 +786,8 @@ bytevector).  Return its index.")
 {
   PRIMITIVE_HEADER (5);
   {
-    int width = (arg_index_integer (1, 16385));
-    int height = (arg_index_integer (2, 16385));
+    int width = ((int) (arg_index_integer (1, 16385)));
+    int height = ((int) (arg_index_integer (2, 16385)));
     int x = (arg_coordinate (4));
     int y = (arg_coordinate (5));
     WCHAR title [TITLE_SIZE];
@@ -747,9 +990,9 @@ in pixels, and the drawing mode (0-3).")
   PRIMITIVE_HEADER (4);
   {
     struct graphics_window * w = (arg_window (1));
-    int style = (arg_index_integer (2, 8));
-    int width = (arg_index_integer (3, 100));
-    int mode = (arg_index_integer (4, 4));
+    int style = ((int) (arg_index_integer (2, 8)));
+    int width = ((int) (arg_index_integer (3, 100)));
+    int mode = ((int) (arg_index_integer (4, 4)));
     EnterCriticalSection (&graphics_lock);
     (w -> line_style) = style;
     (w -> line_width) = width;
@@ -796,8 +1039,8 @@ what fits) and of the window.")
   PRIMITIVE_HEADER (3);
   {
     struct graphics_window * w = (arg_window (1));
-    int width = (arg_index_integer (2, 16385));
-    int height = (arg_index_integer (3, 16385));
+    int width = ((int) (arg_index_integer (2, 16385)));
+    int height = ((int) (arg_index_integer (3, 16385)));
     int ok;
     if ((width == 0) || (height == 0))
       error_bad_range_arg ((width == 0) ? 2 : 3);
@@ -838,53 +1081,84 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-TITLE", Prim_win32_graphics_set_title, 2, 
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
-DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SAVE-BITMAP", Prim_win32_graphics_save_bitmap, 2, 2,
-  "(WINDOW FILENAME)\nWrite WINDOW's picture to FILENAME as a BMP file.")
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-READ-BUTTON", Prim_win32_graphics_read_button, 1, 1,
+  "(WINDOW)\nTake the oldest mouse button press on WINDOW's picture, as\n\
+#(X Y BUTTON): pixels, and 0 (left), 1 (middle, or Ctrl and left) or\n\
+2 (right).  #F if there is none; #T if there is none and the user has\n\
+closed the window.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int press [3];
+    int n;
+    EnterCriticalSection (&graphics_lock);
+    n = (w -> n_presses);
+    if (n > 0)
+      {
+	memcpy (press, ((w -> presses) [0]), (sizeof (press)));
+	memmove (((w -> presses) [0]), ((w -> presses) [1]),
+		 ((n - 1) * (sizeof (press))));
+	(w -> n_presses) = (n - 1);
+      }
+    LeaveCriticalSection (&graphics_lock);
+    if (n == 0)
+      PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (w -> hidden));
+    {
+      SCHEME_OBJECT v = (make_vector (3, SHARP_F, true));
+      VECTOR_SET (v, 0, (LONG_TO_FIXNUM (press[0])));
+      VECTOR_SET (v, 1, (LONG_TO_FIXNUM (press[1])));
+      VECTOR_SET (v, 2, (LONG_TO_FIXNUM (press[2])));
+      PRIMITIVE_RETURN (v);
+    }
+  }
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DISCARD-BUTTONS", Prim_win32_graphics_discard_buttons, 1, 1,
+  "(WINDOW)\nForget the mouse button presses on WINDOW not yet read.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    EnterCriticalSection (&graphics_lock);
+    (w -> n_presses) = 0;
+    LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SAVE-IMAGE", Prim_win32_graphics_save_image, 2, 2,
+  "(WINDOW FILENAME)\nWrite WINDOW's picture to FILENAME (a UTF-8\n\
+bytevector) in the format its extension names: .png, .bmp, .jpg,\n\
+.jpeg, .gif, .tif or .tiff.")
 {
   PRIMITIVE_HEADER (2);
   {
     struct graphics_window * w = (arg_window (1));
-    const char * filename = (STRING_ARG (2));
-    BITMAPFILEHEADER fh;
-    BITMAPINFOHEADER ih;
-    int stride;
-    DWORD image_size;
-    unsigned char * pixels;
-    int ok = 0;
-    ZeroMemory ((&ih), (sizeof (ih)));
-    (ih . biSize) = (sizeof (ih));
-    (ih . biPlanes) = 1;
-    (ih . biBitCount) = 24;
-    (ih . biCompression) = BI_RGB;
-    EnterCriticalSection (&graphics_lock);
-    (ih . biWidth) = (w -> width);
-    (ih . biHeight) = (w -> height);
-    stride = ((((w -> width) * 3) + 3) & ~3);
-    image_size = (stride * (w -> height));
-    pixels = (malloc (image_size));
-    if (pixels != 0)
-      ok = ((GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height), pixels,
-			((BITMAPINFO *) (&ih)), DIB_RGB_COLORS))
-	    == (w -> height));
-    LeaveCriticalSection (&graphics_lock);
-    if (ok)
+    int length;
+    WCHAR * name = (arg_utf8_text (2, (&length)));
+    HRESULT hr;
+    if ((image_format (name)) == 0)
       {
-	FILE * f = (fopen (filename, "wb"));
-	ok = 0;
-	if (f != 0)
-	  {
-	    ZeroMemory ((&fh), (sizeof (fh)));
-	    (fh . bfType) = 0x4D42;	/* "BM" */
-	    (fh . bfOffBits) = ((sizeof (fh)) + (sizeof (ih)));
-	    (fh . bfSize) = ((fh . bfOffBits) + image_size);
-	    ok = (((fwrite ((&fh), (sizeof (fh)), 1, f)) == 1)
-		  && ((fwrite ((&ih), (sizeof (ih)), 1, f)) == 1)
-		  && ((fwrite (pixels, image_size, 1, f)) == 1));
-	    ok = ((fclose (f) == 0) && ok);
-	  }
+	OS_free (name);
+	error_bad_range_arg (2);
       }
-    free (pixels);
-    if (!ok)
+    hr = ((HRESULT) (SendMessageW (control_window, WM_GRAPHICS_SAVE,
+				   ((WPARAM) w), ((LPARAM) name))));
+    OS_free (name);
+    if (FAILED (hr))
+      error_external_return ();
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-COPY-IMAGE", Prim_win32_graphics_copy_image, 1, 1,
+  "(WINDOW)\nPut WINDOW's picture on the clipboard.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    struct graphics_window * w = (arg_window (1));
+    if (! (SendMessageW (control_window, WM_GRAPHICS_COPY, ((WPARAM) w), 0)))
       error_external_return ();
   }
   PRIMITIVE_RETURN (UNSPECIFIC);

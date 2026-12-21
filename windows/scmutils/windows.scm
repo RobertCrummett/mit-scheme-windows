@@ -9,3 +9,12 @@
 (set! *frame-height* 400)
 (set! *frame-x-position* -10)
 (set! *frame-y-position* 0)
+
+;;; Mouse input (explore-map in mechanics/sections.scm, plot.scm): the
+;;; X11 device's procedures that display/open.scm calls, on the Windows
+;;; device's operations.  Defined globally, where scmutils' code finds
+;;; them.
+(environment-define system-global-environment 'x-graphics/read-button
+  (lambda (window) (graphics-operation window 'read-button)))
+(environment-define system-global-environment 'x-graphics/discard-events
+  (lambda (window) (graphics-operation window 'discard-events)))
