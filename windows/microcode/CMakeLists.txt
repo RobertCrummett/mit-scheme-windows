@@ -38,8 +38,8 @@ set(OS_PRIM
 # termcap database.
 # The Windows operating-system layer (takes the place of files-unix).
 set(NT
-  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntgui ntio ntproc ntscreen ntsig
-  ntsock ntsys nttop nttrap nttty prntenv prntfs prntio)
+  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntio ntproc ntsig
+  ntsock nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)
 foreach(f IN LISTS CORE COMPILER OS_PRIM NT)
@@ -124,7 +124,7 @@ if(NOT MSVC)
   target_compile_definitions(mit-scheme PRIVATE _FILE_OFFSET_BITS=64)
 endif()
 target_link_libraries(mit-scheme PRIVATE
-  ws2_32 user32 gdi32 comdlg32 winmm bcrypt)
+  ws2_32 user32 gdi32 bcrypt)
 
 if(MSVC)
   target_compile_options(mit-scheme PRIVATE

@@ -33,11 +33,9 @@ USA.
 #include "errors.h"
 #include "option.h"
 #include "outf.h"
-#include "ntscmlib.h"
 
 extern void execute_reload_cleanups (void);
 
-extern void NT_gui_init (void);
 extern void NT_initialize_channels (void);
 extern void NT_initialize_directory_reader (void);
 extern void NT_initialize_processes (void);
@@ -63,65 +61,19 @@ static void initialize_locks (void);
 static DWORD syserr_to_win32_error_code (enum syserr_names);
 static enum syserr_names win32_error_code_to_syserr (DWORD);
 
-BOOL
-win32_under_win32s_p ()
-{
-  OSVERSIONINFO info;
-  (info.dwOSVersionInfoSize) = (sizeof (info));
-  (void) GetVersionEx (&info);
-  return ((info.dwPlatformId) == VER_PLATFORM_WIN32s);
-}
+DWORD NT_scheme_thread_id;
+bool NT_trap_debug_p;
 
-WIN32_SYSTEM_UTILITIES win32_system_utilities;
-
-HINSTANCE win32_system_utilities_dll = 0;
+/* Called first thing (boot.c).  */
 
 void
 NT_initialize_win32_system_utilities (void)
 {
-#if defined(_WIN64)
-  /* No DLL: the timer and memory management are in the microcode.
-     There is no WinMain to record the instance handle.  */
-  extern HANDLE ghInstance;
   /* A console program: report failures on the console, never in a
      dialog box (Windows Error Reporting, or "insert a disk").  */
   SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX
 		| SEM_NOOPENFILEERRORBOX);
-  if (ghInstance == 0)
-    ghInstance = (GetModuleHandle (0));
-#elif defined(USE_SCHEME_DLL)
-  char * dll_name = win32_under_win32s_p() ? "SCHEME31.DLL" : "SCHEME32.DLL";
-  char * entry_name = "install_win32_system_utilities";
-  FARPROC install;
-
-  win32_system_utilities_dll = LoadLibrary (dll_name);
-  if (win32_system_utilities_dll == NULL) {
-    outf_fatal ("MIT/GNU Scheme is unable to find or load %s\n"
-		"This essential MIT/GNU Scheme file should be in the\n"
-		"same directory as SCHEME.EXE",
-		dll_name);
-    outf_flush_fatal();
-    abort ();
-  }
-
-  install = GetProcAddress (win32_system_utilities_dll, entry_name);
-  if (install==NULL) {
-    outf_fatal ("Something is wrong with %s\n"
-		"It does not have an entry called \"%s\".",
-		dll_name, entry_name);
-    outf_flush_fatal ();
-    abort ();
-  }
-
-  install (&win32_system_utilities);
-#else
-  extern void FAR WINAPI install_win32_system_utilities
-    (WIN32_SYSTEM_UTILITIES *);
-  install_win32_system_utilities (&win32_system_utilities);
-#endif
 }
-
-static int interactive;
 
 int
 OS_under_emacs_p (void)
@@ -129,35 +81,25 @@ OS_under_emacs_p (void)
   return (option_emacs_subprocess);
 }
 
-enum windows_type NT_windows_type;
-
-static int
-empty_string_p (const char * s)
-{
-  const char * p = s;
-  while (1)
-    switch (*p++)
-      {
-      case '\0':
-	return (1);
-      case ' ':
-      case '\t':
-	break;
-      default:
-	return (0);
-      }
-}
-
 void
 OS_initialize (void)
 {
-  interactive = 1;
-
+  NT_scheme_thread_id = (GetCurrentThreadId ());
+  {
+    const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
+    NT_trap_debug_p = ((d != 0) && ((d [0]) != '\0'));
+  }
+  /* Scheme's thread needs a message queue before the timer and the
+     console's reader post to it; this makes one.  */
+  {
+    MSG m;
+    (void) PeekMessage ((&m), 0, WM_USER, WM_USER, PM_NOREMOVE);
+  }
   initialize_locks ();
-  NT_gui_init ();
   NT_initialize_channels ();
-  NT_initialize_tty ();
+  /* The interrupt characters, before the console's reader starts.  */
   NT_initialize_signals ();
+  NT_initialize_tty ();
   NT_initialize_traps ();
   NT_initialize_directory_reader ();
   NT_initialize_processes ();
@@ -175,58 +117,15 @@ OS_initialize (void)
     (info.dwOSVersionInfoSize) = (sizeof (info));
     (void) GetVersionEx (&info);
 
-    if (((info.dwPlatformId) == VER_PLATFORM_WIN32_NT)
-	&& ((info.dwMajorVersion) >= 10))
-      {
-	/* Windows 11 still says 10.0; its builds start at 22000.  */
-	sprintf (p, "Microsoft Windows %s (Build %u)",
-		 (((info.dwBuildNumber) >= 22000) ? "11" : "10"),
-		 (info.dwBuildNumber));
-	NT_windows_type = wintype_nt;
-      }
-    else if ((info.dwPlatformId) == VER_PLATFORM_WIN32_NT)
-      {
-	sprintf (p, "Microsoft Windows NT %u.%u (Build %u",
-		 (info.dwMajorVersion),
-		 (info.dwMinorVersion),
-		 (info.dwBuildNumber));
-	if (!empty_string_p (info.szCSDVersion))
-	  {
-	    strcat (p, "; ");
-	    strcat (p, (info.szCSDVersion));
-	  }
-	strcat (p, ")");
-	NT_windows_type = wintype_nt;
-      }
-    else if ((info.dwPlatformId) == VER_PLATFORM_WIN32_WINDOWS)
-      {
-	sprintf (p, "Microsoft Windows %s (Build %u",
-		 (((info.dwMinorVersion) == 0)
-		  ? "95"
-		  : ((info.dwMinorVersion) == 10)
-		  ? "98"
-		  : "9?"),
-		 (LOWORD (info.dwBuildNumber)));
-	if (!empty_string_p (info.szCSDVersion))
-	  {
-	    strcat (p, "; ");
-	    strcat (p, (info.szCSDVersion));
-	  }
-	strcat (p, ")");
-	NT_windows_type = wintype_95;
-      }
-    else
-      {
-	sprintf (p, "Microsoft Windows %u.%u",
-		 (info.dwMajorVersion),
-		 (info.dwMinorVersion));
-	NT_windows_type = wintype_31;
-      }
-#ifdef _WIN64
-    strcat (p, " x86-64");
-#else
-    strcat (p, " IA-32");
-#endif
+    /* The runtime takes "Microsoft Windows NT" to mean NT, as against
+       95 or 3.1 (ntprm.scm).  Windows 11 still says 10.0; its builds
+       start at 22000.  */
+    sprintf (p, "Microsoft Windows NT %lu.%lu (Build %lu%s) x86-64",
+	     ((unsigned long) (info.dwMajorVersion)),
+	     ((unsigned long) (info.dwMinorVersion)),
+	     ((unsigned long) (info.dwBuildNumber)),
+	     ((((info.dwMajorVersion) == 10) && ((info.dwBuildNumber) >= 22000))
+	      ? ", Windows 11" : ""));
     OS_Variant = p;
   }
 }
@@ -328,15 +227,8 @@ OS_quit (int code, int abnormal_p)
 
 /* Memory Allocation */
 
-#ifdef _WIN64
-
 /* Compiled code lives in the heap, so it must be executable.  Any
    address will do: an x86-64 datum holds a whole user-mode address.  */
-
-void
-NT_preallocate_heap (void)
-{
-}
 
 char *
 NT_allocate_heap (uintptr_t size, uintptr_t * handle)
@@ -354,98 +246,6 @@ NT_release_heap (char * area, uintptr_t handle)
   (void) handle;
   VirtualFree (((LPVOID) area), 0, MEM_RELEASE);
 }
-
-#else /* not _WIN64 */
-
-static LPVOID NT_heap_base;
-static DWORD NT_heap_size;
-static DWORD NT_heap_error;
-#define SCHEME_ADDR_LIMIT 0x04000000
-
-void
-NT_preallocate_heap (void)
-{
-  MEMORY_BASIC_INFORMATION largest;
-  DWORD scan = 0;
-  (largest.RegionSize) = 0;
-  while (scan < SCHEME_ADDR_LIMIT)
-    {
-      MEMORY_BASIC_INFORMATION info;
-      (void) VirtualQuery (((LPCVOID) scan), (&info), (sizeof (info)));
-      if ((info.State) == MEM_FREE)
-	{
-	  DWORD end = (scan + (info.RegionSize));
-	  if (end > SCHEME_ADDR_LIMIT)
-	    (info.RegionSize) -= (end - SCHEME_ADDR_LIMIT);
-	  if ((info.RegionSize) > (largest.RegionSize))
-	    largest = info;
-	}
-      scan += (info.RegionSize);
-    }
-  NT_heap_size = (largest.RegionSize);
-  NT_heap_base
-    = (VirtualAlloc ((largest.BaseAddress),
-		     NT_heap_size,
-		     MEM_RESERVE,
-		     PAGE_EXECUTE_READWRITE));
-  if (NT_heap_base == 0)
-    NT_heap_error = (GetLastError ());
-}
-
-char *
-NT_allocate_heap (uintptr_t size, uintptr_t * handle)
-{
-  if (NT_heap_base == 0)
-    {
-      SYSTEM_INFO info;
-      LPVOID start = 0;
-      LPVOID base;
-      GetSystemInfo (&info);
-      while (1)
-	{
-	  start = (((char *) start) + (info . dwPageSize));
-	  base
-	    = (VirtualAlloc (start,
-			     size,
-			     (MEM_RESERVE | MEM_COMMIT),
-			     PAGE_EXECUTE_READWRITE));
-	  if (base != 0)
-	    break;
-	}
-      (* handle) = size;
-      return ((char *) base);
-    }
-  else
-    {
-      DWORD size2 = ((size <= NT_heap_size) ? size : NT_heap_size);
-      LPVOID base
-	= (VirtualAlloc (NT_heap_base,
-			 size2,
-			 MEM_COMMIT,
-			 PAGE_EXECUTE_READWRITE));
-      (* handle) = size2;
-      return ((char *) base);
-    }
-}
-
-void
-NT_release_heap (char * area, uintptr_t handle)
-{
-  VirtualFree (((LPVOID) area),
-	       ((DWORD) handle),
-	       ((DWORD) MEM_DECOMMIT));
-  if (NT_heap_base == 0)
-    VirtualFree (((LPVOID) area),
-		 ((DWORD) 0),
-		 ((DWORD) MEM_RELEASE));
-  else
-    VirtualFree (NT_heap_base,
-		 ((DWORD) 0),
-		 ((DWORD) MEM_RELEASE));
-}
-
-
-#endif /* not _WIN64 */
 
 #ifndef EAGAIN
 #define EAGAIN ERRNO_NONBLOCK
@@ -501,10 +301,6 @@ OS_error_code_to_message (unsigned int syserr)
     }
   else
     {
-#ifdef CL386
-      extern char * sys_errlist [];
-      extern int sys_nerr;
-#endif
       int code = (syserr_to_unix_error_code ((enum syserr_names) syserr));
       return (((code > 0) && (code <= sys_nerr)) ? (sys_errlist [code]) : 0);
     }
@@ -513,16 +309,13 @@ OS_error_code_to_message (unsigned int syserr)
 void
 NT_error_api_call (DWORD code, enum syscall_names name)
 {
-  {
-    const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
-    if ((d != 0) && ((d [0]) != '\0'))
-      {
-	fprintf (stderr, "\n[Win32 error %lu in system call %d -> syserr %d]\n",
-		 ((unsigned long) code), ((int) name),
-		 ((int) (win32_error_code_to_syserr (code))));
-	fflush (stderr);
-      }
-  }
+  if (NT_trap_debug_p)
+    {
+      fprintf (stderr, "\n[Win32 error %lu in system call %d -> syserr %d]\n",
+	       ((unsigned long) code), ((int) name),
+	       ((int) (win32_error_code_to_syserr (code))));
+      fflush (stderr);
+    }
   error_in_system_call ((win32_error_code_to_syserr (code)), name);
 }
 
@@ -610,15 +403,6 @@ OS_restore_external_state (void)
   NT_restore_channels ();
 }
 
-#ifndef __OPEN_WATCOM_14__
-void
-bcopy (const char * s1, char * s2, int n)
-{
-  while (n-- > 0)
-    *s2++ = *s1++;
-}
-#endif
-
 void *
 OS_malloc_init (size_t size)
 {
@@ -677,14 +461,12 @@ OS_syserr_names (uintptr_t * length, const char *** names)
    interrupt").  */
 
 static CRITICAL_SECTION interrupt_registers_lock;
-static DWORD scheme_thread_id;
 static HANDLE scheme_thread_handle;
 
 static void
 initialize_locks (void)
 {
   InitializeCriticalSection (&interrupt_registers_lock);
-  scheme_thread_id = (GetCurrentThreadId ());
   if (!DuplicateHandle ((GetCurrentProcess ()), (GetCurrentThread ()),
 			(GetCurrentProcess ()), (&scheme_thread_handle),
 			(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT
@@ -697,7 +479,7 @@ void
 OS_grab_interrupt_registers (void)
 {
   if ((scheme_thread_handle == 0)
-      || ((GetCurrentThreadId ()) == scheme_thread_id))
+      || ((GetCurrentThreadId ()) == NT_scheme_thread_id))
     {
       EnterCriticalSection (&interrupt_registers_lock);
       return;
@@ -727,7 +509,7 @@ OS_release_interrupt_registers (void)
 {
   LeaveCriticalSection (&interrupt_registers_lock);
   if ((scheme_thread_handle != 0)
-      && ((GetCurrentThreadId ()) != scheme_thread_id))
+      && ((GetCurrentThreadId ()) != NT_scheme_thread_id))
     ResumeThread (scheme_thread_handle);
 }
 

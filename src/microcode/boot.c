@@ -40,9 +40,6 @@ extern SCHEME_OBJECT make_microcode_identification_vector (void);
 
 #ifdef __WIN32__
    extern void NT_initialize_win32_system_utilities (void);
-   extern void NT_initialize_fov (SCHEME_OBJECT);
-   extern void win32_enter_interpreter (void (*) (void));
-#  define HOOK_ENTER_INTERPRETER win32_enter_interpreter
 #endif
 
 #ifndef HOOK_ENTER_INTERPRETER

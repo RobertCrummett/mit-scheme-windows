@@ -47,7 +47,6 @@ USA.
 #include "prims.h"
 #include "nt.h"
 #include "ntio.h"
-#include "ntgui.h"
 #include "ostty.h"
 #include "ntconsole.h"
 
@@ -68,9 +67,6 @@ static DWORD saved_in_mode;
 static DWORD saved_out_mode;
 static UINT saved_in_cp;
 static UINT saved_out_cp;
-
-static DWORD scheme_thread_id;
-static HANDLE reader_thread = 0;
 
 /* The queue of bytes read by the reader thread.  */
 static CRITICAL_SECTION queue_lock;
@@ -125,7 +121,7 @@ queue_append (const unsigned char * bytes, size_t n)
   memcpy ((queue + queue_end), bytes, n);
   queue_end += n;
   LeaveCriticalSection (&queue_lock);
-  PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 }
 
 static void
@@ -134,7 +130,7 @@ queue_mark_eof (void)
   EnterCriticalSection (&queue_lock);
   queue_eof = true;
   LeaveCriticalSection (&queue_lock);
-  PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 }
 
 /* Take up to N bytes from the queue.  Returns the number taken, 0 at
@@ -165,16 +161,6 @@ queue_take (unsigned char * buffer, size_t n)
   return (result);
 }
 
-static bool
-queue_ready_p (void)
-{
-  bool result;
-  EnterCriticalSection (&queue_lock);
-  result = ((queue_end > queue_start) || queue_eof);
-  LeaveCriticalSection (&queue_lock);
-  return (result);
-}
-
 /* Reader thread */
 
 static void
@@ -196,7 +182,7 @@ deliver_input (const unsigned char * bytes, size_t n)
 	      if (scan > start)
 		queue_append (start, (scan - start));
 	      (void) signal_keyboard_character_interrupt (c);
-	      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+	      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 	      start = (scan + 1);
 	    }
 	  scan += 1;
@@ -452,11 +438,7 @@ wait_for_input (void)
   if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
       == WAIT_FAILED)
     NT_error_api_call ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
-  {
-    MSG m;
-    while (PeekMessage ((&m), 0, 0, 0, PM_REMOVE))
-      DispatchMessage (&m);
-  }
+  NT_empty_message_queue ();
 }
 
 static long
@@ -521,15 +503,6 @@ console_channel_close (Tchannel channel, int errorp)
   (void) errorp;
 }
 
-/* Is there input to hand over on the console?  For select.  */
-
-bool
-NT_console_input_ready_p (void)
-{
-  Tchannel channel = (OS_tty_input_channel ());
-  return ((console_channel_n_read (channel)) >= 0);
-}
-
 void
 NT_console_flush_input (void)
 {
@@ -544,12 +517,6 @@ NT_console_flush_input (void)
   line_delivered = 0;
   line_complete = false;
   escape_state = 0;
-}
-
-bool
-NT_console_output_p (void)
-{
-  return (out_console_p);
 }
 
 void
@@ -577,11 +544,11 @@ console_control_handler (DWORD type)
     {
     case CTRL_C_EVENT:
       (void) signal_keyboard_character_interrupt ('\003');
-      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
       return (TRUE);
     case CTRL_BREAK_EVENT:
       (void) signal_keyboard_character_interrupt (-2);
-      PostThreadMessage (scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
       return (TRUE);
     default:
       return (FALSE);
@@ -615,7 +582,6 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   HANDLE err_handle = (GetStdHandle (STD_ERROR_HANDLE));
   DWORD mode;
 
-  scheme_thread_id = (GetCurrentThreadId ());
   NT_channel_class_console = (make_console_class ());
   InitializeCriticalSection (&queue_lock);
   queue_size = 4096;
@@ -661,9 +627,13 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   if ((in_handle == 0) || (in_handle == INVALID_HANDLE_VALUE))
     queue_eof = true;
   else
-    reader_thread
-      = (CreateThread (0, 0, (in_console_p ? console_reader : stream_reader),
-		       0, 0, 0));
+    {
+      HANDLE reader
+	= (CreateThread (0, 0, (in_console_p ? console_reader : stream_reader),
+			 0, 0, 0));
+      if (reader != 0)
+	CloseHandle (reader);
+    }
 
   (*in_r) = (make_std_channel (in_handle));
   (*out_r) = (make_std_channel (out_handle));

@@ -44,12 +44,6 @@ USA.
 #include "config.h"
 #include "outf.h"
 
-#ifdef __WIN32__
-#  include <windows.h>
-#  include "ntscreen.h"
-   extern HANDLE master_tty_window;
-#endif
-
 outf_channel CONSOLE_OUTPUT = { .type = OUTF_CONSOLE };
 outf_channel ERROR_OUTPUT = { .type = OUTF_ERROR };
 outf_channel FATAL_OUTPUT = { .type = OUTF_FATAL };
@@ -129,91 +123,6 @@ outf_fatal (const char * format, ...)
   va_end (args);
 }
 
-#ifdef __WIN32__
-
-#define OUTF_VARIANTS_DEFINED 1
-#define MAX_FATAL_BUF 1000
-static char fatal_buf [MAX_FATAL_BUF + 1] = { '\0' };
-
-#ifdef __WATCOMC__
-#  define VSNPRINTF(buffer, length, format, args)			\
-     vsprintf ((buffer), (format), (args))
-#else
-#  define VSNPRINTF(buffer, length, format, args)			\
-     vsnprintf ((buffer), (length), (format), (args))
-#endif
-
-static void
-voutf_master_tty (const char * format, va_list args)
-{
-  char buf [1000];
-  VSNPRINTF (buf, 1000, format, args);
-  Screen_WriteText (master_tty_window, buf);
-}
-
-void
-voutf_console (const char * format, va_list args)
-{
-  if (master_tty_window != 0)
-    voutf_master_tty (format, args);
-  else
-    vfprintf (stdout, format, args);
-}
-
-void
-outf_flush_console (void)
-{
-  if (master_tty_window == 0)
-    fflush (stdout);
-}
-
-void
-voutf_error (const char * format, va_list args)
-{
-  if (master_tty_window != 0)
-    voutf_master_tty (format, args);
-  else
-    vfprintf (stderr, format, args);
-}
-
-void
-outf_flush_error (void)
-{
-  if (master_tty_window == 0)
-    fflush (stderr);
-}
-
-void
-voutf_error_line (const char * format, va_list args)
-{
-  voutf_error (format, args);
-  outf_error ("\n");
-  outf_flush_error ();
-}
-
-void
-voutf_fatal (const char * format, va_list args)
-{
-  unsigned int end = (strlen (fatal_buf));
-  VSNPRINTF ((& (fatal_buf[end])), (MAX_FATAL_BUF - end), format, args);
-}
-
-void
-outf_flush_fatal (void)
-{
-  fprintf (stderr, "%s", fatal_buf);
-  fflush (stderr);
-  /* A console program reports on the console; only the old GUI
-     terminal needs a dialog box.  */
-  if (master_tty_window != 0)
-    MessageBox
-      (0, fatal_buf, "MIT/GNU Scheme terminating", (MB_OK | MB_TASKMODAL));
-  (fatal_buf[0]) = '\0';
-}
-
-#endif /* __WIN32__ */
-
-#ifndef OUTF_VARIANTS_DEFINED
 
 void
 voutf_console (const char * format, va_list args)
@@ -259,4 +168,3 @@ outf_flush_fatal (void)
   fflush (stderr);
 }
 
-#endif /* not OUTF_VARIANTS_DEFINED */

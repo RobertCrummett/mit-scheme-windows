@@ -35,15 +35,6 @@ USA.
 #include "ostop.h"
 
 #ifdef __WIN32__
-   extern void win32_allocate_registers (void);
-   extern void win32_deallocate_registers (void);
-#  define ALLOCATE_REGISTERS win32_allocate_registers
-#  define DEALLOCATE_REGISTERS win32_deallocate_registers
-
-#  include "ntscmlib.h"
-
-   extern BOOL win32_under_win32s_p (void);
-
    extern char * NT_allocate_heap (uintptr_t, uintptr_t *);
    extern void NT_release_heap (char *, uintptr_t);
 #  define WIN32_ALLOCATE_HEAP NT_allocate_heap

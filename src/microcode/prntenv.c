@@ -378,10 +378,6 @@ DEFINE_PRIMITIVE ("win32-query-info-registry-key", Prim_win32_query_info_registr
 			 (&max_value_name_length),
 			 (&max_value_length),
 			 0, 0));
-    /* Gratuitous incompatibility alert!  NT doesn't include the
-       terminating zero in the length field; 95/98 does.  */
-    if (NT_windows_type == wintype_95)
-      max_sub_key_length -= 1;
     {
       SCHEME_OBJECT result = (allocate_marked_vector (TC_VECTOR, 5, 1));
       VECTOR_SET (result, 0, (ulong_to_integer (n_sub_keys)));

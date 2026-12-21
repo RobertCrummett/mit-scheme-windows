@@ -28,8 +28,6 @@ USA.
 #include "nt.h"
 #include "ntproc.h"
 #include "ntio.h"
-#include "ntscreen.h"
-#include "ntgui.h"
 
 extern const char * OS_working_dir_pathname (void);
 
@@ -288,8 +286,7 @@ find_child_console_1 (HWND hwnd, LPARAM lfi)
       char window_class [32];
       unsigned int n
 	= (GetClassName (hwnd, window_class, (sizeof (window_class))));
-      const char * console_class
-	= ((NT_windows_type == wintype_95) ? "tty" : "ConsoleWindowClass");
+      const char * console_class = "ConsoleWindowClass";
       if ((n == (strlen (console_class)))
 	  && ((strcmp (window_class, console_class)) == 0))
 	{
@@ -429,15 +426,14 @@ OS_process_kill (Tprocess process)
   fprintf (trace_file, "OS_process_kill: id=0x%x\n", (PROCESS_ID (process)));
   fflush (trace_file);
 #endif
-  if (NT_windows_type == wintype_nt)
-    {
-      HWND hwnd = (find_child_console (PROCESS_ID (process)));
-      if (hwnd != INVALID_HANDLE_VALUE)
-	{
-	  PostMessage (hwnd, WM_CLOSE, 0, 0);
-	  return;
-	}
-    }
+  {
+    HWND hwnd = (find_child_console (PROCESS_ID (process)));
+    if (hwnd != INVALID_HANDLE_VALUE)
+      {
+	PostMessage (hwnd, WM_CLOSE, 0, 0);
+	return;
+      }
+  }
 #ifdef TRACE_NTPROC
   fprintf (trace_file, "(using TerminateProcess)\n");
   fflush (trace_file);

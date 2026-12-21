@@ -34,12 +34,7 @@ USA.
 
 /* The register block */
 
-#if defined(__WIN32__) && !defined(_WIN64)
-   extern SCHEME_OBJECT * RegistersPtr;
-#  define Registers RegistersPtr
-#else
-   extern SCHEME_OBJECT Registers [];
-#endif
+extern SCHEME_OBJECT Registers [];
 
 #define GET_REG_O(i) (Registers[REGBLOCK_##i])
 #define GET_REG_P(i) ((SCHEME_OBJECT *) (Registers[REGBLOCK_##i]))

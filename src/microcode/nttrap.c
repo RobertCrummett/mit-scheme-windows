@@ -124,9 +124,7 @@ static enum trap_state saved_trap_state;
 static struct trap_description saved_trap;
 static CONTEXT * saved_context;
 
-static bool trap_debug = false;
 static PVOID veh_handle = 0;
-static DWORD scheme_thread_id;
 static uintptr_t image_start;
 static uintptr_t image_end;
 
@@ -166,11 +164,6 @@ NT_initialize_traps (void)
   trap_state = trap_state_recover;
   user_trap_state = trap_state_recover;
   find_image_bounds ();
-  scheme_thread_id = (GetCurrentThreadId ());
-  {
-    const char * d = (getenv ("MITSCHEME_TRAP_DEBUG"));
-    trap_debug = ((d != 0) && ((d [0]) != '\0'));
-  }
   if (veh_handle == 0)
     {
       /* First in line: no other handler may see a fault on the Scheme
@@ -198,19 +191,6 @@ OS_set_trap_state (enum trap_state state)
   user_trap_state = state;
   trap_state = state;
   return (old_trap_state);
-}
-
-void
-win32_enter_interpreter (void (*enter_interpreter) (void))
-{
-  (*enter_interpreter) ();
-  outf_fatal ("Exception!\n");
-  termination_trap ();
-}
-
-void
-win32_stack_reset (void)
-{
 }
 
 /* Recognizing a fault */
@@ -339,7 +319,7 @@ scheme_owns_fault_p (EXCEPTION_RECORD * er, CONTEXT * cx)
 
   /* Only the thread that runs Scheme: the console, timer and other
      helper threads are left to Windows.  */
-  if ((GetCurrentThreadId ()) != scheme_thread_id)
+  if ((GetCurrentThreadId ()) != NT_scheme_thread_id)
     return (false);
   /* A floating-point trap there happens only because Scheme enabled
      it, wherever the instruction is: also in the C library's math
@@ -407,7 +387,7 @@ scheme_trap_veh (EXCEPTION_POINTERS * ep)
     return (EXCEPTION_CONTINUE_SEARCH);
   if (!scheme_owns_fault_p (er, cx))
     return (EXCEPTION_CONTINUE_SEARCH);
-  if (trap_debug)
+  if (NT_trap_debug_p)
     {
       uintptr_t pc = (cx -> Rip);
       fprintf (stderr, "\n[trap %s (%s) pc=0x%" PRIxPTR, (trap . signal_name),
@@ -845,17 +825,6 @@ classify_pc (uintptr_t pc,
 	}
     }
   return (pcl_unknown);
-}
-
-SCHEME_OBJECT
-find_ccblock (uintptr_t pc)
-{
-  SCHEME_OBJECT * block_addr;
-  unsigned int index;
-
-  block_addr = 0;
-  classify_pc (pc, (&block_addr), (&index));
-  return ((block_addr != 0) ? (MAKE_CC_BLOCK (block_addr)) : SHARP_F);
 }
 
 static SCHEME_OBJECT *
