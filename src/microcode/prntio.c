@@ -90,11 +90,11 @@ OPTIONS is a vector of options.")
     const char * working_directory
       = (((ARG_REF (4)) == SHARP_F) ? 0 : (STRING_ARG (4)));
     enum process_channel_type channel_in_type;
-    Tchannel channel_in;
+    Tchannel channel_in = 0;
     enum process_channel_type channel_out_type;
-    Tchannel channel_out;
+    Tchannel channel_out = 0;
     enum process_channel_type channel_err_type;
-    Tchannel channel_err;
+    Tchannel channel_err = 0;
     int hide_windows_p;
 
     PROCESS_CHANNEL_ARG (5, channel_in_type, channel_in);
