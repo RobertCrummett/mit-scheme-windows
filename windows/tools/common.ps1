@@ -167,6 +167,15 @@ function ConvertTo-UnixStylePath([string] $Path) {
 }
 
 # A Scheme string literal.
+# A Scheme string for a file name.  Scheme hands a string's characters
+# below 256 to the microcode as bytes, and the microcode reads file names
+# as UTF-8; so a character outside ASCII is written as its UTF-8 bytes.
 function ConvertTo-SchemeString([string] $s) {
-  '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"'
+  $bytes = [Text.Encoding]::UTF8.GetBytes($s)
+  $chars = foreach ($b in $bytes) {
+    if ($b -eq 0x5C -or $b -eq 0x22) { '\' + [char]$b }
+    elseif ($b -lt 0x80) { [string][char]$b }
+    else { '\x{0:x2};' -f $b }
+  }
+  '"' + (-join $chars) + '"'
 }
