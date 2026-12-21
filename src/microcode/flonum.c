@@ -377,6 +377,16 @@ DEFINE_PRIMITIVE ("FLONUM-SIGNED-LGAMMA", Prim_flonum_signed_lgamma, 1, 1, 0)
   x = (arg_flonum (1));
 #ifdef HAVE_LGAMMA_R
   result = (lgamma_r (x, (&sign)));
+#elif defined (_MSC_VER)
+  /* The Microsoft library has neither lgamma_r nor signgam: the sign of
+     Gamma(x) is negative just at -0 and in (-1,0), (-3,-2), ...  */
+  result = (lgamma (x));
+  if (x == 0)
+    sign = ((signbit (x)) ? -1 : 1);
+  else if ((x < 0) && (isfinite (x)) && ((floor (x)) != x))
+    sign = (((fmod ((floor (x)), 2)) == 0) ? 1 : -1);
+  else
+    sign = 1;
 #else
   result = (lgamma (x));
   sign = signgam;

@@ -29,7 +29,7 @@ USA.
 #include "prims.h"
 #include "os.h"
 #include "nt.h"
-#include "ntdialog.h"
+#include "ntutl/ntdialog.h"
 #include "ntgui.h"
 #include "ntscreen.h"
 

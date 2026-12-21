@@ -33,6 +33,11 @@ USA.
 extern unsigned long file_time_to_unix_time (FILETIME *);
 extern void unix_time_to_file_time (unsigned long, FILETIME *);
 
+#ifdef _MSC_VER
+   /* The Microsoft library has only the underscored name.  */
+#  define timezone _timezone
+#endif
+
 static unsigned long
 system_time_to_unix_time (SYSTEMTIME * st)
 {

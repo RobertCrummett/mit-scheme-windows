@@ -18,6 +18,9 @@ $log = Join-Path $root "build\$name-build.log"
 if ($Clean -and (Test-Path $bdir)) { Remove-Item -Recurse -Force $bdir }
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 
+# MSVC: the compiler's environment, from Visual Studio (msvc-env.ps1).
+if ($Toolchain -eq 'msvc') { . (Join-Path $PSScriptRoot 'msvc-env.ps1') }
+
 $configure = ''
 if (-not (Test-Path (Join-Path $bdir 'build.ninja'))) {
     if ($Toolchain -eq 'mingw') {
@@ -34,7 +37,7 @@ $p.WaitForExit()
 $started = $p.StartTime
 
 $lines = Get-Content $log
-$errs = $lines | Where-Object { $_ -match '(error|Error)( C\d+)?:|lto-type-mismatch' }
+$errs = $lines | Where-Object { $_ -match '(error|Error)( [A-Z]+\d+)?:|lto-type-mismatch' }
 $warns = $lines | Where-Object { $_ -match 'warning( C\d+)?:' }
 "errors: $($errs.Count)   warnings: $($warns.Count)   (log: $log)"
 "errors by file:"

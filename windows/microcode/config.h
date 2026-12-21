@@ -53,27 +53,21 @@ USA.
 #define HAVE__BOOL 1
 #define HAVE_INTTYPES_H 1
 
-/* C99 floating-point environment.  The glibc extensions
-   feenableexcept, fedisableexcept and fegetexcept do not exist on
-   Windows; floenv.c falls back to the x86-64 control registers.  */
-#define HAVE_FENV_H 1
-#define HAVE_FENV_T 1
-#define HAVE_FEXCEPT_T 1
-#define HAVE_FECLEAREXCEPT 1
-#define HAVE_FEGETENV 1
-#define HAVE_FEGETEXCEPTFLAG 1
-#define HAVE_FEGETROUND 1
-#define HAVE_FEHOLDEXCEPT 1
-#define HAVE_FERAISEEXCEPT 1
-#define HAVE_FESETENV 1
-#define HAVE_FESETEXCEPTFLAG 1
-#define HAVE_FESETROUND 1
-#define HAVE_FETESTEXCEPT 1
-#define HAVE_FEUPDATEENV 1
+/* No C99 floating-point environment from the C library (no HAVE_FENV_H):
+   the microcode's own, in cmpintmd/x86-fenv.c, works the x87 and SSE
+   control registers itself.  The libraries' cannot be trusted with
+   them: MinGW-w64's fesetenv ignores the SSE register, so restoring a
+   saved environment (or FE_DFL_ENV) leaves its trap masks and rounding
+   as they were; the Microsoft library's fenv_t is a format of its own;
+   and neither has feenableexcept and the like.  */
 
 #define HAVE_EXPM1 1
 #define HAVE_FLOOR 1
-#define HAVE_FMA 1
+/* The Microsoft library's fma is correctly rounded; MinGW-w64's is not,
+   so that build uses the microcode's own (fma.c).  */
+#ifdef _MSC_VER
+#  define HAVE_FMA 1
+#endif
 #define HAVE_FMOD 1
 #define HAVE_FREXP 1
 #define HAVE_LOG1P 1
@@ -118,8 +112,32 @@ USA.
 #  define __USE_MINGW_SETJMP_NON_SEH 1
 #endif
 
+/* The Microsoft library: M_PI and the like, and the POSIX names that it
+   hides under /std:c11; no warnings that urge its own _s functions.  */
+#ifdef _MSC_VER
+#  define _USE_MATH_DEFINES 1
+#  define _CRT_DECLARE_NONSTDC_NAMES 1
+#  define _CRT_SECURE_NO_WARNINGS 1
+#  define _CRT_NONSTDC_NO_WARNINGS 1
+#endif
+
 #include <sys/types.h>
 #include <time.h>
+
+/* The same for MSVC, whose compiler gives setjmp the frame to unwind to
+   itself: the library's longjmp unwinds only when the buffer names a
+   frame, so forget it as soon as setjmp has saved it.  */
+#ifdef _MSC_VER
+#  include <setjmp.h>
+#  undef setjmp
+static __inline int
+msvc_setjmp_without_unwinding (int value, jmp_buf env)
+{
+  (((_JUMP_BUFFER *) env) -> Frame) = 0;
+  return (value);
+}
+#  define setjmp(env) (msvc_setjmp_without_unwinding ((_setjmp (env)), (env)))
+#endif
 
 /* File positions and lengths are 64 bits (SIZEOF_OFF_T): MinGW's off_t
    is, given _FILE_OFFSET_BITS=64 (CMakeLists.txt defines it for every

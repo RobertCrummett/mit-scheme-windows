@@ -87,6 +87,11 @@ set(RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
 set_property(SOURCE "${RESOURCES}" APPEND PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.manifest")
 
+# MSVC: the C runtime linked in (/MT), so that the program needs no
+# Visual C++ redistributable, only DLLs that come with Windows, as with
+# MinGW's -static.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
 add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}"
   "${RESOURCES}")
 if(MSVC)
@@ -94,7 +99,7 @@ if(MSVC)
   target_link_options(mit-scheme PRIVATE /MANIFEST:NO)
 endif()
 target_include_directories(mit-scheme PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}" "${MC}/ntutl")
+  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
 target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
 if(NOT MSVC)
   # A 64-bit off_t (see config.h), in every file whatever it includes first.
