@@ -379,6 +379,13 @@ struct trap_frame
   struct trap_description trap;
 };
 
+/* Where scheme_trap_veh builds the frame, passed through a volatile
+   variable so that the compiler cannot see it is derived from the
+   address of one of the handler's own locals.  If it could, the stores
+   into the frame would be dead to it once the handler returns (nothing
+   it knows of reads them), and MSVC removes them.  */
+static uintptr_t volatile trap_frame_base;
+
 static void
 scheme_trap_trampoline (struct trap_frame * frame)
 {
@@ -433,9 +440,12 @@ scheme_trap_veh (EXCEPTION_POINTERS * ep)
        dispatcher is using: we run below it, on the faulting stack,
        which may be Scheme's.  */
     char here;
-    uintptr_t p = (((uintptr_t) (&here)) - 4096);
+    uintptr_t p;
     uintptr_t a;
     struct trap_frame * frame;
+
+    trap_frame_base = ((uintptr_t) (&here));
+    p = (trap_frame_base - 4096);
 
     p -= (sizeof (struct trap_frame));
     p &= (~ ((uintptr_t) 63));
@@ -459,10 +469,14 @@ scheme_trap_veh (EXCEPTION_POINTERS * ep)
     (cx -> Rsp) = p;
     (cx -> Rip) = ((uintptr_t) scheme_trap_trampoline);
     (cx -> Rcx) = ((uintptr_t) frame);
-    /* The ABI wants DF clear.  Clear the sticky FP flags that caused
-       an FP trap, or the next SSE instruction traps again.  */
+    /* The ABI wants DF clear.  Clear the FP exception flags that
+       caused an FP trap: an x87 exception stays pending in the status
+       word, with its summary bit, and would trap again at the next x87
+       instruction.  The context has MXCSR twice.  */
     (cx -> EFlags) &= (~ ((DWORD) 0x400));
     (cx -> MxCsr) &= (~ ((DWORD) MXCSR_FLAGS));
+    (cx -> FltSave . MxCsr) &= (~ ((DWORD) MXCSR_FLAGS));
+    (cx -> FltSave . StatusWord) &= (~ ((WORD) 0x80ff));
   }
   return (EXCEPTION_CONTINUE_EXECUTION);
 }

@@ -41,10 +41,9 @@ USA.
 #  ifdef HAVE_FEXCEPT_T
 #    define scheme_fexcept_t fexcept_t
 #  endif
-#  if ((defined (__APPLE__)) && (defined (__x86_64__))) || (defined (_WIN64))
+#  if (defined (__APPLE__)) && (defined (__x86_64__))
 /* Apple libraries are missing feget/enable/disableexcept.  The x86
-   hardware supports it, but aarch64 hardware generally doesn't.
-   Windows libraries lack them too.  */
+   hardware supports it, but aarch64 hardware generally doesn't.  */
 #    ifndef HAVE_FEGETEXCEPT
 #      define HAVE_FEGETEXCEPT
 #    endif
@@ -54,7 +53,7 @@ USA.
      extern int fegetexcept(void);
      extern int feenableexcept(unsigned int);
      extern int fedisableexcept(unsigned int);
-#    if (!defined (FE_DENORMAL)) && (defined (FE_DENORMALOPERAND))
+#    ifndef FE_DENORMAL
 #      define FE_DENORMAL FE_DENORMALOPERAND
 #    endif
 #  endif
