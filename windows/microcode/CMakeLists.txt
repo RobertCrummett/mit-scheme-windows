@@ -2,8 +2,11 @@
 # Windows, with MinGW-w64 GCC or Microsoft Visual C.  No Cygwin, no MSYS,
 # no autoconf: config.h in this directory replaces configure.
 #
-#   cmake -S windows/microcode -B build/mingw -G Ninja -DCMAKE_C_COMPILER=gcc
+#   cmake -S windows/microcode -B build/mingw -G Ninja -DCMAKE_C_COMPILER=gcc \
+#         -DCMAKE_BUILD_TYPE=RelWithDebInfo
 #   cmake --build build/mingw
+#
+# (windows\tools\build-microcode.ps1 runs these.)
 
 cmake_minimum_required(VERSION 3.20)
 project(mit-scheme-microcode C)

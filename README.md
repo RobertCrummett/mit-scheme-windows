@@ -43,11 +43,16 @@ It downloads MIT/GNU Scheme 12.1's x86-64 release and scmutils once (into
 `build\downloads`, checked against their SHA-256), builds the C part,
 compiles what Windows needs with Scheme itself, and makes
 `build\dist\mit-scheme-12.1-windows-x86-64.zip`. It takes a minute or
-two; the logs are in `build\logs`. `windows\tools\run-tests.ps1` then
+two; the logs are in `build\logs`. Then
+
+    powershell -ExecutionPolicy Bypass -File windows\tools\run-tests.ps1
+
 runs MIT Scheme's own tests.
 
 To build with no internet connection, put those two files in
-`build\downloads` first; the build then downloads nothing.
+`build\downloads` first (their URLs are in `windows\tools\common.ps1`;
+a failed download prints the one it needs); the build then downloads
+nothing.
 
 Visual Studio is used when it is installed. It is the better choice:
 MinGW's math library does not raise IEEE floating-point exceptions in some

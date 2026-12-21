@@ -51,8 +51,6 @@ Get-ChildItem -Recurse -File $overlay -Filter *.scm | ForEach-Object {
   Copy-Item -Force $_.FullName (Join-Path $dest $_.FullName.Substring($overlay.Length + 1))
 }
 
-# An error leaves Scheme in its error REPL, which exits with code 14 at
-# the end of the input.
 $schemeArgs = '--library', $Lib, '--band', 'all.com', '--batch-mode', '--no-init-file'
 Invoke-Program -Name 'scmutils-compile' -Exe $Exe -WorkDir $dest -Arguments $schemeArgs `
   -InputText '(load "compile")'

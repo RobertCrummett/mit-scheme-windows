@@ -84,7 +84,9 @@ function ConvertTo-Argument([string] $a) {
 
 # Run a program for one step of the build: standard input from -InputText
 # (UTF-8), output to the log file as it comes.  If the program fails, or
-# runs longer than -Timeout seconds, show the end of the log and throw.
+# runs longer than an hour, show the end of the log and throw.  (Scheme,
+# at the end of its input, exits with code 14 if an error left it in an
+# error REPL, else 0.)
 function Invoke-Program {
   param(
     [Parameter(Mandatory)] [string] $Name,
@@ -93,7 +95,6 @@ function Invoke-Program {
     [string] $WorkDir = (Get-Location).Path,
     [string] $InputText = '',
     [hashtable] $Environment = @{},
-    [int] $Timeout = 3600,
     [switch] $Append
   )
   New-Item -ItemType Directory -Force $LogDir | Out-Null
@@ -130,7 +131,7 @@ function Invoke-Program {
 
   $writer = New-Object IO.StreamWriter($log, [bool] $Append, $utf8)
   $writer.AutoFlush = $true
-  $deadline = (Get-Date).AddSeconds($Timeout)
+  $deadline = (Get-Date).AddHours(1)
   $buffer = New-Object char[] 8192
   $read = $p.StandardOutput.ReadAsync($buffer, 0, $buffer.Length)
   $timedOut = $false
@@ -149,7 +150,7 @@ function Invoke-Program {
   if ($errTask.Wait(5000) -and $errTask.Result) { $writer.Write($errTask.Result) }
   $writer.Close()
 
-  $problem = if ($timedOut) { "took longer than $Timeout s" }
+  $problem = if ($timedOut) { 'took longer than an hour' }
              elseif ($p.ExitCode -ne 0) { "failed (exit code $($p.ExitCode))" }
   if ($problem) {
     Get-Content $log -Tail 30 | ForEach-Object { "  | $_" } | Write-Host

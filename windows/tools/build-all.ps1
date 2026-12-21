@@ -7,7 +7,7 @@
 # release and scmutils are downloaded once into build\downloads and
 # checked; with them there, the build needs no internet connection.
 # The steps, each a script in this folder:
-#   build.ps1           the microcode, mit-scheme.exe
+#   build-microcode.ps1 the microcode, mit-scheme.exe
 #   make-lib.ps1        the library: the release's compiled code, and the
 #                       Windows runtime files compiled by its Unix band
 #   make-bands.ps1      runtime.com and all.com
@@ -47,11 +47,13 @@ function Get-Download($download) {
   return $path
 }
 
-# Unpack a tarball into build\sources (once), without its symbolic links:
+# Unpack a tarball into build\sources, without its symbolic links:
 # Windows' tar can make them only with privileges.  -Links names the
-# links to make as copies of their targets instead.
+# links to make as copies of their targets instead.  A marker file,
+# written last, says it is done; an interrupted unpack is done again.
 function Expand-Download([string] $tarball, [string] $done, [string[]] $links = @()) {
-  if (Test-Path (Join-Path $sources $done)) { return }
+  $marker = Join-Path $sources ((Split-Path -Leaf $tarball) + '.unpacked')
+  if (Test-Path $marker) { return }
   "unpacking $tarball"
   New-Item -ItemType Directory -Force $sources | Out-Null
   $listing = & $Tar -tvzf $tarball
@@ -71,13 +73,15 @@ function Expand-Download([string] $tarball, [string] $done, [string[]] $links = 
     $link = $all | Where-Object { $_.Name -eq $name }
     if (-not $link) { throw "$tarball has no link $name" }
     $path = Join-Path $sources $name
+    if (Test-Path $path) { Remove-Item -Recurse -Force $path }
     Copy-Item -Recurse (Join-Path (Split-Path $path) $link.Target) $path
   }
   if (-not (Test-Path (Join-Path $sources $done))) { throw "unpacking $tarball failed: no $done" }
+  New-Item -ItemType File $marker | Out-Null
 }
 
 Step "microcode ($Toolchain)"
-& (Join-Path $PSScriptRoot 'build.ps1') -Toolchain $Toolchain
+& (Join-Path $PSScriptRoot 'build-microcode.ps1') -Toolchain $Toolchain
 $exe = Join-Path $BuildDir "$Toolchain\mit-scheme.exe"
 
 Step 'sources'

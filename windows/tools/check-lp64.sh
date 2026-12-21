@@ -13,7 +13,8 @@
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 work=${1:-/tmp/mit-scheme-lp64}
-tarball=$repo/build/downloads/mit-scheme-12.1-x86-64.tar.gz
+rel=mit-scheme-12.1
+tarball=$repo/build/downloads/$rel-x86-64.tar.gz
 [ -f "$tarball" ] || { echo "missing $tarball" >&2; exit 1; }
 
 rm -rf "$work"; mkdir -p "$work/bin"
@@ -29,10 +30,10 @@ for tree in release branch; do
   tar -xzf "$tarball" -C "$work/$tree"
 done
 (cd "$repo" && git archive HEAD src/microcode tests) |
-  tar -xf - -C "$work/branch/mit-scheme-12.1"
+  tar -xf - -C "$work/branch/$rel"
 
 for tree in release branch; do
-  cd "$work/$tree/mit-scheme-12.1/src/microcode"
+  cd "$work/$tree/$rel/src/microcode"
   ./configure --enable-native-code=x86-64 > "$work/$tree-configure.log" 2>&1 ||
     { tail -30 "$work/$tree-configure.log"; exit 1; }
   # The bundled termcap is K&R C, which recent GCC refuses with -Werror.
@@ -46,15 +47,15 @@ echo "warnings only in the branch:"
 comm -13 "$work/release-warnings.txt" "$work/branch-warnings.txt"
 
 # The FFI test builds a C library with autotools.
-tests=$work/branch/mit-scheme-12.1/tests
+tests=$work/branch/$rel/tests
 sed -i '/"ffi\/test-ffi"/d' "$tests/check.scm"
 status=0
 for tree in release branch; do
   (cd "$tests" &&
-   printf '(load "check.scm")\n(%%exit 0)\n' |
+   printf '(load "check.scm")\n' |
      FAST=y timeout 3600 nice -n 19 \
-       "$work/$tree/mit-scheme-12.1/src/microcode/scheme" \
-       --library "$work/release/mit-scheme-12.1/src/lib" --band all.com \
+       "$work/$tree/$rel/src/microcode/scheme" \
+       --library "$work/release/$rel/src/lib" --band all.com \
        --no-init-file > "$work/$tree-check.log" 2>&1) || status=1
   echo "$tree: $(grep -c '^PASSED:' "$work/$tree-check.log") test files passed," \
        "$(grep -c '^FAILED:' "$work/$tree-check.log") failed"

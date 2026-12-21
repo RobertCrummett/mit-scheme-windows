@@ -40,7 +40,8 @@ Copy-Item (Join-Path $Release 'etc\optiondb.scm') $Lib
 
 # 2. This branch's runtime files: those that are new or differ from the
 #    release's, and that the runtime's package description names.  Line
-#    endings do not count: a checkout may have CRLF (core.autocrlf).
+#    endings do not count: a working tree checked out before
+#    .gitattributes may have CRLF (core.autocrlf).
 function Get-TextWithoutCR([string] $path) {
   [IO.File]::ReadAllText($path).Replace("`r`n", "`n")
 }
@@ -62,8 +63,7 @@ Copy-Item -Force (Join-Path $RepoRoot 'src\runtime\runtime.pkg') (Join-Path $Lib
 
 # 3. Compile them, and make the package descriptions, with the release's
 #    Unix band, in Unix-style paths (it cannot parse the working
-#    directory it starts in).  An error leaves Scheme in its error REPL,
-#    which exits with code 14 at the end of the input.
+#    directory it starts in).
 $tmp = Join-Path $Lib 'tmp'
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $files = ($changed | ForEach-Object { ConvertTo-SchemeString $_ }) -join ' '

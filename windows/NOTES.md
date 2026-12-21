@@ -43,12 +43,15 @@ The branch `windows` starts at upstream's tag `release-12.1`.
 ## How the build works
 
 `windows\build.cmd [-Toolchain auto|msvc|mingw]` runs
-`tools/build-all.ps1`, which runs each step as a child process with its
-output in `build\logs\<step>.log`; a failing step shows the log's end.
-`common.ps1` holds what the steps share (versions, download hashes,
-toolchain detection, `Invoke-Program`).
+`tools/build-all.ps1`, which runs the step scripts below in turn, in one
+PowerShell process.  Each program they start (CMake, Scheme) goes
+through `Invoke-Program`, which writes its output to
+`build\logs\<name>.log` (`msvc-build`, `make-lib`, `runtime-band`,
+`all-band`, `scmutils-compile`, `mechanics-band`) and shows the log's end
+if it fails.  `common.ps1` holds what the steps share (versions, download
+hashes, toolchain detection, `Invoke-Program`).
 
-1. **microcode** (`build.ps1`): CMake and Ninja in `build\<toolchain>`.
+1. **microcode** (`build-microcode.ps1`): CMake and Ninja in `build\<toolchain>`.
    `auto` takes Visual Studio's compiler if vswhere finds one (no
    developer prompt needed), else GCC on PATH.  `findprim` makes the
    primitive table from a list file (a command line with every source
@@ -75,14 +78,15 @@ toolchain detection, `Invoke-Program`).
    `solve/solve.scm` (links in MIT's tree); MIT's band shows they are
    `ghelper-pro.scm` and `nnsolve.scm`.  `kernel/custom-repl.scm` needs
    Edwin when it loads, and has no way to show values as 2-D math;
-   `windows/scmutils/` has a changed copy, applied only if the
-   original's hash matches.
+   `windows/scmutils/` has a changed copy, and the build stops if the
+   original's hash has changed (merge, then update `$originals`).
 6. **package**: `build\dist\mit-scheme-12.1-windows-x86-64` and its zip.
 
 Compiled Scheme is OS-independent: the release's `.com` files load
 unchanged under the Windows microcode, so only the files above are
-compiled.  A step is one `(begin ...)` on standard input: at the end of
-input Scheme exits with code 14 if it is in an error REPL, else 0.
+compiled.  Each Scheme run gets its commands on standard input; at the
+end of input Scheme exits with code 14 if it is in an error REPL, else 0,
+which is how a failure is seen.
 
 PowerShell 5.1 (the one in Windows) is the target for the scripts.  Its
 traps: `$input` is an automatic variable; native stderr under
@@ -97,11 +101,13 @@ long SCHEME_OBJECT`).  The shared microcode now uses `intptr_t` and
 `uintptr_t`; the commit "microcode: keep Scheme objects in
 intptr_t/uintptr_t, not long" says how it was done.  A `long *` in one
 file against a `uintptr_t *` in another is a real bug on Windows that
-the compiler cannot see: `build.ps1 -Check` (MinGW) builds with LTO and
-`-Werror=lto-type-mismatch`; run it after changing declarations.
+the compiler cannot see: `build-microcode.ps1 -Toolchain mingw -Check`
+builds with LTO and `-Werror=lto-type-mismatch`; run it after changing
+declarations.
 
 **Traps** (`nttrap.c`): a vectored exception handler moves a fault on
-Scheme's thread to a trampoline that runs `uxtrap.c`'s recovery.  MinGW
+Scheme's thread to a trampoline that runs the recovery `uxtrap.c` has on
+Unix (nttrap.c has its own copy).  MinGW
 needs `__USE_MINGW_SETJMP_NON_SEH` (config.h) so `longjmp` does not
 unwind through SEH.  MSVC's `longjmp` unwinds when the buffer names a
 frame, so config.h zeroes `Frame` after `setjmp`; and nttrap.c passes the
@@ -143,7 +149,7 @@ reaches as `x-graphics/read-button` (defined in
 clipboard as a DIB (`copy-image`); the window menu has both, run on the
 window thread (which initializes COM for them).
 
-**Console**: `(clear)` scrolls the lines in use into the terminal's
+**(clear)** scrolls the lines in use into the terminal's
 scrollback before clearing (`OS_tty_command_clear`), and the line editor
 prints nothing for it and puts the next prompt on the top line.
 
@@ -199,13 +205,17 @@ show-expression's 2-D printer when they fit the terminal.
 
 ## Testing
 
+The tools are PowerShell scripts; from cmd, or where the execution policy
+refuses scripts, run them as `powershell -ExecutionPolicy Bypass -File
+windows\tools\<script>.ps1 ...`, as `build.cmd` does.
+
 - `tools\run-tests.ps1 [-Toolchain msvc|mingw] [-Test runtime/test-string]`
   runs upstream's tests with a built microcode and `build\lib` (about a
   minute; log in `build\logs`).  Expected (MSVC): 94 of 96 test files
   pass; `test-process` and `test-syncproc` run `/bin/sh` or `cat`, or
   wait for Unix signals.  MinGW also fails `test-flonum-except` and
   `test-floenv` (its libm, above).
-- `tools\build.ps1 -Toolchain mingw -Check`: the LTO type check above.
+- `tools\build-microcode.ps1 -Toolchain mingw -Check`: the LTO type check above.
 - `tools\check-masm.ps1`: shows that the `.asm` and `.s` files are the same
   code (both assembled and linked by GNU ld, disassembly compared).  Run it
   after regenerating them.
@@ -216,9 +226,8 @@ show-expression's 2-D printer when they fit the terminal.
 - `tools/ptytest.c` drives `mit-scheme.exe` in a pseudoconsole, as a
   terminal would, optionally on a private desktop (`-d name`) so that no
   window appears on yours, captures graphics windows to BMP files, and
-  clicks in them (`click X Y BUTTON`).
-  Build it with `cl /O2 ptytest.c gdi32.lib user32.lib` or `gcc -O2 -o
-  ptytest.exe ptytest.c -lgdi32 -luser32`.
+  clicks in them (`click X Y BUTTON`).  How to build and use it is in
+  its first comment.
 
 The REPL keeps its history and settings in `%APPDATA%\MIT-Scheme`; tests
 should set `MITSCHEME_REPL_HISTORY` and `MITSCHEME_REPL_SETTINGS` to
@@ -229,14 +238,18 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 - **New upstream release**: rebase `windows` onto the new tag (most
   conflicts will be the LLP64 changes in the shared microcode).  Update
   `$MitVersion` and the two downloads (URL and SHA-256) in `common.ps1`,
-  and `$originals` in `make-mechanics.ps1` if scmutils changed.  Then
-  build with both toolchains, run the tests, `-Check`, and
+  and `$originals` in `make-mechanics.ps1` if scmutils changed.  The
+  version is also written in `windows/microcode/config.h`,
+  `mit-scheme.rc` and `mit-scheme.manifest`, `windows/dist/README.txt`
+  (with scmutils' date), `rel=` in `check-lp64.sh`, and `README.md`.
+  Then build with both toolchains, run the tests, `-Check`, and
   `check-lp64.sh`.
 - **Changed `cmpauxmd/x86-64.m4`**: run `windows/microcode/gen-cmpauxmd.sh`
   (any m4), then `tools/gas-to-masm.py` for the `.asm`, then
   `check-masm.ps1`.
 - **Before publishing**: set `$SourceUrl` in `common.ps1` (the package's
-  README names it as the source; the build warns while it is empty), and
+  README names it as the source; the build warns while it is empty),
+  link the releases page from `README.md` ("Download the zip"), and
   build from a clean checkout so the README's commit is not `-dirty`.
 
 ## Known gaps

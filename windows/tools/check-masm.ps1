@@ -12,8 +12,8 @@
 # compare equal, as they disassemble the same.  So that MASM's labels show
 # in the disassembly as GNU as's do, the MASM copy assembled here makes
 # every label public.
-param([string]$Work = (Join-Path $env:TEMP 'mit-scheme-check-masm'))
 . (Join-Path $PSScriptRoot 'common.ps1')
+$Work = Join-Path $env:TEMP 'mit-scheme-check-masm'
 $here = Join-Path $PSScriptRoot '..\microcode' | Resolve-Path
 $s = Join-Path $here 'cmpauxmd-x86-64.s'
 $asm = Join-Path $here 'cmpauxmd-x86-64.asm'

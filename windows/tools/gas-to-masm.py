@@ -60,9 +60,7 @@ def number(text):
         value = -value
     if value >= 1 << 63:
         value -= 1 << 64
-    if -0x10000 < value < 0x10000:
-        return str(value)
-    if value < 0:
+    if value < 0x10000:
         return str(value)
     return '0%xh' % value
 
@@ -165,7 +163,6 @@ def instruction(mnemonic, operands, symbols, labels_used):
 def translate(lines):
     out = []
     publics, symbols, labels_used, defined = [], set(), set(), set()
-    comms = []
     section = None
     for number_, raw in enumerate(lines, 1):
         line = raw.rstrip('\n')
@@ -236,7 +233,7 @@ def translate(lines):
             '']
     head += ['extrn %s:qword' % s for s in sorted(symbols - defined)]
     head += [''] + ['public %s' % p for p in publics] + ['']
-    return '\r\n'.join(head + out + ['', 'end', ''])
+    return '\n'.join(head + out + ['', 'end', ''])
 
 
 def main():

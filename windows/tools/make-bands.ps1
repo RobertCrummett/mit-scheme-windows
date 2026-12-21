@@ -29,5 +29,5 @@ Copy-Item (Join-Path $RepoRoot 'windows\repl\*.scm') $repl
 $editor = ConvertTo-SchemeString (Join-Path $repl 'install.scm')
 $source = ConvertTo-SchemeString (Join-Path $repl 'line-edit.scm')
 Invoke-Program -Name 'all-band' -Exe $Exe -WorkDir $Lib `
-  -Arguments '--library', $Lib, '--band', 'runtime.com' `
+  -Arguments '--library', $Lib, '--band', 'runtime.com', '--no-init-file' `
   -InputText "(begin (load-option 'compiler) (load-option 'sf) (cf $source) (load $editor) (disk-save `"all.com`"))"

@@ -1,7 +1,7 @@
 # Build the microcode, mit-scheme.exe, with CMake and Ninja in
 # build\<toolchain>.  windows\build.cmd runs this first.
 #
-#   windows\tools\build.ps1 [-Toolchain auto|msvc|mingw] [-Clean] [-Check]
+#   windows\tools\build-microcode.ps1 [-Toolchain auto|msvc|mingw] [-Check]
 #
 # -Check (MinGW only) builds with link-time optimization in
 # build\mingw-check, which reports every function or variable whose
@@ -9,7 +9,6 @@
 # 64-bit Windows, where long is 32 bits, such a mismatch is a real bug.
 param(
   [ValidateSet('auto', 'msvc', 'mingw')] [string] $Toolchain = 'auto',
-  [switch] $Clean,
   [switch] $Check
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -17,7 +16,6 @@ $Toolchain = Resolve-Toolchain $Toolchain
 if ($Check -and $Toolchain -ne 'mingw') { throw '-Check needs -Toolchain mingw (it uses GCC''s link-time checks).' }
 $name = if ($Check) { 'mingw-check' } else { $Toolchain }
 $dir = Join-Path $BuildDir $name
-if ($Clean -and (Test-Path $dir)) { Remove-Item -Recurse -Force $dir }
 if ($Toolchain -eq 'msvc') { Enter-MsvcEnvironment }
 Assert-BuildTools
 $cmake = (Get-Command cmake.exe).Source

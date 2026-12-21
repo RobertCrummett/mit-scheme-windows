@@ -4,11 +4,7 @@
 #
 #   windows\tools\run-tests.ps1 [-Toolchain auto|msvc|mingw] [-Test runtime/test-string]
 #
-# Expected failures: 9 tests in runtime/test-process and
-# runtime/test-syncproc run Unix commands (/bin/sh, cat) or wait for Unix
-# signals.  With MinGW, also microcode/test-flonum-except and
-# runtime/test-floenv: its math library does not raise every IEEE
-# exception (see NOTES.md).
+# The expected failures are listed in windows\NOTES.md (Testing).
 param(
   [ValidateSet('auto', 'msvc', 'mingw')] [string] $Toolchain = 'auto',
   [string] $Test = ''

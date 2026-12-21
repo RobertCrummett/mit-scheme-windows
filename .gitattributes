@@ -1,7 +1,7 @@
 # Text files are checked out with LF line endings on every system,
 # whatever core.autocrlf says (Git for Windows' installer sets it to
-# true).  The Windows build compares the runtime's sources with the
-# release's (windows/tools/make-lib.ps1), and Scheme does not need CRLF.
+# true), as upstream has them and as the shell scripts need on Linux and
+# WSL.
 * text=auto eol=lf
 
 # cmd.exe misreads labels in batch files that have bare LF.

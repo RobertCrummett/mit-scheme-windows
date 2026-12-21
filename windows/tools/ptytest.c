@@ -17,8 +17,9 @@
      click X Y B   (with -d) press and release mouse button B (0 left,
                    1 middle, 2 right) at X, Y in that window's picture
      # ...         comment
-   The exit code is the program's, or 124 if a wait or the whole run
-   timed out (the program is then killed).
+   The program runs at idle priority.  The exit code is the program's,
+   or 124 if a wait or the whole run timed out (the program is then
+   killed).
 
    Build: gcc -O2 -o ptytest.exe ptytest.c -lgdi32 -luser32
    (or: cl /O2 ptytest.c gdi32.lib user32.lib)  */
@@ -26,6 +27,7 @@
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A000006	/* Windows 10 1809: ConPTY */
 #include <windows.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -182,12 +184,16 @@ unescape (const char * s, char * out)
 	    case 't': (out [n++]) = '\t'; s += 1; break;
 	    case 'e': (out [n++]) = '\033'; s += 1; break;
 	    case 'x':
-	      {
-		char hex [3] = { (s [1]), (s [2]), '\0' };
-		(out [n++]) = ((char) (strtol (hex, 0, 16)));
-		s += 3;
-		break;
-	      }
+	      if ((isxdigit ((unsigned char) (s [1])))
+		  && (isxdigit ((unsigned char) (s [2]))))
+		{
+		  char hex [3] = { (s [1]), (s [2]), '\0' };
+		  (out [n++]) = ((char) (strtol (hex, 0, 16)));
+		  s += 3;
+		}
+	      else
+		(out [n++]) = *s++;
+	      break;
 	    default: (out [n++]) = *s; s += 1; break;
 	    }
 	}
