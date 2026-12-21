@@ -76,8 +76,10 @@ USA.
 #endif
 
 #ifdef DOS_LIKE_FILENAMES
+   /* Windows takes either slash.  */
 #  define FILE_ABSOLUTE(filename)			\
      ((((filename) [0]) == SUB_DIRECTORY_DELIMITER)	\
+      || (((filename) [0]) == '/')			\
       || (((filename) [1]) == ':'))
 #else
 #  define FILE_ABSOLUTE(filename) (((filename) [0]) == SUB_DIRECTORY_DELIMITER)

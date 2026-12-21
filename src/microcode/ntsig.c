@@ -538,6 +538,10 @@ NT_initialize_fov (SCHEME_OBJECT fov)
 
   iv = (VECTOR_REF (fov, SYSTEM_INTERRUPT_VECTOR));
   imv = (VECTOR_REF (fov, FIXOBJ_INTERRUPT_MASK_VECTOR));
+  if (! ((VECTOR_P (iv)) && (VECTOR_P (imv))
+	 && ((VECTOR_LENGTH (iv)) > Global_1_Level)
+	 && ((VECTOR_LENGTH (imv)) > Global_1_Level)))
+    return;
   prim = (make_primitive ("MICROCODE-POLL-INTERRUPT-HANDLER", 2));
 
   for (ctr = 0; ctr < ((sizeof (interrupt_numbers)) / (sizeof (int))); ctr++)

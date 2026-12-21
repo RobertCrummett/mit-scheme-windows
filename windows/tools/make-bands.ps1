@@ -1,5 +1,5 @@
 # Make the bands with the native microcode, in a library directory made
-# by host-w32-lib.sh:
+# by make-lib.ps1:
 #   runtime.com  the cold-loaded runtime;
 #   all.com      runtime.com with the compiler and sf loaded.
 #

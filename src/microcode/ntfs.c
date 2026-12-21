@@ -39,14 +39,37 @@ static enum get_file_info_result get_file_info_from_dir
 static int valid_drive_p (const char *);
 static HANDLE create_file_for_info (const char *);
 
+/* Copy STRING into *BUFFER, growing it as needed, with room for EXTRA
+   more characters.  The buffers are static, so an error that throws
+   out of the primitive leaks nothing; only the Scheme thread uses
+   them.  */
+static char *
+copy_to_buffer (char ** buffer, size_t * size, const char * string,
+		size_t extra)
+{
+  size_t needed = ((strlen (string)) + extra + 1);
+  if (needed > (*size))
+    {
+      char * grown = (realloc ((*buffer), needed));
+      if (grown == 0)
+	NT_error_unix_call (ENOMEM, syscall_malloc);
+      (*buffer) = grown;
+      (*size) = needed;
+    }
+  strcpy ((*buffer), string);
+  return (*buffer);
+}
+
 enum get_file_info_result
 NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
 		  int inaccessible_ok)
 {
-  char nscopy [MAX_PATH];
+  static char * nscopy_buffer = 0;
+  static size_t nscopy_size = 0;
+  char * nscopy
+    = (copy_to_buffer ((&nscopy_buffer), (&nscopy_size), namestring, 0));
   HANDLE hfile;
 
-  strcpy (nscopy, namestring);
   {
     unsigned int len = (strlen (nscopy));
     if ((len > 3) && ((nscopy [len - 1]) == '\\'))
@@ -517,12 +540,16 @@ OS_directory_valid_p (unsigned int index)
 unsigned int
 OS_directory_open (const char * search_pattern)
 {
-  char pattern [MAX_PATH];
+  static char * pattern_buffer = 0;
+  static size_t pattern_size = 0;
+  char * pattern
+    = (copy_to_buffer ((&pattern_buffer), (&pattern_size), search_pattern,
+		       (strlen ("*.*"))));
   nt_dir * dir = (OS_malloc (sizeof (nt_dir)));
-  strcpy (pattern, search_pattern);
   {
     unsigned int len = (strlen (pattern));
-    if ((len > 0) && ((pattern [len - 1]) == '\\'))
+    if ((len > 0)
+	&& (((pattern [len - 1]) == '\\') || ((pattern [len - 1]) == '/')))
       strcat (pattern, "*.*");
   }
   (dir -> handle) = (FindFirstFile (pattern, (& (dir -> entry))));

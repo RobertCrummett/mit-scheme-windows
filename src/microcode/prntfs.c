@@ -128,6 +128,60 @@ DEFINE_PRIMITIVE ("FILE-MOD-TIME", Prim_file_mod_time, 1, 1, 0)
     }
 }
 
+/* For the Unix runtime (see prntenv.c): file times through links,
+   which is what Windows gives anyway, and the access time.  */
+
+static SCHEME_OBJECT
+file_time (const char * name, int which)
+{
+  BY_HANDLE_FILE_INFORMATION info;
+  switch (NT_get_file_info (name, (&info), 0))
+    {
+    case gfi_ok:
+      return
+	(ulong_to_integer
+	 (file_time_to_unix_time ((which == 0)
+				  ? (& (info . ftLastWriteTime))
+				  : (& (info . ftLastAccessTime)))));
+    case gfi_not_found:
+      return (SHARP_F);
+    default:
+      return (ulong_to_integer (0));
+    }
+}
+
+DEFINE_PRIMITIVE ("FILE-MOD-TIME-INDIRECT", Prim_file_mod_time_indirect,
+		  1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_time ((STRING_ARG (1)), 0));
+}
+
+DEFINE_PRIMITIVE ("FILE-ACCESS-TIME", Prim_file_access_time, 1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_time ((STRING_ARG (1)), 1));
+}
+
+DEFINE_PRIMITIVE ("FILE-ACCESS-TIME-INDIRECT", Prim_file_access_time_indirect,
+		  1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_time ((STRING_ARG (1)), 1));
+}
+
+DEFINE_PRIMITIVE ("FILE-SYSTEM-TYPE", Prim_file_system_type, 1, 1,
+  "The type of the file system FILE is on, such as \"NTFS\".")
+{
+  char root [MAX_PATH + 1];
+  char type [MAX_PATH + 1];
+  PRIMITIVE_HEADER (1);
+  if ((GetVolumePathName ((STRING_ARG (1)), root, (sizeof (root))))
+      && (GetVolumeInformation (root, 0, 0, 0, 0, 0, type, (sizeof (type)))))
+    PRIMITIVE_RETURN (char_pointer_to_string (type));
+  PRIMITIVE_RETURN (char_pointer_to_string ("unknown"));
+}
+
 DEFINE_PRIMITIVE ("SET-FILE-TIMES!", Prim_set_file_times, 3, 3,
   "Change the access and modification times of FILE.\n\
 The second and third arguments are the respective times.\n\
@@ -245,21 +299,38 @@ create_attributes_vector (DWORD attributes, DWORD nlinks,
 #undef STORE_FILE_TIME
 #undef ATTRIBUTE_LETTER
 
+static SCHEME_OBJECT file_attributes (const char *);
+
 DEFINE_PRIMITIVE ("FILE-ATTRIBUTES", Prim_file_attributes, 1, 1,
   "Given a file name, return attribute information about the file.\n\
 If the file exists and its status information is accessible, the result\n\
 is a vector of 10 items (see the reference manual for details).  Otherwise\n\
 the result is #F.")
 {
-  BY_HANDLE_FILE_INFORMATION info;
   PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_attributes (STRING_ARG (1)));
+}
+
+/* The Unix runtime's name for the attributes of the file a link
+   points to, which is what FILE-ATTRIBUTES gives here.  */
+DEFINE_PRIMITIVE ("FILE-ATTRIBUTES-INDIRECT", Prim_file_attributes_indirect,
+		  1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_attributes (STRING_ARG (1)));
+}
+
+static SCHEME_OBJECT
+file_attributes (const char * name)
+{
+  BY_HANDLE_FILE_INFORMATION info;
   Primitive_GC_If_Needed (MAX_ATTRIBUTES_ALLOCATION);
-  switch (NT_get_file_info ((STRING_ARG (1)), (&info), 1))
+  switch (NT_get_file_info (name, (&info), 1))
     {
     case gfi_not_found:
-      PRIMITIVE_RETURN (SHARP_F);
+      return (SHARP_F);
     case gfi_ok:
-      PRIMITIVE_RETURN
+      return
 	(create_attributes_vector
 	 ((info . dwFileAttributes), (info . nNumberOfLinks), 0, 0,
 	  (& (info . ftLastAccessTime)),
@@ -268,22 +339,68 @@ the result is #F.")
 	  (info . nFileSizeLow), (info . nFileSizeHigh),
 	  (info . nFileIndexLow), (info . nFileIndexHigh)));
     default:
-      PRIMITIVE_RETURN
+      return
 	(create_attributes_vector (0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0));
     }
 }
 
+/* The identity of an existing file: its volume and index.  */
+static bool
+file_identity (const char * name, BY_HANDLE_FILE_INFORMATION * info)
+{
+  HANDLE handle
+    = (CreateFile (name, 0, (FILE_SHARE_READ | FILE_SHARE_WRITE
+			     | FILE_SHARE_DELETE),
+		   0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0));
+  bool ok;
+  if (handle == INVALID_HANDLE_VALUE)
+    return (false);
+  ok = (GetFileInformationByHandle (handle, info));
+  CloseHandle (handle);
+  return (ok);
+}
+
+static char *
+full_path_name (const char * name)
+{
+  DWORD n = (GetFullPathName (name, 0, 0, 0));
+  char * path = ((n == 0) ? 0 : (malloc (n)));
+  if ((path != 0) && ((GetFullPathName (name, n, path, 0)) >= n))
+    {
+      free (path);
+      path = 0;
+    }
+  return (path);
+}
+
 DEFINE_PRIMITIVE ("FILE-EQ?", Prim_file_eq_p, 2, 2,
   "True iff the two file arguments are the same file.")
 {
-  static char buf1[128], buf2[128];
-  char *filepart;
+  BY_HANDLE_FILE_INFORMATION info1;
+  BY_HANDLE_FILE_INFORMATION info2;
   PRIMITIVE_HEADER (2);
-
-  if (GetFullPathName(STRING_ARG (1), 128, buf1, &filepart) == 0  ||
-      GetFullPathName(STRING_ARG (2), 128, buf2, &filepart) == 0)
-    error_external_return ();
-  PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT ((strcmp (&buf1[0], &buf2[0])) == 0));
+  /* Files that exist are the same if they have the same identity
+     (whatever names, links or case reach them); otherwise compare
+     the full names, as Windows does, without case.  */
+  if ((file_identity ((STRING_ARG (1)), (&info1)))
+      && (file_identity ((STRING_ARG (2)), (&info2))))
+    PRIMITIVE_RETURN
+      (BOOLEAN_TO_OBJECT
+       (((info1 . dwVolumeSerialNumber) == (info2 . dwVolumeSerialNumber))
+	&& ((info1 . nFileIndexHigh) == (info2 . nFileIndexHigh))
+	&& ((info1 . nFileIndexLow) == (info2 . nFileIndexLow))));
+  {
+    char * path1 = (full_path_name (STRING_ARG (1)));
+    char * path2 = (full_path_name (STRING_ARG (2)));
+    bool same
+      = ((path1 != 0) && (path2 != 0) && ((_stricmp (path1, path2)) == 0));
+    bool failed = ((path1 == 0) || (path2 == 0));
+    free (path1);
+    free (path2);
+    if (failed)
+      error_external_return ();
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (same));
+  }
 }
 
 DEFINE_PRIMITIVE ("NT-GET-VOLUME-INFORMATION", Prim_NT_get_vol_info, 1, 1, 0)

@@ -668,6 +668,14 @@ Set the fixed objects vector (TM) to NEW-FOV.")
     if ((VECTOR_LENGTH (new)) < N_FIXED_OBJECTS)
       error_bad_range_arg (1);
     fixed_objects = new;
+#ifdef __WIN32__
+    {
+      /* The Windows microcode requests its polling interrupts itself,
+	 and handles them itself, whichever runtime is running.  */
+      extern void NT_initialize_fov (SCHEME_OBJECT);
+      NT_initialize_fov (new);
+    }
+#endif
     PRIMITIVE_RETURN (old);
   }
 }

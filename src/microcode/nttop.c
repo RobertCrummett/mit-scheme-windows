@@ -163,7 +163,11 @@ OS_initialize (void)
   NT_initialize_processes ();
   NT_initialize_sockets ();
 
-  OS_Name = "NT";
+  /* MITSCHEME_UNIX_BAND makes the microcode say that it is Unix, so
+     that the runtime of MIT's Unix release, whose band a build from
+     source uses as its first Scheme (see windows/tools), finds its own
+     packages and pathnames.  Not for anything else.  */
+  OS_Name = (((getenv ("MITSCHEME_UNIX_BAND")) != 0) ? "unix" : "NT");
   {
     OSVERSIONINFO info;
     char * p = (malloc (250));

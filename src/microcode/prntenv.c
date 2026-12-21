@@ -32,6 +32,7 @@ USA.
 #include "prims.h"
 #include "nt.h"
 #include "ntio.h"
+#include "outf.h"
 
 DEFINE_PRIMITIVE ("FILE-TIME->STRING", Prim_file_time_to_string, 1, 1,
   "Convert a file system time stamp into a date/time string.")
@@ -531,4 +532,130 @@ DEFINE_PRIMITIVE ("win32-expand-environment-strings", Prim_win32_expand_environm
       NT_error_api_call ((GetLastError ()), apicall_ExpandEnvironmentStrings);
     PRIMITIVE_RETURN (ulong_to_integer (n_chars - 1));
   }
+}
+
+/* As in the Unix FFI (pruxffi.c), which this build lacks: write to
+   the error output, without the runtime's I/O system.  The runtime
+   uses it to report broken invariants, from places where that system
+   may not be usable.  */
+
+DEFINE_PRIMITIVE ("OUTF-ERROR", Prim_outf_error, 1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  {
+    SCHEME_OBJECT arg = (ARG_REF (1));
+    if (!STRING_P (arg))
+      error_wrong_type_arg (1);
+    outf_error ("%s", ((char *) (STRING_LOC (arg, 0))));
+    outf_flush_error ();
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+/* The Unix microcode's environment primitives, as far as Windows has
+   them.  The Windows runtime does not use them; they let the runtime
+   of MIT's Unix release run here, which is how a build from source
+   gets its first Scheme (see windows/tools).  */
+
+DEFINE_PRIMITIVE ("CURRENT-USER-NAME", Prim_current_user_name, 0, 0,
+  "The name of the user running Scheme, or #F.")
+{
+  char name [257];		/* UNLEN + 1 */
+  DWORD n = (sizeof (name));
+  PRIMITIVE_HEADER (0);
+  PRIMITIVE_RETURN
+    ((GetUserName (name, (&n))) ? (char_pointer_to_string (name)) : SHARP_F);
+}
+
+DEFINE_PRIMITIVE ("GET-USER-HOME-DIRECTORY", Prim_get_user_home_directory,
+		  1, 1,
+  "The home directory of the user named by the argument, or #F.\n\
+Only the current user's is known.")
+{
+  char name [257];
+  DWORD n = (sizeof (name));
+  const char * home = (getenv ("USERPROFILE"));
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN
+    (((home != 0)
+      && (GetUserName (name, (&n)))
+      && ((_stricmp (name, (STRING_ARG (1)))) == 0))
+     ? (char_pointer_to_string (home))
+     : SHARP_F);
+}
+
+DEFINE_PRIMITIVE ("CURRENT-PID", Prim_current_pid, 0, 0,
+  "The process id of Scheme.")
+{
+  PRIMITIVE_HEADER (0);
+  PRIMITIVE_RETURN (ulong_to_integer (GetCurrentProcessId ()));
+}
+
+DEFINE_PRIMITIVE ("CURRENT-UID", Prim_current_uid, 0, 0,
+  "Windows has no user ids; 0.")
+{
+  PRIMITIVE_HEADER (0);
+  PRIMITIVE_RETURN (FIXNUM_ZERO);
+}
+
+DEFINE_PRIMITIVE ("CURRENT-GID", Prim_current_gid, 0, 0,
+  "Windows has no group ids; 0.")
+{
+  PRIMITIVE_HEADER (0);
+  PRIMITIVE_RETURN (FIXNUM_ZERO);
+}
+
+DEFINE_PRIMITIVE ("UID->STRING", Prim_uid_to_string, 1, 1,
+  "Windows has no user ids; #F.")
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (SHARP_F);
+}
+
+DEFINE_PRIMITIVE ("GID->STRING", Prim_gid_to_string, 1, 1,
+  "Windows has no group ids; #F.")
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (SHARP_F);
+}
+
+DEFINE_PRIMITIVE ("SYSTEM", Prim_system, 1, 1,
+  "Run the argument as a command, with the command processor.\n\
+Return its exit code.")
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (long_to_integer (system (STRING_ARG (1))));
+}
+
+DEFINE_PRIMITIVE ("UNAME", Prim_uname, 0, 0,
+  "A vector of the system's name, host name, release, version and machine,\n\
+as Unix's uname gives them.")
+{
+  char host [MAX_COMPUTERNAME_LENGTH + 1];
+  DWORD n = (sizeof (host));
+  char release [32];
+  char version [32];
+  OSVERSIONINFO info;
+  SCHEME_OBJECT result;
+  PRIMITIVE_HEADER (0);
+  if (!GetComputerName (host, (&n)))
+    strcpy (host, "localhost");
+  (info . dwOSVersionInfoSize) = (sizeof (info));
+  if (!GetVersionEx (&info))
+    {
+      (info . dwMajorVersion) = 0;
+      (info . dwMinorVersion) = 0;
+      (info . dwBuildNumber) = 0;
+    }
+  sprintf (release, "%lu.%lu",
+	   ((unsigned long) (info . dwMajorVersion)),
+	   ((unsigned long) (info . dwMinorVersion)));
+  sprintf (version, "%lu", ((unsigned long) (info . dwBuildNumber)));
+  result = (make_vector (5, SHARP_F, true));
+  VECTOR_SET (result, 0, (char_pointer_to_string ("Windows_NT")));
+  VECTOR_SET (result, 1, (char_pointer_to_string (host)));
+  VECTOR_SET (result, 2, (char_pointer_to_string (release)));
+  VECTOR_SET (result, 3, (char_pointer_to_string (version)));
+  VECTOR_SET (result, 4, (char_pointer_to_string ("x86_64")));
+  PRIMITIVE_RETURN (result);
 }
