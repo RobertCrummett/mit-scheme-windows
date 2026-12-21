@@ -555,6 +555,23 @@ NT_console_size (unsigned int * columns, unsigned int * rows)
     }
 }
 
+/* The cursor's place in the console window, from its top left (0, 0).  */
+void
+NT_console_cursor (unsigned int * column, unsigned int * row)
+{
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (out_console_p && (GetConsoleScreenBufferInfo (out_handle, (&info))))
+    {
+      (*column) = (((info . dwCursorPosition) . X) - ((info . srWindow) . Left));
+      (*row) = (((info . dwCursorPosition) . Y) - ((info . srWindow) . Top));
+    }
+  else
+    {
+      (*column) = 0;
+      (*row) = 0;
+    }
+}
+
 /* Initialization */
 
 static BOOL WINAPI

@@ -36,5 +36,6 @@ extern void NT_initialize_console (Tchannel *, Tchannel *, Tchannel *);
 extern void NT_restore_console (void);
 extern void NT_console_flush_input (void);
 extern void NT_console_size (unsigned int *, unsigned int *);
+extern void NT_console_cursor (unsigned int *, unsigned int *);
 
 #endif /* SCM_NTCONSOLE_H */

@@ -79,10 +79,28 @@ OS_tty_command_beep (void)
   return ("\a");
 }
 
+/* Clearing the screen first scrolls the lines in use up off it, as
+   newlines printed at its bottom would, so that the terminal keeps them
+   in its scrollback: ESC [ 2 J would erase them.  */
 const char *
 OS_tty_command_clear (void)
 {
-  return ("\033[H\033[2J");
+  static char command [32 + 1000];
+  char * p = command;
+  unsigned int columns, rows, column, row, lines;
+  NT_console_size ((&columns), (&rows));
+  NT_console_cursor ((&column), (&row));
+  lines = (row + ((column > 0) ? 1 : 0));
+  if (lines > 1000)
+    lines = 1000;
+  if (lines > 0)
+    {
+      p += (sprintf (p, "\033[%u;1H", rows));
+      memset (p, '\n', lines);
+      p += lines;
+    }
+  strcpy (p, "\033[H\033[J");
+  return (command);
 }
 
 void

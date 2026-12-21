@@ -83,10 +83,12 @@
 	     (not (env-flag? "MITSCHEME_PLAIN_REPL")))
 	(begin
 	  (set! base-port-type (textual-port-type port))
+	  (set! base-clear (textual-port-operation port 'clear))
 	  (set! editor-port-type
 		(make-textual-port-type
 		 `((prompt-for-command-expression
-		    ,editor/prompt-for-command-expression))
+		    ,editor/prompt-for-command-expression)
+		   (clear ,editor/clear))
 		 base-port-type))
 	  (refresh-settings! port)
 	  (load-history!)
@@ -107,6 +109,20 @@
 (environment-define system-global-environment 'line-editor
   (lambda (on?)
     (if on? (line-editor:install!) (begin (line-editor:uninstall!) #f))))
+
+;;; (clear) clears the screen and prints nothing: no ";No value" message
+;;; for it, and no blank line above the next prompt.
+(define base-clear #f)
+(define screen-cleared? #f)		;by (clear), in this evaluation
+(define prompt-at-top? #f)		;the next prompt goes on the top line
+
+;;; The microcode's clear scrolls the screen's lines into the terminal's
+;;; scrollback, as far as the cursor: output still in the port's buffer
+;;; must be out first.
+(define (editor/clear port)
+  (flush-output port)
+  (if base-clear (base-clear port))
+  (set! screen-cleared? #t))
 
 ;;; When a band starts: decide again, for this terminal and these
 ;;; settings, even if the band was saved with the editor on.
@@ -682,11 +698,17 @@
   (let ((port (cmdl/port repl))
 	(start last-eval-start))
     (set! last-eval-start #f)
-    (if (and (eq? port the-console-port) (style-code 'value))
-	(dynamic-wind (lambda () (write-style port 'value))
-		      (lambda () (saved-repl-write vals s-expression repl))
-		      (lambda () (write-style port #f)))
-	(saved-repl-write vals s-expression repl))
+    (cond ((and screen-cleared?
+		(eq? port the-console-port)
+		(or (null? vals)
+		    (and (null? (cdr vals)) (undefined-value? (car vals)))))
+	   (set! prompt-at-top? #t))
+	  ((and (eq? port the-console-port) (style-code 'value))
+	   (dynamic-wind (lambda () (write-style port 'value))
+			 (lambda () (saved-repl-write vals s-expression repl))
+			 (lambda () (write-style port #f))))
+	  (else
+	   (saved-repl-write vals s-expression repl)))
     (let ((elapsed (and start (- (real-time-clock) start))))
       (if (and elapsed show-time-ms (>= elapsed show-time-ms)
 	       (eq? port the-console-port))
@@ -1290,8 +1312,12 @@
 			#f))
 		     ((= code 23) (do-key! 'backward-kill-word))
 		     ((= code 25) (insert! kill) #f)
-		     ((= code 12)
-		      (out (esc "[H") (esc "[2J"))
+		     ((= code 12)	;the lines above the input go to the scrollback
+		      (if (> cursor-row 0)
+			  (out (esc "[" (number->string cursor-row) "A")))
+		      (out "\r" (esc "[J"))
+		      (editor/clear port)
+		      (set! screen-cleared? #f)
 		      (set! cursor-row 0)
 		      #f)
 		     ((= code 18)
@@ -1329,7 +1355,9 @@
      (lambda () #f)
      (lambda ()
        (fresh-line port)
-       (newline port)
+       (if (not prompt-at-top?) (newline port))
+       (set! prompt-at-top? #f)
+       (set! screen-cleared? #f)
        ;; Raw input, and no CR/LF folding: with it, the port holds each CR
        ;; back until the next key shows whether an LF follows.
        (with-input-port-terminal-mode port 'raw

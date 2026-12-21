@@ -128,6 +128,10 @@ covering and resizing while Scheme computes.  The windows have taskbar
 buttons; a click on the frame activates one, a click on the picture
 leaves the focus in the console.
 
+**Console**: `(clear)` scrolls the lines in use into the terminal's
+scrollback before clearing (`OS_tty_command_clear`), and the line editor
+prints nothing for it and puts the next prompt on the top line.
+
 **Floating point**: the microcode's own C99 environment
 (`cmpintmd/x86-fenv.c`), not the C library's (config.h claims no
 `fenv.h`): MinGW-w64's `fesetenv` ignores MXCSR, and Microsoft's `fenv_t`
