@@ -330,7 +330,7 @@ describe_exception (EXCEPTION_RECORD * er, CONTEXT * cx,
 }
 
 static bool
-scheme_owns_fault_p (CONTEXT * cx)
+scheme_owns_fault_p (EXCEPTION_RECORD * er, CONTEXT * cx)
 {
   ULONG_PTR low;
   ULONG_PTR high;
@@ -341,6 +341,22 @@ scheme_owns_fault_p (CONTEXT * cx)
      helper threads are left to Windows.  */
   if ((GetCurrentThreadId ()) != scheme_thread_id)
     return (false);
+  /* A floating-point trap there happens only because Scheme enabled
+     it, wherever the instruction is: also in the C library's math
+     functions, which the microcode calls (as SIGFPE does on Unix).  */
+  switch (er -> ExceptionCode)
+    {
+    case EXCEPTION_FLT_DENORMAL_OPERAND:
+    case EXCEPTION_FLT_DIVIDE_BY_ZERO:
+    case EXCEPTION_FLT_INEXACT_RESULT:
+    case EXCEPTION_FLT_INVALID_OPERATION:
+    case EXCEPTION_FLT_OVERFLOW:
+    case EXCEPTION_FLT_STACK_CHECK:
+    case EXCEPTION_FLT_UNDERFLOW:
+    case STATUS_FLOAT_MULTIPLE_FAULTS:
+    case STATUS_FLOAT_MULTIPLE_TRAPS:
+      return (true);
+    }
   /* In the microcode, or in compiled code.  */
   if ((ADDRESS_UCODE_P (pc))
       || (HEAP_ADDRESS_P ((SCHEME_OBJECT *) pc))
@@ -382,7 +398,7 @@ scheme_trap_veh (EXCEPTION_POINTERS * ep)
     return (EXCEPTION_CONTINUE_SEARCH);
   if (!describe_exception (er, cx, (&trap)))
     return (EXCEPTION_CONTINUE_SEARCH);
-  if (!scheme_owns_fault_p (cx))
+  if (!scheme_owns_fault_p (er, cx))
     return (EXCEPTION_CONTINUE_SEARCH);
   if (trap_debug)
     {
