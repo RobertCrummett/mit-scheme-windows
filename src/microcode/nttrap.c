@@ -541,31 +541,10 @@ trap_handler (struct trap_description * trap, CONTEXT * context)
   saved_trap = (*trap);
   saved_context = context;
 
-  while (1)
-    {
-      char line [64];
-      fputs ("Choose one of the following actions:\n"
-	     "  I = terminate immediately\n"
-	     "  N = terminate normally\n"
-	     "  R = attempt recovery\n"
-	     "Action -> ",
-	     stdout);
-      fflush (stdout);
-      if ((fgets (line, (sizeof (line)), stdin)) == 0)
-	trap_normal_termination ();
-      switch (line [0])
-	{
-	case 'I': case 'i':
-	  trap_immediate_termination ();
-	  break;
-	case 'N': case 'n': case 'Q': case 'q':
-	  trap_normal_termination ();
-	  break;
-	case 'R': case 'r':
-	  trap_recover ();
-	  break;
-	}
-    }
+  /* Unix's microcode asks here whether to terminate or to attempt
+     recovery.  Console input belongs to the console's reader thread
+     (ntconsole.c), so it could not read the answer: terminate.  */
+  trap_normal_termination ();
 }
 
 static void

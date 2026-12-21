@@ -81,7 +81,6 @@ struct channel
 
 extern channel_class_t * NT_channel_class_generic;
 extern channel_class_t * NT_channel_class_file;
-extern channel_class_t * NT_channel_class_console;
 extern channel_class_t * NT_channel_class_anonymous_pipe;
 extern channel_class_t * NT_channel_class_named_pipe;
 extern struct channel * NT_channel_table;

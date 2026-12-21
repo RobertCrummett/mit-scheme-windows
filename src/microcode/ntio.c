@@ -102,9 +102,16 @@ NT_open_handle (HANDLE handle)
   return (channel);
 }
 
+/* At most this many bytes in one read or write: the channels' operations
+   take a 32-bit count (unsigned long, DWORD).  Callers take what they
+   get, as from a short read or write on Unix.  */
+#define MAX_TRANSFER (1UL << 30)
+
 intptr_t
 OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 {
+  if (n_bytes > MAX_TRANSFER)
+    n_bytes = MAX_TRANSFER;
   return
     ((n_bytes == 0)
      ? 0
@@ -115,6 +122,8 @@ OS_channel_read (Tchannel channel, void * buffer, size_t n_bytes)
 intptr_t
 OS_channel_write (Tchannel channel, const void * buffer, size_t n_bytes)
 {
+  if (n_bytes > MAX_TRANSFER)
+    n_bytes = MAX_TRANSFER;
   return
     ((n_bytes == 0)
      ? 0
@@ -231,10 +240,16 @@ static long
 generic_channel_read (Tchannel channel, void * buffer, unsigned long n_bytes)
 {
   DWORD bytes_read;
-  if ((!ReadFile ((CHANNEL_HANDLE (channel)),
-		  buffer, n_bytes, (&bytes_read), 0))
-      && (bytes_read > 0))
-    NT_error_api_call ((GetLastError ()), apicall_ReadFile);
+  if (!ReadFile ((CHANNEL_HANDLE (channel)), buffer, n_bytes, (&bytes_read),
+		 0))
+    {
+      DWORD code = (GetLastError ());
+      /* The writer of a pipe has gone, or the end of a file: end of
+	 file.  */
+      if ((code == ERROR_BROKEN_PIPE) || (code == ERROR_HANDLE_EOF))
+	return (0);
+      NT_error_api_call (code, apicall_ReadFile);
+    }
   return (bytes_read);
 }
 
@@ -481,7 +496,7 @@ OS_terminal_raw_output (Tchannel channel)
 void
 OS_terminal_flush_input (Tchannel channel)
 {
-  if ((CHANNEL_CLASS (channel)) == NT_channel_class_console)
+  if (channel == (OS_tty_input_channel ()))
     NT_console_flush_input ();
 }
 

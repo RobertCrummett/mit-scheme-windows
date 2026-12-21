@@ -32,8 +32,6 @@ USA.
 
 #include "ntio.h"
 
-extern channel_class_t * NT_channel_class_console;
-
 extern void NT_initialize_console (Tchannel *, Tchannel *, Tchannel *);
 extern void NT_restore_console (void);
 extern void NT_console_flush_input (void);
