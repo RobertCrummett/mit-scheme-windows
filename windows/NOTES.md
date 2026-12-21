@@ -110,8 +110,9 @@ interrupt mask and MemTop without a lock, which is safe on Unix because
 signal handlers run on the same thread.  Without the suspension a stale
 MemTop sends compiled code into the interrupt path with nothing pending
 ("Illegal interrupt").  Scheme's timers are ticked by the timer thread's
-50 ms polling interrupt (`low_level_timer_tick`); the old WM_TIMER timers
-needed the GUI terminal window, which is gone.
+50 ms polling interrupt (`low_level_timer_tick`).  Ctrl-C and Ctrl-Break
+abort to the top level, as ^G does; a second Ctrl-Break before Scheme
+answers the first restores the console and ends the process.
 
 **Graphics** (`ntgraph.c`, `runtime/ntgraph.scm`, device type `win32`):
 Scheme draws into an off-screen bitmap per window; a microcode thread
@@ -128,9 +129,8 @@ x87 exception.  MinGW's libm raises no flags for its special cases
 (that build uses `fma.c`).  So MSVC is the better toolchain.
 
 **MSVC**: `cmpauxmd-x86-64.asm` is translated from the GNU `.s` file by
-`tools/gas-to-masm.py`.  `src/microcode/ntutl` must not be on the include
-path (its 1990s `float.h` and `limits.h`).  The C runtime is linked
-statically (/MT), so the package needs no DLLs.
+`tools/gas-to-masm.py`.  The C runtime is linked statically (/MT), so
+the package needs no DLLs.
 
 **File names**: the manifest sets the process code page to UTF-8, so the
 microcode reads and writes file names as UTF-8 (Windows 10 1903 or
