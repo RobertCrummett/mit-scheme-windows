@@ -114,7 +114,8 @@ function Invoke-Program {
   # A task, not an event handler: PowerShell script blocks must not run
   # on thread-pool threads.
   $errTask = $p.StandardError.ReadToEndAsync()
-  $bytes = $utf8.GetBytes($InputText)
+  # Ended with a newline, as a typed line would be.
+  $bytes = $utf8.GetBytes($InputText.TrimEnd() + "`n")
   $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
   $p.StandardInput.Close()
 
