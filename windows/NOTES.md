@@ -19,8 +19,9 @@ The branch `windows` starts at upstream's tag `release-12.1`.
 - `src/microcode/` : upstream's microcode, made LLP64-clean, with the
   Win32 layer (`nt*.c`, `prnt*.c`) brought to x86-64.
 - `src/runtime/` : the Win32 runtime files upstream removed in 2022
-  (`ntprm.scm`, `ntdir.scm`, `dos-pathname.scm`, `ntgraph.scm`, ...),
-  brought up to 12.1, and their entries in `runtime.pkg`.
+  (`ntprm.scm`, `dos-pathname.scm`, `ntgraph.scm`), brought up to 12.1,
+  and their entries in `runtime.pkg`.  Directory listing is Unix's
+  `unxdir.scm`.
 - `tests/check.scm` : leaves out `ffi/test-ffi` on Windows (no FFI).
 - `windows/build.cmd` : the one command a user runs.
 - `windows/microcode/` : the CMake build, Windows `config.h`, the
@@ -138,9 +139,24 @@ later).  The 12.1 runtime hands a string's characters below 256 to the
 microcode as bytes and makes strings from the bytes it gets back, so
 names that come from Windows (the working directory, environment
 variables, directory listings) round-trip, but a typed `"Ã©"` reaches
-Windows as one Latin-1 byte.  The build scripts write non-ASCII paths as
-UTF-8 byte escapes (`ConvertTo-SchemeString`).  Upstream on Linux behaves
-the same way.
+Windows as one Latin-1 byte, and every file primitive rejects a string
+with a character above 255.  So pathname case folding is ASCII-only (full
+case mapping would change the bytes of other letters), and the build
+scripts write non-ASCII paths as UTF-8 byte escapes
+(`ConvertTo-SchemeString`).  Upstream on Linux behaves the same way.
+
+**Subprocesses** (`ntprm.scm`): a command line is quoted by the rules of
+`CommandLineToArgvW`, which C programs use to split it again.  Shell
+commands go to `%COMSPEC%` (cmd.exe; not `SHELL`, which Git Bash sets)
+as `cmd /d /s /c` followed by the command as written: with `/s`, cmd
+drops only the outer quotes.  Program types come from `PATHEXT`.
+
+**Line editor** (`windows/repl/line-edit.scm`): it takes over the console
+port when input and output are both terminals, `TERM` is not `dumb`, and
+neither `--emacs`, `--batch-mode` nor `MITSCHEME_PLAIN_REPL` says
+otherwise; it decides again each time a band starts, since bands are
+saved with it on.  `MITSCHEME_REPL_TRACE=file` logs its prompts and
+keys.
 
 ## Testing
 
@@ -189,5 +205,7 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 - No FFI (`ffi/test-ffi` is skipped); `ntgui.c`'s old foreign-function
   primitives were written for 32-bit stdcall and must not be called.
 - Subprocesses run through `cmd.exe`; Unix commands are not there.
+- A non-ASCII file name typed as a string (`(cd "José")`) fails; names
+  from Windows work (above).
 - MSVC gives about 350 warnings, nearly all upstream's integer
   conversions (C4244, C4267, C4018) and deprecations.
