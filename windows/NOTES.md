@@ -171,3 +171,24 @@ The upstream tests: copy `tests` to `build\w32\tests` (without
 
 MinGW-w64 GCC 13.2 (UCRT) from Strawberry Perl is on PATH on gauss; MSVC
 14.51 with ml64 and CMake/Ninja come with Visual Studio 18 (2026).
+
+Results (2026-12-20, `check5-*.log`): with MSVC, 94 of 96 test files
+pass; the 9 failing tests in `test-process` and `test-syncproc` run
+`/bin/sh` or `cat`, or wait for Unix signals.  With MinGW, also
+`test-flonum-except` and `test-floenv` (its libm, above).
+
+A clone made with Git's default `core.autocrlf=true` builds:
+`.gitattributes` checks text out with LF, and make-lib.ps1 ignores line
+endings anyway.  Tested from a fresh clone in a long path: 79 s.
+
+## Known gaps
+
+- `ntgui.c` still has the old GUI's foreign-function primitives
+  (`CALL-FF`, `GET-HANDLE`, `REGISTER-CLASS`, ...), written for 32-bit
+  stdcall and `long` handles.  Only `src/win32` (not built) used them;
+  they are wrong on x86-64 and should not be called.
+- MSVC warns about 350 things, nearly all upstream conversions
+  (`C4244`, `C4267`, `C4018`) and deprecations; the pointer truncations
+  left are in `obstack_free`'s non-GCC macro (a discarded value) and the
+  ntgui.c primitives above.
+- No mouse input in graphics windows yet.

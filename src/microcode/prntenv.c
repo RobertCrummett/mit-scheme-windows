@@ -96,7 +96,7 @@ DEFINE_PRIMITIVE ("GET-ENVIRONMENT", Prim_get_environment, 0, 0, 0)
 }
 
 #define VQRESULT(index, value)						\
-  VECTOR_SET (result, index, (ulong_to_integer (value)))
+  VECTOR_SET (result, index, (uintmax_to_integer (value)))
 
 
 DEFINE_PRIMITIVE ("WIN32-VIRTUAL-QUERY", Prim_win32_virtual_query, 1, 1, 0)
@@ -105,11 +105,14 @@ DEFINE_PRIMITIVE ("WIN32-VIRTUAL-QUERY", Prim_win32_virtual_query, 1, 1, 0)
   {
     MEMORY_BASIC_INFORMATION info;
     SCHEME_OBJECT result;
+    if (! (integer_to_uintmax_p (ARG_REF (1))))
+      error_wrong_type_arg (1);
     (void) VirtualQuery
-      (((LPCVOID) (arg_ulong_integer (1))), (&info), (sizeof (info)));
+      (((LPCVOID) ((uintptr_t) (integer_to_uintmax (ARG_REF (1))))),
+       (&info), (sizeof (info)));
     result = (allocate_marked_vector (TC_VECTOR, 7, 1));
-    VQRESULT (0, ((unsigned long) (info.BaseAddress)));
-    VQRESULT (1, ((unsigned long) (info.AllocationBase)));
+    VQRESULT (0, ((uintptr_t) (info.BaseAddress)));
+    VQRESULT (1, ((uintptr_t) (info.AllocationBase)));
     VQRESULT (2, (info.AllocationProtect));
     VQRESULT (3, (info.RegionSize));
     VQRESULT (4, (info.State));
@@ -128,9 +131,11 @@ DEFINE_PRIMITIVE ("WIN32-VIRTUAL-QUERY", Prim_win32_virtual_query, 1, 1, 0)
     NT_error_api_call (API_code, apicall_ ## proc);			\
 }
 
-#define HKEY_ARG(n) ((HKEY) (arg_ulong_integer (n)))
+/* Handles are pointer-sized, and the predefined keys (HKEY_CURRENT_USER
+   and so on) are negative, sign-extended 32-bit numbers.  */
+#define HKEY_ARG(n) ((HKEY) ((intptr_t) (arg_integer_to_intmax (n))))
 #define SUBKEY_ARG(n) ((LPCTSTR) (STRING_ARG (n)))
-#define HKEY_TO_OBJECT(hkey) (ulong_to_integer ((unsigned long) (hkey)))
+#define HKEY_TO_OBJECT(hkey) (intmax_to_integer ((intptr_t) (hkey)))
 
 #define GUARANTEE_RESULT_SPACE()					\
 {									\
