@@ -1,7 +1,7 @@
 # Check that cmpauxmd-x86-64.asm (MASM) is the same code as
 # cmpauxmd-x86-64.s (GNU as), after gas-to-masm.py has translated one into
 # the other.  Needs both toolchains: MinGW-w64 (gcc, ld, objdump) on PATH
-# and Visual Studio's ml64 (found as msvc-env.ps1 finds it).
+# and Visual Studio's ml64 (common.ps1 sets up its environment).
 #
 # Each file is assembled and linked by GNU ld alone, at the same address,
 # with the same addresses for the C variables it uses, so that every
@@ -13,12 +13,12 @@
 # in the disassembly as GNU as's do, the MASM copy assembled here makes
 # every label public.
 param([string]$Work = (Join-Path $env:TEMP 'mit-scheme-check-masm'))
-$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
 $here = Join-Path $PSScriptRoot '..\microcode' | Resolve-Path
 $s = Join-Path $here 'cmpauxmd-x86-64.s'
 $asm = Join-Path $here 'cmpauxmd-x86-64.asm'
 New-Item -ItemType Directory -Force $Work | Out-Null
-. (Join-Path $PSScriptRoot 'msvc-env.ps1')
+Enter-MsvcEnvironment
 
 # The MASM copy with every label public.
 $text = Get-Content $asm

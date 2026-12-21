@@ -1,126 +1,133 @@
-# Build MIT/GNU Scheme 12.1 and scmutils for Windows, from source, and
-# package them: windows\build.cmd runs this.
+# Build MIT/GNU Scheme and scmutils for Windows, from source, and package
+# them.  windows\build.cmd runs this:
 #
-#   build.cmd [-Toolchain auto|msvc|mingw] [-NoMechanics] [-NoZip]
+#   build.cmd [-Toolchain auto|msvc|mingw]
 #
-# Needs a C compiler: Visual Studio (Community will do, with "Desktop
-# development with C++"), which is used if it is installed, or MinGW-w64
-# GCC with CMake and Ninja on PATH (toolchain.ps1).  Everything else is
-# downloaded once into build\downloads and checked:
-#   - MIT/GNU Scheme 12.1 for x86-64, whose compiled Scheme code this
-#     build uses (it does not depend on the operating system), and whose
-#     Unix band compiles what Windows needs besides (make-lib.ps1);
-#   - scmutils, the library of "Structure and Interpretation of
-#     Classical Mechanics", from MIT.
-# The result is build\dist\<name>\, which runs from wherever it is
-# copied, and build\dist\<name>.zip.
+# Needs a C compiler (common.ps1, Resolve-Toolchain).  MIT's x86-64
+# release and scmutils are downloaded once into build\downloads and
+# checked.  The steps, each a script in this folder:
+#   build.ps1           the microcode, mit-scheme.exe
+#   make-lib.ps1        the library: the release's compiled code, and the
+#                       Windows runtime files compiled by its Unix band
+#   make-bands.ps1      runtime.com and all.com
+#   make-mechanics.ps1  mechanics.com, the scmutils band
+# Then the package: build\dist\<name>\, which runs from wherever it is
+# copied, and build\dist\<name>.zip.  Logs are in build\logs.
 param(
-  [ValidateSet('auto', 'msvc', 'mingw')] [string] $Toolchain = 'auto',
-  [switch] $NoMechanics,
-  [switch] $NoZip
+  [ValidateSet('auto', 'msvc', 'mingw')] [string] $Toolchain = 'auto'
 )
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is slow with it
-$root = (Resolve-Path "$PSScriptRoot\..\..").Path
-$tools = $PSScriptRoot
-$build = Join-Path $root 'build'
-$downloads = Join-Path $build 'downloads'
-$name = 'mit-scheme-12.1-windows-x86-64'
-. (Join-Path $tools 'toolchain.ps1')
+. (Join-Path $PSScriptRoot 'common.ps1')
 $Toolchain = Resolve-Toolchain $Toolchain
-
-$sources = @(
-  @{ File = 'mit-scheme-12.1-x86-64.tar.gz'
-     Url = 'https://ftp.gnu.org/gnu/mit-scheme/stable.pkg/12.1/mit-scheme-12.1-x86-64.tar.gz'
-     Sha256 = '8cfbb21b0e753ab8874084522e4acfec7cadf83e516098e4ab788368b748ae0c' },
-  @{ File = 'scmutils-src-20230902.tar.gz'
-     Url = 'https://groups.csail.mit.edu/mac/users/gjs/6946/mechanics-system-installation/native-code/scmutils-src-20230902.tar.gz'
-     Sha256 = 'f7fb213b1a0ac09e2e0d31e6bd7aa17a6832dd6f865029a8a859b97b5b775b43' }
-)
+$downloadDir = Join-Path $BuildDir 'downloads'
+$sources = Join-Path $BuildDir 'sources'
 
 function Step($text) { ''; "== $text" }
 
-function Get-Source($source) {
-  $path = Join-Path $downloads $source.File
+function Get-Download($download) {
+  $path = Join-Path $downloadDir $download.File
   if (-not (Test-Path $path)) {
-    Write-Host "downloading $($source.Url)"
-    New-Item -ItemType Directory -Force $downloads | Out-Null
+    "downloading $($download.Url)"
+    New-Item -ItemType Directory -Force $downloadDir | Out-Null
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing -Uri $source.Url -OutFile "$path.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $download.Url -OutFile "$path.part"
     Move-Item -Force "$path.part" $path
   }
   $hash = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLower()
-  if ($hash -ne $source.Sha256) {
+  if ($hash -ne $download.Sha256) {
     throw "$path is not the expected file (SHA-256 $hash); delete it to download it again"
   }
   return $path
 }
 
+# Unpack a tarball into build\sources (once), without its symbolic links:
+# Windows' tar can make them only with privileges.  -Links names the
+# links to make as copies of their targets instead.
+function Expand-Download([string] $tarball, [string] $done, [string[]] $links = @()) {
+  if (Test-Path (Join-Path $sources $done)) { return }
+  "unpacking $tarball"
+  New-Item -ItemType Directory -Force $sources | Out-Null
+  $listing = & $Tar -tvzf $tarball
+  if ($LASTEXITCODE -ne 0) { throw "could not read $tarball" }
+  $all = @($listing | Where-Object { $_ -like 'l*' } | ForEach-Object {
+    $name, $target = (($_ -split '\s+', 9)[8]) -split ' -> ', 2
+    [pscustomobject]@{ Name = $name; Target = $target }
+  })
+  $exclude = Join-Path $sources 'links.txt'
+  [IO.File]::WriteAllText($exclude, (($all | ForEach-Object { $_.Name + "`n" }) -join ''))
+  & $Tar -xzf $tarball -C $sources -X $exclude
+  if ($LASTEXITCODE -ne 0) { throw "could not unpack $tarball" }
+  Remove-Item $exclude
+  # In order: a link may point through another (compiler/make.com ->
+  # machine/make.com).
+  foreach ($name in $links) {
+    $link = $all | Where-Object { $_.Name -eq $name }
+    if (-not $link) { throw "$tarball has no link $name" }
+    $path = Join-Path $sources $name
+    Copy-Item -Recurse (Join-Path (Split-Path $path) $link.Target) $path
+  }
+  if (-not (Test-Path (Join-Path $sources $done))) { throw "unpacking $tarball failed: no $done" }
+}
+
 Step "microcode ($Toolchain)"
-& (Join-Path $tools 'build.ps1') -Toolchain $Toolchain
-$exe = Join-Path $build "$Toolchain\mit-scheme.exe"
+& (Join-Path $PSScriptRoot 'build.ps1') -Toolchain $Toolchain
+$exe = Join-Path $BuildDir "$Toolchain\mit-scheme.exe"
 
 Step 'sources'
-$mitTarball = Get-Source $sources[0]
-"$($mitTarball): ok"
-if (-not $NoMechanics) {
-  $scmTarball = Get-Source $sources[1]
-  "$($scmTarball): ok"
-  $scmutils = Join-Path $downloads 'src\scmutils-src-20230902'
-  if (-not (Test-Path (Join-Path $scmutils 'load.scm'))) {
-    New-Item -ItemType Directory -Force (Join-Path $downloads 'src') | Out-Null
-    & tar.exe -xzf $scmTarball -C (Join-Path $downloads 'src')
-    if ($LASTEXITCODE -ne 0) { throw "could not unpack $scmTarball" }
-  }
-}
+$mitTarball = Get-Download $Downloads[0]
+$scmTarball = Get-Download $Downloads[1]
+$release = "mit-scheme-$MitVersion\src"
+Expand-Download $mitTarball "$release\lib\all.com" @(
+  'machine', 'compiler.sf', 'compiler.cbf', 'compiler.pkg', 'make.bin', 'make.com' |
+    ForEach-Object { "$release/compiler/$_" })
+$scmutils = [IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($scmTarball))
+Expand-Download $scmTarball "$scmutils\load.scm"
+'ok'
 
-$lib = Join-Path $build 'w32\lib'
+$lib = Join-Path $BuildDir 'lib'
 Step 'library'
-& (Join-Path $tools 'make-lib.ps1') -Tarball $mitTarball -Exe $exe -Out $lib
+& (Join-Path $PSScriptRoot 'make-lib.ps1') -Release (Join-Path $sources $release) -Exe $exe -Lib $lib
 Step 'bands'
-& (Join-Path $tools 'make-bands.ps1') -Exe $exe -Lib $lib
-if (-not $NoMechanics) {
-  Step 'scmutils'
-  & (Join-Path $tools 'make-mechanics.ps1') -Exe $exe -Lib $lib -Scmutils $scmutils
-}
+& (Join-Path $PSScriptRoot 'make-bands.ps1') -Exe $exe -Lib $lib
+Step 'scmutils'
+& (Join-Path $PSScriptRoot 'make-mechanics.ps1') -Scmutils (Join-Path $sources $scmutils) -Exe $exe -Lib $lib
 
-# The package: the program (also as mechanics.exe, which starts
-# scmutils), and the library as an installation has it: compiled code,
-# debugging information and package descriptions, without the sources
-# and intermediate files.
+# The package: the program (also as mechanics.exe, whose name makes it
+# start scmutils), and the library as an installation has it: compiled
+# code, debugging information and package descriptions, without the
+# sources and intermediate files.
 Step 'package'
-$dist = Join-Path $build "dist\$name"
+$dist = Join-Path $BuildDir "dist\$PackageName"
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force (Join-Path $dist 'lib') | Out-Null
 Copy-Item $exe $dist
-if (-not $NoMechanics) { Copy-Item $exe (Join-Path $dist 'mechanics.exe') }
-foreach ($band in 'all.com', 'mechanics.com') {
-  $b = Join-Path $lib $band
-  if (Test-Path $b) { Copy-Item $b (Join-Path $dist 'lib') }
+Copy-Item $exe (Join-Path $dist 'mechanics.exe')
+foreach ($file in 'all.com', 'mechanics.com', 'optiondb.scm') {
+  Copy-Item (Join-Path $lib $file) (Join-Path $dist 'lib')
 }
-Copy-Item (Join-Path $lib 'optiondb.scm') (Join-Path $dist 'lib')
-$keep = '*.com', '*.bci', '*-w32.pkd', '*.comld', '*.bcild', 'optiondb.scm'
-Get-ChildItem -Directory $lib | Where-Object { $_.Name -notin 'scmutils', 'tmp' } | ForEach-Object {
-  $from = $_.FullName
-  Get-ChildItem -Recurse -File -Path $from -Include $keep | ForEach-Object {
+$keep = '*.com', '*.bci', '*-w32.pkd', '*.comld', '*.bcild'
+Get-ChildItem -Directory $lib | Where-Object { $_.Name -ne 'scmutils' } | ForEach-Object {
+  Get-ChildItem -Recurse -File -Path $_.FullName -Include $keep | ForEach-Object {
     $to = Join-Path (Join-Path $dist 'lib') ($_.FullName.Substring($lib.Length + 1))
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item $_.FullName $to
   }
 }
-Copy-Item (Join-Path $root 'windows\dist\README.txt') $dist
-Copy-Item (Join-Path $root 'src\COPYING') (Join-Path $dist 'COPYING.txt')
-if (-not $NoMechanics) {
-  Copy-Item (Join-Path $scmutils 'COPYING') (Join-Path $dist 'COPYING-scmutils.txt')
-}
+# The README says where the source of this build is, as the GPL asks.
+$commit = try { & git -C $RepoRoot describe --always --dirty } catch { $null }
+if (-not $commit) { $commit = 'unknown' }
+$source = if ($SourceUrl) { "$SourceUrl (commit $commit)" }
+          else { "this port's repository (commit $commit)" }
+if (-not $SourceUrl) { Write-Warning 'common.ps1 sets no $SourceUrl: set it before publishing a release.' }
+$readme = [IO.File]::ReadAllText((Join-Path $RepoRoot 'windows\dist\README.txt')).Replace('@SOURCE@', $source)
+[IO.File]::WriteAllText((Join-Path $dist 'README.txt'), $readme)
+Copy-Item (Join-Path $RepoRoot 'src\COPYING') (Join-Path $dist 'COPYING.txt')
+Copy-Item (Join-Path $sources "$scmutils\COPYING") (Join-Path $dist 'COPYING-scmutils.txt')
 $size = (Get-ChildItem -Recurse -File $dist | Measure-Object -Sum Length).Sum
 '{0}  ({1:N0} MB)' -f $dist, ($size / 1MB)
 
-if (-not $NoZip) {
-  $zip = "$dist.zip"
-  if (Test-Path $zip) { Remove-Item -Force $zip }
-  # Windows' tar writes zip files (-a picks the format by the name).
-  & tar.exe -a -c -f $zip -C (Split-Path $dist) $name
-  if ($LASTEXITCODE -ne 0) { throw "could not make $zip" }
-  '{0}  ({1:N0} MB)' -f $zip, ((Get-Item $zip).Length / 1MB)
-}
+$zip = "$dist.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+# Windows' tar writes zip files (-a picks the format by the name).
+& $Tar -a -c -f $zip -C (Split-Path $dist) $PackageName
+if ($LASTEXITCODE -ne 0) { throw "could not make $zip" }
+'{0}  ({1:N0} MB)' -f $zip, ((Get-Item $zip).Length / 1MB)

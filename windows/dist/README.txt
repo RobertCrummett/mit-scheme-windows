@@ -3,9 +3,9 @@ MIT/GNU Scheme 12.1 and scmutils for Windows
 
 This is MIT/GNU Scheme, with scmutils, the Scheme mathematics library
 that "Structure and Interpretation of Classical Mechanics" (Sussman and
-Wisdom) uses, built for 64-bit Windows 10 and 11.  It needs nothing
-else: no Cygwin, no X server, no installation.  Unpack it anywhere and
-run one of the two programs:
+Wisdom) uses, built for 64-bit Windows 11, or 10 from version 1903.  It
+needs nothing else: no Cygwin, no X server, no installation.  Unpack it
+anywhere and run one of the two programs:
 
   mechanics.exe    Scheme with scmutils loaded: the system of the book.
   mit-scheme.exe   plain MIT/GNU Scheme.
@@ -100,11 +100,17 @@ Licence and sources
 MIT/GNU Scheme is Copyright (C) Massachusetts Institute of Technology,
 and scmutils Copyright (C) MIT; both are free software under the GNU
 General Public License, version 2 or later: see COPYING.txt and
-COPYING-scmutils.txt.  This build is made from these sources:
+COPYING-scmutils.txt.  This is an unofficial port, not a release of
+MIT or of the GNU Project.  Its source, which is MIT/GNU Scheme 12.1 with
+the changes for Windows, and the build scripts:
 
-  MIT/GNU Scheme 12.1, with the changes for Windows:
+  @SOURCE@
+
+It also uses MIT's releases, downloaded by the build:
+
+  MIT/GNU Scheme 12.1 for x86-64:
       https://www.gnu.org/software/mit-scheme/
-  scmutils (20230902):
+  scmutils 20230902:
       https://groups.csail.mit.edu/mac/users/gjs/6946/mechanics-system-installation/native-code/
 
 The book itself is published by The MIT Press.

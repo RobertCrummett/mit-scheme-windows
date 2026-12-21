@@ -1,7 +1,7 @@
 # MIT/GNU Scheme and scmutils for Windows
 
 An unofficial native port of [MIT/GNU Scheme](https://www.gnu.org/software/mit-scheme/)
-12.1 to 64-bit Windows 10 and 11, with **scmutils**, the mathematics library
+12.1 to 64-bit Windows 11 (or 10, from version 1903), with **scmutils**, the mathematics library
 used by *Structure and Interpretation of Classical Mechanics* (Sussman and
 Wisdom). It needs no Cygwin, no X server and no installation: unpack it and
 run `mechanics.exe`.
@@ -24,13 +24,16 @@ scmutils) or `mit-scheme.exe` (plain Scheme) in a console. Its
 
 ## Building it
 
-You need Windows 10 or 11 (x64) and a C compiler. Either:
+You need a C compiler. Either:
 
-- **Visual Studio** (the free Community edition will do), with the
-  workload *Desktop development with C++*, which includes CMake and Ninja
-  (tested with Visual Studio 2026); or
-- **MinGW-w64 GCC**, with CMake and Ninja on `PATH` (for instance
-  [w64devkit](https://github.com/skeeto/w64devkit) or Strawberry Perl).
+- **Visual Studio**, the free Community edition or the smaller *Build
+  Tools for Visual Studio*, with the workload *Desktop development with
+  C++*, which includes CMake and Ninja (tested with Visual Studio 2026);
+  or
+- **MinGW-w64 GCC**, with CMake and Ninja on `PATH`: for instance
+  [Strawberry Perl](https://strawberryperl.com/), which has all three
+  (tested), or MSYS2's UCRT64 environment (packages
+  `mingw-w64-ucrt-x86_64-gcc`, `-cmake` and `-ninja`).
 
 Then, from this folder:
 
@@ -39,10 +42,13 @@ Then, from this folder:
 It downloads MIT/GNU Scheme 12.1's x86-64 release and scmutils once (into
 `build\downloads`, checked against their SHA-256), builds the C part,
 compiles what Windows needs with Scheme itself, and makes
-`build\dist\mit-scheme-12.1-windows-x86-64.zip`. After the first time it
-takes about a minute. Visual Studio is used when it is installed; it is the
-better choice, as MinGW's math library does not raise IEEE floating-point
-exceptions in some special cases (`log 0`, overflow in `exp`, ...).
+`build\dist\mit-scheme-12.1-windows-x86-64.zip`. It takes a minute or
+two; the logs are in `build\logs`. `windows\tools\run-tests.ps1` then
+runs MIT Scheme's own tests.
+
+Visual Studio is used when it is installed. It is the better choice:
+MinGW's math library does not raise IEEE floating-point exceptions in some
+special cases (`log 0`, overflow in `exp`, ...).
 `windows\build.cmd -Toolchain mingw` asks for MinGW.
 
 ## What is in this repository
@@ -55,7 +61,7 @@ This is MIT/GNU Scheme's source, from the `release-12.1` tag, with:
 - the Windows runtime files that 12.1 had removed (`src/runtime/nt*.scm`,
   `dos-pathname.scm`, ...), restored and updated;
 - `windows/`: the build scripts, the REPL line editor, scmutils settings
-  for Windows, and working notes ([NOTES.md](windows/NOTES.md)).
+  for Windows, and the maintainer's notes ([NOTES.md](windows/NOTES.md)).
 
 ## Licence
 

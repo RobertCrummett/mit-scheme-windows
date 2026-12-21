@@ -10,8 +10,8 @@ build needs neither m4 nor Python.
 
 Only the subset of AT&T syntax that file uses is understood, and anything
 else stops the translation with an error rather than guessing.  Check a
-new translation by disassembling both objects (compare-objects.ps1 in this
-folder does it): the instructions must be the same.
+new translation with check-masm.ps1, in this folder, which disassembles
+both and compares them: the instructions must be the same.
 """
 
 import re
