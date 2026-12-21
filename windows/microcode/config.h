@@ -121,6 +121,13 @@ USA.
 #include <sys/types.h>
 #include <time.h>
 
+/* File positions and lengths are 64 bits (SIZEOF_OFF_T): MinGW's off_t
+   is, given _FILE_OFFSET_BITS=64 (CMakeLists.txt defines it for every
+   file); the Microsoft library's is always 32 bits, so replace it.  */
+#ifdef _MSC_VER
+#  define off_t long long
+#endif
+
 /* No termios on Windows; the terminal code still uses its types.  */
 typedef unsigned char cc_t;
 

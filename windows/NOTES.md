@@ -23,11 +23,20 @@ This is a clone of upstream (remote `upstream` = savannah, fetch only),
 branch `windows` from tag `release-12.1`.  No remote of our own yet (user:
 keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
 
+- `windows/build.cmd` : builds and packages everything (`tools/build-all.ps1`).
 - `windows/microcode/` : CMake build, Windows `config.h`, generated
-  assembly (`gen-cmpauxmd.sh` regenerates it with any m4).
-- `windows/tools/` : `build.ps1` (Idle-priority build + error summary),
-  `llp64.py` (the one-off long -> intptr_t rewriter; kept for review and
-  for porting later upstream releases).
+  assembly (`gen-cmpauxmd.sh` regenerates it with any m4), the
+  application manifest and version resource.
+- `windows/tools/` : `build.ps1` (Idle-priority microcode build + error
+  summary), `make-lib.ps1`, `make-bands.ps1`, `make-mechanics.ps1` (the
+  Scheme side, below), `run.ps1` (run the exe for a test), `ptytest.c`
+  (drive it in a pseudoconsole, optionally on a private desktop, and
+  capture graphics windows), `llp64.py` (the one-off long -> intptr_t
+  rewriter; kept for review and for porting later upstream releases).
+- `windows/repl/` : the REPL line editor built into the bands.
+- `windows/scmutils/` : scmutils files changed for Windows, and
+  `windows.scm` (settings loaded into the scmutils band).
+- `windows/dist/` : the package's README.
 - `build/` (ignored) : build trees.  `build/cygwin-lp64/` is the LP64
   regression check (see below).
 - `ref/` (ignored) : reference material.
@@ -81,8 +90,26 @@ keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
 - **Runtime files restored from 9.2** missed 12.1 changes made only to
   their unix siblings: boot initialization (`add-boot-init!`,
   `define-deferred`), the removal of `string-for-primitive`, SRFI 112.
-- **Cygwin symlinks** are reparse points Windows cannot open
-  (`ERROR_CANT_ACCESS_FILE`); the library must be copied with `cp -L`.
+- **Symbolic links** in MIT's tarball (`compiler/machine`, `lib/*`, ...)
+  cannot be made by Windows' tar without privileges; make-lib.ps1 copies
+  their targets.  Cygwin's symlinks are reparse points Windows cannot open
+  (`ERROR_CANT_ACCESS_FILE`), now read from their directory entry.
+- **MIT's Unix band runs on the Windows microcode** well enough to be the
+  build's host: see below.  What it needed: `MITSCHEME_UNIX_BAND=1` (the
+  microcode says "unix"); paths as `/Users/...` (drive-relative for
+  Windows, absolute for the Unix runtime; `HOME` and `TMPDIR` too); the
+  Unix primitives Windows can provide (prntenv.c, prntfs.c); the polling
+  interrupt handler installed in every fixed-objects vector (hooks.c).
+- **Graphics** (`ntgraph.c`, `runtime/ntgraph.scm`): device type `win32`.
+  Scheme draws into an off-screen bitmap per window; a microcode thread
+  owns the windows and repaints them from it, so pictures survive covering
+  and resizing while Scheme computes.  Windows never take the focus.
+- **Floating point**: traps via the SSE control register (floenv.c maps
+  FE_ constants explicitly: the Microsoft library's differ from the
+  hardware's).  A trap on the Scheme thread is Scheme's even inside a
+  DLL (msvcrt's math).  MinGW's libm raises no flags for its special cases
+  (`log 0`, `exp` overflow, `sin` of infinity) and its `fma` is inexact:
+  11 upstream tests fail for that.
 - **scmutils**: MIT's tarballs (binary and `scmutils-src-*`, all releases)
   lack `kernel/ghelper.scm` and `solve/solve.scm`, symbolic links in MIT's
   tree.  MIT's own band shows they are `ghelper-pro.scm` and
@@ -97,19 +124,30 @@ keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
 
 ## Bootstrapping the Scheme side
 
-1. `windows/tools/host-w32-lib.sh DIST_SRC OUT_LIB`, from Cygwin bash (any
-   12.1 x86-64 build will do as host): copies the dist's compiled files,
-   compiles the changed Windows runtime files, writes `*-w32.pkd`.
-2. `windows/tools/make-bands.ps1`: the native microcode cold-loads the
-   runtime (`runtime.com`), then loads compiler and sf (`all.com`).
-3. `windows/tools/make-mechanics.ps1 -Scmutils <scmutils-src>`: compiles
-   scmutils and saves `mechanics.com`.
-4. `windows/tools/run.ps1` runs the exe for tests (Idle priority, input
-   file, timeout).
+`windows\build.cmd` does all of this; by hand:
+
+1. `make-lib.ps1 -Tarball mit-scheme-12.1-x86-64.tar.gz`: unpacks MIT's
+   release, copies its compiled files and this branch's new or changed
+   runtime files (those that differ from the release's and are named in
+   runtime.pkg), and runs the release's Unix band on the Windows
+   microcode to compile them and write the `*-w32.pkd` package sets.  No
+   Scheme but the one being built, no Cygwin.
+2. `make-bands.ps1`: the native microcode cold-loads the runtime
+   (`runtime.com`), then loads compiler, sf and the line editor
+   (`all.com`).
+3. `make-mechanics.ps1 -Scmutils <scmutils-src>`: compiles scmutils and
+   saves `mechanics.com`.
+4. `build-all.ps1` packages `build\dist\mit-scheme-12.1-windows-x86-64`
+   and its zip.
 
 ## Building (current state)
 
-    powershell -File windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean]
+    windows\build.cmd [-Toolchain mingw|msvc] [-NoMechanics] [-NoZip]
+    powershell -File windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean] [-Check]
+
+The upstream tests: copy `tests` to `build\w32\tests` (without
+`ffi/test-ffi`, which needs a Unix C toolchain), link `build\w32\src` to
+`src`, and run `(load "check.scm")` there with `FAST=y`.
 
 MinGW-w64 GCC 13.2 (UCRT) from Strawberry Perl is on PATH on gauss; MSVC
 14.52 with ml64 and CMake/Ninja come with Visual Studio 18.

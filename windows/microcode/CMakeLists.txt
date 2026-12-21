@@ -96,6 +96,10 @@ endif()
 target_include_directories(mit-scheme PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}" "${MC}/ntutl")
 target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
+if(NOT MSVC)
+  # A 64-bit off_t (see config.h), in every file whatever it includes first.
+  target_compile_definitions(mit-scheme PRIVATE _FILE_OFFSET_BITS=64)
+endif()
 target_link_libraries(mit-scheme PRIVATE
   ws2_32 user32 gdi32 comdlg32 winmm bcrypt)
 

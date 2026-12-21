@@ -284,12 +284,15 @@ initialize_channel_class_generic (void)
 static long
 file_channel_n_read (Tchannel channel)
 {
-  DWORD length = (GetFileSize ((CHANNEL_HANDLE (channel)), 0));
+  LARGE_INTEGER length;
   off_t position;
-  if (length == 0xFFFFFFFF)
+  off_t n;
+  if (!GetFileSizeEx ((CHANNEL_HANDLE (channel)), (&length)))
     return (0);
   position = (OS_file_position (channel));
-  return ((position < ((off_t) length)) ? (((off_t) length) - position) : 0);
+  n = (((length . QuadPart) > position) ? ((length . QuadPart) - position) : 0);
+  /* The caller wants a long, which is 32 bits here.  */
+  return ((n > LONG_MAX) ? LONG_MAX : ((long) n));
 }
 
 static void

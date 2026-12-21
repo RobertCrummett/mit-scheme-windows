@@ -70,8 +70,12 @@ OS_open_append_file (const char * filename)
 		  FILE_ATTRIBUTE_NORMAL /*attributes&flags*/,
 		  0			/*Template*/
 		  ));
-  if ((SetFilePointer (hFile, 0, 0, FILE_END)) == 0xFFFFFFFF)
-    NT_error_api_call ((GetLastError ()), apicall_SetFilePointer);
+  {
+    LARGE_INTEGER zero;
+    (zero . QuadPart) = 0;
+    if (!SetFilePointerEx (hFile, zero, 0, FILE_END))
+      NT_error_api_call ((GetLastError ()), apicall_SetFilePointer);
+  }
   return (NT_open_handle (hFile));
 }
 
@@ -117,33 +121,39 @@ OS_open_dump_file (const char * filename)
      : NO_CHANNEL);
 }
 
+/* Positions and lengths are 64 bits.  */
+
 off_t
 OS_file_length (Tchannel channel)
 {
-  DWORD result = (GetFileSize ((CHANNEL_HANDLE (channel)), 0));
-  if (result == 0xFFFFFFFF)
+  LARGE_INTEGER length;
+  if (!GetFileSizeEx ((CHANNEL_HANDLE (channel)), (&length)))
     NT_error_api_call ((GetLastError ()), apicall_GetFileSize);
-  return (result);
+  return (length . QuadPart);
 }
 
 off_t
 OS_file_position (Tchannel channel)
 {
-  DWORD position
-    = (SetFilePointer ((CHANNEL_HANDLE (channel)), 0, 0, FILE_CURRENT));
-  if (position == 0xFFFFFFFF)
+  LARGE_INTEGER zero;
+  LARGE_INTEGER position;
+  (zero . QuadPart) = 0;
+  if (!SetFilePointerEx ((CHANNEL_HANDLE (channel)), zero, (&position),
+			 FILE_CURRENT))
     NT_error_api_call ((GetLastError ()), apicall_SetFilePointer);
-  return (position);
+  return (position . QuadPart);
 }
 
 void
 OS_file_set_position (Tchannel channel, off_t position)
 {
-  DWORD old_position
-    = (SetFilePointer ((CHANNEL_HANDLE (channel)), position, 0, FILE_BEGIN));
-  if (old_position == 0xFFFFFFFF)
+  LARGE_INTEGER target;
+  LARGE_INTEGER new_position;
+  (target . QuadPart) = position;
+  if (!SetFilePointerEx ((CHANNEL_HANDLE (channel)), target, (&new_position),
+			 FILE_BEGIN))
     NT_error_api_call ((GetLastError ()), apicall_SetFilePointer);
-  if (old_position != ((DWORD) position))
+  if ((new_position . QuadPart) != position)
     error_external_return ();
 }
 
