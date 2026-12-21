@@ -61,8 +61,9 @@ foreach ($f in $changed) {
 Copy-Item -Force (Join-Path $RepoRoot 'src\runtime\runtime.pkg') (Join-Path $Lib 'runtime')
 
 # 3. Compile them, and make the package descriptions, with the release's
-#    Unix band.  An error leaves Scheme in its error REPL, which exits
-#    with code 14 at the end of the input.
+#    Unix band, in Unix-style paths (it cannot parse the working
+#    directory it starts in).  An error leaves Scheme in its error REPL,
+#    which exits with code 14 at the end of the input.
 $tmp = Join-Path $Lib 'tmp'
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $files = ($changed | ForEach-Object { ConvertTo-SchemeString $_ }) -join ' '
@@ -74,6 +75,7 @@ Invoke-Program -Name 'make-lib' -Exe $Exe -WorkDir $Lib -Arguments @(
   -Environment @{ HOME = $libUnix; TMPDIR = (ConvertTo-UnixStylePath $tmp); MITSCHEME_UNIX_BAND = '1' } `
   -InputText @"
 (begin
+  (set-working-directory-pathname! $(ConvertTo-SchemeString "$libUnix/"))
   (with-working-directory-pathname "runtime"
     (lambda ()
       (fluid-let ((sf/default-syntax-table (->environment '(runtime))))

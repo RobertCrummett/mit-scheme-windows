@@ -114,10 +114,12 @@ function Invoke-Program {
   # A task, not an event handler: PowerShell script blocks must not run
   # on thread-pool threads.
   $errTask = $p.StandardError.ReadToEndAsync()
-  # Ended with a newline, as a typed line would be.
+  # Ended with a newline, as a typed line would be.  Written to the pipe
+  # itself: the writer .NET puts on it would add a byte-order mark when
+  # the console's input encoding is UTF-8.
   $bytes = $utf8.GetBytes($InputText.TrimEnd() + "`n")
   $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-  $p.StandardInput.Close()
+  $p.StandardInput.BaseStream.Close()
 
   $writer = New-Object IO.StreamWriter($log, [bool] $Append, $utf8)
   $writer.AutoFlush = $true
