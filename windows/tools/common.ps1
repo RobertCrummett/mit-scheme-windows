@@ -110,13 +110,20 @@ function Invoke-Program {
   $psi.StandardOutputEncoding = $utf8
   $psi.StandardErrorEncoding = $utf8
   foreach ($key in $Environment.Keys) { $psi.EnvironmentVariables[$key] = $Environment[$key] }
-  $p = [Diagnostics.Process]::Start($psi)
+  # .NET writes the console input encoding's byte-order mark, if it has
+  # one (code page 65001), on the child's standard input as it starts it.
+  $consoleInput = [Console]::InputEncoding
+  if ($consoleInput.GetPreamble().Length -gt 0) {
+    try { [Console]::InputEncoding = $utf8 } catch {}
+  }
+  try { $p = [Diagnostics.Process]::Start($psi) }
+  finally {
+    if ([Console]::InputEncoding -ne $consoleInput) { try { [Console]::InputEncoding = $consoleInput } catch {} }
+  }
   # A task, not an event handler: PowerShell script blocks must not run
   # on thread-pool threads.
   $errTask = $p.StandardError.ReadToEndAsync()
-  # Ended with a newline, as a typed line would be.  Written to the pipe
-  # itself: the writer .NET puts on it would add a byte-order mark when
-  # the console's input encoding is UTF-8.
+  # Ended with a newline, as a typed line would be.
   $bytes = $utf8.GetBytes($InputText.TrimEnd() + "`n")
   $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
   $p.StandardInput.BaseStream.Close()
