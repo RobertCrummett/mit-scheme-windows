@@ -31,8 +31,11 @@ Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Lib 'runtime.com'),
 Invoke-Band 'runtime-band' (Join-Path $Lib 'runtime') `
   '(begin (disk-save "../runtime.com") (%exit 0))' `
   @('--library', $Lib, '--fasl', 'make.com')
+# all.com also has the REPL line editor (windows\repl), which switches
+# itself on when Scheme starts on a terminal.
+$editor = (Join-Path $PSScriptRoot '..\repl\install.scm' | Resolve-Path).Path -replace '\\', '/'
 Invoke-Band 'all-band' $Lib `
-  "(begin (load-option 'compiler) (load-option 'sf) (disk-save `"all.com`") (%exit 0))" `
+  "(begin (load-option 'compiler) (load-option 'sf) (load `"$editor`") (disk-save `"all.com`") (%exit 0))" `
   @('--library', $Lib, '--band', 'runtime.com')
 Get-ChildItem (Join-Path $Lib '*.com') | ForEach-Object { '{0,-14} {1,12:N0} bytes' -f $_.Name, $_.Length }
 Remove-Item -Recurse -Force $tmp
