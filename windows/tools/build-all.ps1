@@ -1,10 +1,11 @@
 # Build MIT/GNU Scheme 12.1 and scmutils for Windows, from source, and
 # package them: windows\build.cmd runs this.
 #
-#   build.cmd [-Toolchain mingw|msvc] [-NoMechanics] [-NoZip]
+#   build.cmd [-Toolchain auto|msvc|mingw] [-NoMechanics] [-NoZip]
 #
-# Needs a C compiler with CMake: MinGW-w64 GCC (for instance WinLibs, or
-# the one in Strawberry Perl) or Visual Studio.  Everything else is
+# Needs a C compiler: Visual Studio (Community will do, with "Desktop
+# development with C++"), which is used if it is installed, or MinGW-w64
+# GCC with CMake and Ninja on PATH (toolchain.ps1).  Everything else is
 # downloaded once into build\downloads and checked:
 #   - MIT/GNU Scheme 12.1 for x86-64, whose compiled Scheme code this
 #     build uses (it does not depend on the operating system), and whose
@@ -14,7 +15,7 @@
 # The result is build\dist\<name>\, which runs from wherever it is
 # copied, and build\dist\<name>.zip.
 param(
-  [ValidateSet('mingw', 'msvc')] [string] $Toolchain = 'mingw',
+  [ValidateSet('auto', 'msvc', 'mingw')] [string] $Toolchain = 'auto',
   [switch] $NoMechanics,
   [switch] $NoZip
 )
@@ -25,6 +26,8 @@ $tools = $PSScriptRoot
 $build = Join-Path $root 'build'
 $downloads = Join-Path $build 'downloads'
 $name = 'mit-scheme-12.1-windows-x86-64'
+. (Join-Path $tools 'toolchain.ps1')
+$Toolchain = Resolve-Toolchain $Toolchain
 
 $sources = @(
   @{ File = 'mit-scheme-12.1-x86-64.tar.gz'

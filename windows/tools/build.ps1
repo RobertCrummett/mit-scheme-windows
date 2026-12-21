@@ -1,16 +1,20 @@
 # Build the microcode at Idle priority and summarize the result.
-#   windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean] [-Check] [-Show N]
+#   windows\tools\build.ps1 [-Toolchain auto|msvc|mingw] [-Clean] [-Check] [-Show N]
+# auto (the default) is Visual Studio's compiler if it is installed, else
+# MinGW-w64 GCC on PATH (toolchain.ps1).
 # -Check (MinGW) builds with link-time optimization in build\mingw-check,
 # which reports every function or variable whose declaration in one file
 # disagrees with its definition in another: on 64-bit Windows, where long
 # is 32 bits, such a mismatch is a real bug.
 param(
-    [ValidateSet('mingw', 'msvc')] [string]$Toolchain = 'mingw',
+    [ValidateSet('auto', 'msvc', 'mingw')] [string]$Toolchain = 'auto',
     [switch]$Clean,
     [switch]$Check,
     [int]$Show = 25
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$Toolchain = Resolve-Toolchain $Toolchain
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $name = if ($Check) { "$Toolchain-check" } else { $Toolchain }
 $bdir = Join-Path $root "build\$name"
@@ -20,6 +24,7 @@ New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 
 # MSVC: the compiler's environment, from Visual Studio (msvc-env.ps1).
 if ($Toolchain -eq 'msvc') { . (Join-Path $PSScriptRoot 'msvc-env.ps1') }
+Assert-BuildTools
 
 $configure = ''
 if (-not (Test-Path (Join-Path $bdir 'build.ninja'))) {

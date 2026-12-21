@@ -104,12 +104,29 @@ keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
   Scheme draws into an off-screen bitmap per window; a microcode thread
   owns the windows and repaints them from it, so pictures survive covering
   and resizing while Scheme computes.  Windows never take the focus.
-- **Floating point**: traps via the SSE control register (floenv.c maps
-  FE_ constants explicitly: the Microsoft library's differ from the
-  hardware's).  A trap on the Scheme thread is Scheme's even inside a
-  DLL (msvcrt's math).  MinGW's libm raises no flags for its special cases
-  (`log 0`, `exp` overflow, `sin` of infinity) and its `fma` is inexact:
-  11 upstream tests fail for that.
+- **Floating point**: the microcode's own C99 environment
+  (`cmpintmd/x86-fenv.c`, x87 and SSE through cmpauxmd), not the C
+  library's: config.h claims no `fenv.h`.  MinGW-w64's `fesetenv` ignores
+  MXCSR (saved environments and `FE_DFL_ENV` did not restore trap masks);
+  the Microsoft library's `fenv_t` is its own format.  A trap on the
+  Scheme thread is Scheme's even inside a DLL (msvcrt's math); the handler
+  clears the flags in both copies of MXCSR and a pending x87 exception.
+  MinGW's libm raises no flags for its special cases (`log 0`, `exp`
+  overflow, `sin` of infinity): 24 upstream tests fail with MinGW, none
+  with MSVC.  MinGW's `fma` is inexact, so that build uses `fma.c`.
+- **MSVC**: `cmpauxmd-x86-64.asm` is translated from the `.s` file by
+  `tools/gas-to-masm.py`; `tools/check-masm.ps1` proves them the same
+  code (both linked by GNU ld, disassembly compared).  setjmp: the
+  library's longjmp unwinds (SEH) when the buffer names a frame, so
+  config.h zeroes `Frame` after setjmp.  MSVC deletes stores through a
+  pointer it can trace to a dying local: nttrap.c passes the trampoline
+  frame's address through a volatile.  `src/microcode/ntutl` must not be
+  on the include path (1990s `float.h`/`limits.h`).  The C runtime is
+  linked in (/MT).
+- **Timers**: `ntscreen.h` chose WM_TIMER timers, run by the old GUI
+  terminal's window; with no such window none fired (sleeps never
+  returned, threads were never preempted).  Now the timer thread's 50 ms
+  polling interrupt ticks them (`low_level_timer_tick`).
 - **scmutils**: MIT's tarballs (binary and `scmutils-src-*`, all releases)
   lack `kernel/ghelper.scm` and `solve/solve.scm`, symbolic links in MIT's
   tree.  MIT's own band shows they are `ghelper-pro.scm` and
@@ -142,12 +159,15 @@ keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
 
 ## Building (current state)
 
-    windows\build.cmd [-Toolchain mingw|msvc] [-NoMechanics] [-NoZip]
-    powershell -File windows\tools\build.ps1 [-Toolchain mingw|msvc] [-Clean] [-Check]
+    windows\build.cmd [-Toolchain auto|msvc|mingw] [-NoMechanics] [-NoZip]
+    powershell -File windows\tools\build.ps1 [-Toolchain auto|msvc|mingw] [-Clean] [-Check]
+
+`auto` takes Visual Studio's compiler when it is installed (found with
+vswhere; no developer prompt needed), else MinGW-w64 GCC on PATH.
 
 The upstream tests: copy `tests` to `build\w32\tests` (without
 `ffi/test-ffi`, which needs a Unix C toolchain), link `build\w32\src` to
 `src`, and run `(load "check.scm")` there with `FAST=y`.
 
 MinGW-w64 GCC 13.2 (UCRT) from Strawberry Perl is on PATH on gauss; MSVC
-14.52 with ml64 and CMake/Ninja come with Visual Studio 18.
+14.51 with ml64 and CMake/Ninja come with Visual Studio 18 (2026).

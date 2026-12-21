@@ -35,6 +35,39 @@ not take the keyboard from the console.  Closing one hides it; the next
 (graphics-clear win) shows it again.
 
 
+Typing at the REPL
+------------------
+
+In a console, the REPL has a line editor:
+
+  Enter            runs the input when it is a complete expression;
+                   otherwise starts a new, indented line
+  Ctrl-Enter       always a new line (also Alt-Enter)
+  Up, Down         move between lines, and through earlier inputs
+  Tab              completes a name; Shift-Tab shows a procedure's
+                   parameters
+  Ctrl-R           searches earlier inputs
+  Ctrl-C, Ctrl-G   interrupt, as in MIT Scheme
+  Ctrl-D           on an empty line, offers to exit
+
+Input, values and errors are coloured (NO_COLOR=1 turns colours off).
+After an error the same prompt comes back, as in Python; for MIT
+Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
+in the settings file below.
+
+Earlier inputs are kept in %APPDATA%\MIT-Scheme\repl-history.  Colours
+and the like can be set in %APPDATA%\MIT-Scheme\repl-settings.scm,
+which is read again whenever it changes; for example:
+
+  (colors #f)
+  (error-levels #t)
+
+(line-editor #f) turns the editor off for the session, and setting the
+environment variable MITSCHEME_PLAIN_REPL=1 leaves it off altogether.
+Input that does not come from a console (a pipe, or Emacs) is never
+edited.
+
+
 Your own files
 --------------
 
