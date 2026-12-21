@@ -162,9 +162,9 @@ USA.
   (map parse-directory-component components))
 
 (define (parse-directory-component component)
-  (if (string=? ".." component)
-      'up
-      component))
+  (cond ((string=? ".." component) 'up)
+	((string=? "." component) 'here)
+	(else component)))
 
 (define (string-components string delimiters)
   (substring-components string 0 (string-length string) delimiters))
@@ -228,6 +228,7 @@ USA.
 
 (define (print-directory-component component)
   (cond ((eq? component 'up) "..")
+	((eq? component 'here) ".")
 	((string? component) component)
 	(else
 	 (error:illegal-pathname-component component "directory component"))))
@@ -260,7 +261,7 @@ USA.
 	       (every (lambda (element)
 			(if (string? element)
 			    (not (fix:= 0 (string-length element)))
-			    (eq? element 'up)))
+			    (memq element '(up here))))
 		      (if (server-directory? directory)
 			  (cddr directory)
 			  (cdr directory))))
@@ -385,8 +386,9 @@ USA.
 	 pathname)))
 
 (define (dos/pathname-simplify pathname)
-  (let ((directory (pathname-directory pathname)))
-    (or (and (pair? directory)
+  (let ((pathname (delete-here pathname)))
+    (let ((directory (pathname-directory pathname)))
+      (or (and (pair? directory)
 	     (let ((directory*
 		    (cons (car directory)
 			  (reverse!
@@ -407,4 +409,13 @@ USA.
 			    (->namestring pathname)
 			    (->namestring pathname*))
 			   pathname*)))))
+	  pathname))))
+
+;;; "." does nothing in a directory, so it can always go.
+(define (delete-here pathname)
+  (let ((directory (pathname-directory pathname)))
+    (if (and (pair? directory) (memq 'here (cdr directory)))
+	(pathname-new-directory pathname
+				(cons (car directory)
+				      (delete 'here (cdr directory))))
 	pathname)))
