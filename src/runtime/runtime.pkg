@@ -2206,8 +2206,10 @@ USA.
   (extend-package (runtime directory)
     (files "unxdir")))
  ((nt)
+  ;; The same: the pattern is matched here, not by FindFirstFile, which
+  ;; also matches short 8.3 names.
   (extend-package (runtime directory)
-    (files "ntdir"))))
+    (files "unxdir"))))
 
 (define-package (runtime emacs-interface)
   (files "emacs")
