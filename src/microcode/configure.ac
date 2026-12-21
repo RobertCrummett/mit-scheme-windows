@@ -225,7 +225,7 @@ if test x"${GCC}" = xyes; then
 	CFLAGS="-O0 -g ${CFLAGS}"
 	LDFLAGS="${LDFLAGS} -g"
     fi
-    CFLAGS_WERROR="-Wno-error -Werror=incompatible-pointer-types"
+    CFLAGS_WERROR=-Werror
     CFLAGS_WNOERROR=-Wno-error
 
     # -frounding-math is needed if we change the rounding mode
@@ -300,11 +300,6 @@ dnl LDFLAGS that the subsequent checks require.
 DO_GCC_TESTS=no
 GNU_LD=no
 case ${host_os} in
-cygwin*)
-    # Windows x64 / PE-COFF: C symbols have no leading underscore.
-    M4_FLAGS="${M4_FLAGS} -P SUPPRESS_LEADING_UNDERSCORE,1"
-    M4_FLAGS="${M4_FLAGS} -P WIN64_ABI,1"
-    ;;
 linux-gnu)
     M4_FLAGS="${M4_FLAGS} -P __linux__,1"
     DO_GCC_TESTS=yes
