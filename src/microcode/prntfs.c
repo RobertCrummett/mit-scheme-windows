@@ -32,9 +32,6 @@ USA.
 #include "nt.h"
 #include "ntfs.h"
 
-#include <sys/utime.h>
-#include <memory.h>
-
 extern void OS_file_copy (const char *, const char *);
 
 /* A file time counts 100 ns units from 1601; Unix time, seconds from
@@ -94,25 +91,10 @@ DEFINE_PRIMITIVE ("SET-FILE-MODES!", Prim_set_file_modes, 2, 2,
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
-DEFINE_PRIMITIVE ("FILE-MOD-TIME", Prim_file_mod_time, 1, 1, 0)
-{
-  BY_HANDLE_FILE_INFORMATION info;
-  PRIMITIVE_HEADER (1);
-  switch (NT_get_file_info ((STRING_ARG (1)), (&info), 0))
-    {
-    case gfi_ok:
-      PRIMITIVE_RETURN
-	(ulong_to_integer
-	 (file_time_to_unix_time (& (info . ftLastWriteTime))));
-    case gfi_not_found:
-      PRIMITIVE_RETURN (SHARP_F);
-    default:
-      PRIMITIVE_RETURN (ulong_to_integer (0));
-    }
-}
-
-/* For the Unix runtime (see prntenv.c): file times through links,
-   which is what Windows gives anyway, and the access time.  */
+/* The modification (WHICH = 0) or access time of a file, for the
+   four primitives below, all used by ntprm.scm.  The -INDIRECT ones
+   (for the file a link points to) are the same as the others, since
+   opening a file follows links.  */
 
 static SCHEME_OBJECT
 file_time (const char * name, int which)
@@ -131,6 +113,12 @@ file_time (const char * name, int which)
     default:
       return (ulong_to_integer (0));
     }
+}
+
+DEFINE_PRIMITIVE ("FILE-MOD-TIME", Prim_file_mod_time, 1, 1, 0)
+{
+  PRIMITIVE_HEADER (1);
+  PRIMITIVE_RETURN (file_time ((STRING_ARG (1)), 0));
 }
 
 DEFINE_PRIMITIVE ("FILE-MOD-TIME-INDIRECT", Prim_file_mod_time_indirect,
@@ -170,49 +158,37 @@ DEFINE_PRIMITIVE ("SET-FILE-TIMES!", Prim_set_file_times, 3, 3,
 The second and third arguments are the respective times.\n\
 The file must exist and you must be the owner.")
 {
-  const char * filename;
-  DWORD attributes;
-  int disable_ro;
   HANDLE hfile;
   FILETIME atime;
   FILETIME mtime;
   PRIMITIVE_HEADER (3);
 
-  filename = (STRING_ARG (1));
-  attributes = (GetFileAttributes (filename));
-  disable_ro
-    = ((attributes != 0xFFFFFFFF)
-       && ((attributes & FILE_ATTRIBUTE_READONLY) != 0));
-  if (disable_ro)
-    STD_BOOL_API_CALL (SetFileAttributes,
-		       (filename, (attributes & (~FILE_ATTRIBUTE_READONLY))));
+  /* The times are converted first, so that a bad argument does not
+     leave the file open.  SetFileTime needs only
+     FILE_WRITE_ATTRIBUTES, which a read-only file allows.  */
+  unix_time_to_file_time ((arg_ulong_integer (2)), (&atime));
+  unix_time_to_file_time ((arg_ulong_integer (3)), (&mtime));
   STD_HANDLE_API_CALL
     (hfile,
-     CreateFile, (filename,
-		  GENERIC_WRITE,
-		  FILE_SHARE_READ,
+     CreateFile, ((STRING_ARG (1)),
+		  FILE_WRITE_ATTRIBUTES,
+		  (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
 		  0,
 		  OPEN_EXISTING,
 		  FILE_ATTRIBUTE_NORMAL,
-		  NULL));
-  unix_time_to_file_time ((arg_ulong_integer (2)), (&atime));
-  unix_time_to_file_time ((arg_ulong_integer (3)), (&mtime));
+		  0));
   if (!SetFileTime (hfile, 0, (&atime), (&mtime)))
     {
       DWORD code = (GetLastError ());
       (void) CloseHandle (hfile);
       NT_error_api_call (code, apicall_SetFileTime);
     }
-  if (disable_ro)
-    STD_BOOL_API_CALL (SetFileAttributes, (filename, attributes));
   STD_BOOL_API_CALL (CloseHandle, (hfile));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
-/* Returns a vector of 10 items:
-   0 = #T iff the file is a directory,
-       string (name linked to) for symbolic link,
-       #F for all other files.
+/* Returns a vector of 11 items:
+   0 = #T iff the file is a directory, else #F
    1 = number of links to the file
    2 = user id, as an unsigned integer
    3 = group id, as an unsigned integer
@@ -222,19 +198,13 @@ The file must exist and you must be the owner.")
    7 = size of the file in bytes
    8 = mode string for the file
    9 = inode number of the file
+   10 = attribute bits of the file (file-attributes/modes in ntprm.scm)
    */
 
 static SCHEME_OBJECT
 dword_pair_to_integer (DWORD low, DWORD high)
 {
-  SCHEME_OBJECT result = (ulong_to_integer (low));
-  if (high != 0)
-    result = (integer_add
-	      ((integer_multiply
-		((ulong_to_integer (high)),
-		 (integer_add_1 (ulong_to_integer (0xFFFFFFFF))))),
-	       result));
-  return (result);
+  return (uintmax_to_integer ((((uintmax_t) high) << 32) | low));
 }
 
 #define STORE_FILE_TIME(index, name)					\
@@ -287,15 +257,15 @@ static SCHEME_OBJECT file_attributes (const char *);
 DEFINE_PRIMITIVE ("FILE-ATTRIBUTES", Prim_file_attributes, 1, 1,
   "Given a file name, return attribute information about the file.\n\
 If the file exists and its status information is accessible, the result\n\
-is a vector of 10 items (see the reference manual for details).  Otherwise\n\
-the result is #F.")
+is a vector of 11 items: the 10 of the reference manual, then the\n\
+file's attribute bits.  Otherwise the result is #F.")
 {
   PRIMITIVE_HEADER (1);
   PRIMITIVE_RETURN (file_attributes (STRING_ARG (1)));
 }
 
-/* The Unix runtime's name for the attributes of the file a link
-   points to, which is what FILE-ATTRIBUTES gives here.  */
+/* The attributes of the file a link points to, for ntprm.scm's
+   file-attributes-indirect: what FILE-ATTRIBUTES gives here.  */
 DEFINE_PRIMITIVE ("FILE-ATTRIBUTES-INDIRECT", Prim_file_attributes_indirect,
 		  1, 1, 0)
 {

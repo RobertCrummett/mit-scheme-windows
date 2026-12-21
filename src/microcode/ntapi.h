@@ -857,7 +857,6 @@ enum syserr_names
 
 #else /* not DEFINE_WIN32_SYSCALLS */
 
-extern void NT_prim_check_errno (enum syscall_names);
 extern void NT_error_api_call (DWORD, enum syscall_names);
 extern void NT_error_unix_call (int, enum syscall_names);
 

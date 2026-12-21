@@ -85,6 +85,15 @@ static size_t line_delivered = 0;
 static bool line_complete = false;
 static unsigned int escape_state = 0;
 
+/* A program may be started without a standard handle: GetStdHandle
+   then gives 0 or INVALID_HANDLE_VALUE.  */
+
+static bool
+valid_handle_p (HANDLE h)
+{
+  return ((h != 0) && (h != INVALID_HANDLE_VALUE));
+}
+
 /* Queue */
 
 static void
@@ -111,9 +120,19 @@ queue_append (const unsigned char * bytes, size_t n)
       if ((queue_size - queue_end) < n)
 	{
 	  size_t new_size = (queue_size * 2);
+	  unsigned char * grown;
 	  while ((new_size - queue_end) < n)
 	    new_size *= 2;
-	  queue = (realloc (queue, new_size));
+	  grown = (realloc (queue, new_size));
+	  /* This thread cannot signal a Scheme error, and dropping the
+	     input would garble what Scheme reads.  */
+	  if (grown == 0)
+	    {
+	      outf_fatal ("\nOut of memory for console input.\n");
+	      outf_flush_fatal ();
+	      abort ();
+	    }
+	  queue = grown;
 	  queue_size = new_size;
 	}
     }
@@ -498,7 +517,7 @@ console_channel_write (Tchannel channel, const void * buffer,
   HANDLE handle = (CHANNEL_HANDLE (channel));
   DWORD n_written;
   /* No standard handle (a program started without one): discard.  */
-  if ((handle == 0) || (handle == INVALID_HANDLE_VALUE))
+  if (!valid_handle_p (handle))
     return (n_bytes);
   if (!WriteFile (handle, buffer, n_bytes, (&n_written), 0))
     {
@@ -599,7 +618,7 @@ static enum channel_type
 std_handle_type (HANDLE handle)
 {
   DWORD mode;
-  if ((handle == 0) || (handle == INVALID_HANDLE_VALUE))
+  if (!valid_handle_p (handle))
     return (channel_type_unknown);
   if (GetConsoleMode (handle, (&mode)))
     return (channel_type_terminal);
@@ -646,9 +665,9 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
 
   in_handle = (GetStdHandle (STD_INPUT_HANDLE));
   out_handle = (GetStdHandle (STD_OUTPUT_HANDLE));
-  in_console_p = ((in_handle != 0) && (in_handle != INVALID_HANDLE_VALUE)
+  in_console_p = ((valid_handle_p (in_handle))
 		  && (GetConsoleMode (in_handle, (&mode))));
-  out_console_p = ((out_handle != 0) && (out_handle != INVALID_HANDLE_VALUE)
+  out_console_p = ((valid_handle_p (out_handle))
 		   && (GetConsoleMode (out_handle, (&mode))));
 
   /* Console input is read as UTF-16 (ReadConsoleW); output is written
@@ -657,6 +676,12 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
     {
       saved_out_cp = (GetConsoleOutputCP ());
       SetConsoleOutputCP (CP_UTF8);
+      GetConsoleMode (out_handle, (&saved_out_mode));
+      SetConsoleMode (out_handle,
+		      (saved_out_mode
+		       | ENABLE_PROCESSED_OUTPUT
+		       | ENABLE_WRAP_AT_EOL_OUTPUT
+		       | ENABLE_VIRTUAL_TERMINAL_PROCESSING));
     }
   if (in_console_p)
     {
@@ -667,19 +692,10 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
 		       | ENABLE_EXTENDED_FLAGS
 		       | ENABLE_VIRTUAL_TERMINAL_INPUT));
     }
-  if (out_console_p)
-    {
-      GetConsoleMode (out_handle, (&saved_out_mode));
-      SetConsoleMode (out_handle,
-		      (saved_out_mode
-		       | ENABLE_PROCESSED_OUTPUT
-		       | ENABLE_WRAP_AT_EOL_OUTPUT
-		       | ENABLE_VIRTUAL_TERMINAL_PROCESSING));
-    }
   modes_saved = true;
   SetConsoleCtrlHandler (console_control_handler, TRUE);
 
-  if ((in_handle == 0) || (in_handle == INVALID_HANDLE_VALUE))
+  if (!valid_handle_p (in_handle))
     queue_eof = true;
   else
     {
@@ -693,9 +709,9 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
   (*in_r) = (make_std_channel (in_handle));
   (*out_r) = (make_std_channel (out_handle));
   (*err_r)
-    = (((err_handle == 0) || (err_handle == INVALID_HANDLE_VALUE))
-       ? (*out_r)
-       : (make_std_channel (err_handle)));
+    = ((valid_handle_p (err_handle))
+       ? (make_std_channel (err_handle))
+       : (*out_r));
 }
 
 void
@@ -706,9 +722,10 @@ NT_restore_console (void)
       if (in_console_p)
 	SetConsoleMode (in_handle, saved_in_mode);
       if (out_console_p)
-	SetConsoleMode (out_handle, saved_out_mode);
-      if (out_console_p)
-	SetConsoleOutputCP (saved_out_cp);
+	{
+	  SetConsoleMode (out_handle, saved_out_mode);
+	  SetConsoleOutputCP (saved_out_cp);
+	}
       modes_saved = false;
     }
 }

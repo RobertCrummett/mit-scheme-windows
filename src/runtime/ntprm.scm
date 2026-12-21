@@ -30,13 +30,17 @@ USA.
 
 (declare (usual-integrations))
 
+;;; FILENAME made absolute, as the file primitives take it.
+(define (primitive-filename filename)
+  (string-for-primitive (->namestring (merge-pathnames filename))))
+
 (define (file-modes filename)
   ((ucode-primitive file-modes 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define (set-file-modes! filename modes)
   ((ucode-primitive set-file-modes! 2)
-   (string-for-primitive (->namestring (merge-pathnames filename)))
+   (primitive-filename filename)
    modes))
 
 (define-integrable nt-file-mode/read-only  #x001)
@@ -50,11 +54,11 @@ USA.
 
 (define (file-attributes-direct filename)
   ((ucode-primitive file-attributes 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define (file-attributes-indirect filename)
   ((ucode-primitive file-attributes-indirect 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define-structure (file-attributes (type vector)
 				   (constructor #f)
@@ -79,37 +83,36 @@ USA.
 
 (define (copy-file from to)
   ((ucode-primitive nt-copy-file 2)
-   (string-for-primitive (->namestring (merge-pathnames from)))
-   (string-for-primitive (->namestring (merge-pathnames to)))))
+   (primitive-filename from)
+   (primitive-filename to)))
 
 (define (file-modification-time-direct filename)
   ((ucode-primitive file-mod-time 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define (file-modification-time-indirect filename)
   ((ucode-primitive file-mod-time-indirect 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define file-modification-time
   file-modification-time-indirect)
 
 (define (file-access-time-direct filename)
   ((ucode-primitive file-access-time 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define (file-access-time-indirect filename)
   ((ucode-primitive file-access-time-indirect 1)
-   (string-for-primitive (->namestring (merge-pathnames filename)))))
+   (primitive-filename filename)))
 
 (define file-access-time
   file-access-time-indirect)
 
 (define (set-file-times! filename access-time modification-time)
-  (let ((filename (->namestring (merge-pathnames filename))))
-    ((ucode-primitive set-file-times! 3)
-     (string-for-primitive filename)
-     (or access-time (file-access-time-direct filename))
-     (or modification-time (file-modification-time-direct filename)))))
+  ((ucode-primitive set-file-times! 3)
+   (primitive-filename filename)
+   (or access-time (file-access-time-direct filename))
+   (or modification-time (file-modification-time-direct filename))))
 
 (define (file-time->local-decoded-time time)
   (universal-time->local-decoded-time (file-time->universal-time time)))
@@ -393,7 +396,7 @@ USA.
 						      default-directory))
 				    (loop (cdr path))))))))))))
     (if (and (not namestring)
-	     (if (default-object? error) #t error?))
+	     (if (default-object? error?) #t error?))
 	(error "Can't find program:" (->namestring program)))
     namestring))
 

@@ -88,7 +88,6 @@ unblock_signals (void)
 #define INTERACTIVE_INTERRUPT_ENABLE	(0x10)
 #define TERMINATE_INTERRUPT_ENABLE	(0x20)
 
-/* This is a table and also a null terminated string. */
 unsigned char keyboard_interrupt_table[KB_INT_TABLE_SIZE];
 static unsigned char keyboard_interrupt_enables;
 

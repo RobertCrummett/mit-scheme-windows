@@ -25,8 +25,7 @@ USA.
 
 */
 
-/* Unix-specific process-environment primitives. */
-/* Win32 imitation */
+/* Windows-specific process-environment primitives. */
 
 #include "scheme.h"
 #include "prims.h"
@@ -130,27 +129,13 @@ DEFINE_PRIMITIVE ("win32-predefined-registry-keys", Prim_win32_predefined_regist
   PRIMITIVE_HEADER (0);
   {
     SCHEME_OBJECT v = EMPTY_LIST;
-#ifdef HKEY_CLASSES_ROOT
     ACCUM_PRK (HKEY_CLASSES_ROOT);
-#endif
-#ifdef HKEY_CURRENT_USER
     ACCUM_PRK (HKEY_CURRENT_USER);
-#endif
-#ifdef HKEY_LOCAL_MACHINE
     ACCUM_PRK (HKEY_LOCAL_MACHINE);
-#endif
-#ifdef HKEY_USERS
     ACCUM_PRK (HKEY_USERS);
-#endif
-#ifdef HKEY_PERFORMANCE_DATA
     ACCUM_PRK (HKEY_PERFORMANCE_DATA);
-#endif
-#ifdef HKEY_CURRENT_CONFIG
     ACCUM_PRK (HKEY_CURRENT_CONFIG);
-#endif
-#ifdef HKEY_DYN_DATA
     ACCUM_PRK (HKEY_DYN_DATA);
-#endif
     PRIMITIVE_RETURN (v);
   }
 }
@@ -162,36 +147,15 @@ DEFINE_PRIMITIVE ("win32-open-registry-key", Prim_win32_open_registry_key, 3, 3,
   GUARANTEE_RESULT_SPACE ();
   {
     HKEY result;
-    REGSAM mask = KEY_ALL_ACCESS;
-    while (1)
-      {
-	LONG code
-	  = (RegOpenKeyEx ((HKEY_ARG (1)), (SUBKEY_ARG (2)), 0,
-			   mask, (&result)));
-	if (code == ERROR_SUCCESS)
-	  {
-	    SET_PAIR_CDR ((ARG_REF (3)), (HKEY_TO_OBJECT (result)));
-	    break;
-	  }
-	if (code == ERROR_FILE_NOT_FOUND)
-	  {
-	    SET_PAIR_CDR ((ARG_REF (3)), SHARP_F);
-	    break;
-	  }
-	if (code == ERROR_ACCESS_DENIED)
-	  switch (mask)
-	    {
-	    case KEY_ALL_ACCESS:
-	      mask = KEY_READ;
-	      continue;
-	    case KEY_READ:
-	      mask = KEY_ENUMERATE_SUB_KEYS;
-	      continue;
-	    case KEY_ENUMERATE_SUB_KEYS:
-	      break;
-	    }
-	NT_error_api_call (code, apicall_RegOpenKeyEx);
-      }
+    LONG code
+      = (RegOpenKeyEx ((HKEY_ARG (1)), (SUBKEY_ARG (2)), 0,
+		       KEY_READ, (&result)));
+    if (code == ERROR_SUCCESS)
+      SET_PAIR_CDR ((ARG_REF (3)), (HKEY_TO_OBJECT (result)));
+    else if (code == ERROR_FILE_NOT_FOUND)
+      SET_PAIR_CDR ((ARG_REF (3)), SHARP_F);
+    else
+      NT_error_api_call (code, apicall_RegOpenKeyEx);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -231,7 +195,11 @@ DEFINE_PRIMITIVE ("win32-query-registry-value", Prim_win32_query_registry_value,
       {
       case REG_DWORD_LITTLE_ENDIAN:
       case REG_DWORD_BIG_ENDIAN:
+	/* A longer value fails with ERROR_MORE_DATA, rather than
+	   overflow; a shorter one leaves the other bytes zero.  */
+	(dword_converter . dword) = 0;
 	data = (dword_converter . bytes);
+	data_size = (sizeof (dword_converter));
 	break;
 
       case REG_SZ:

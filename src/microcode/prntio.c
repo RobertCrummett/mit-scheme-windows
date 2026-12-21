@@ -34,7 +34,6 @@ USA.
 #include "nt.h"
 #include "syscall.h"
 #include "ntproc.h"
-#include "ostty.h"
 
 DEFINE_PRIMITIVE ("CHANNEL-DESCRIPTOR", Prim_channel_descriptor, 1, 1, 0)
 {

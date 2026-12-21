@@ -28,8 +28,6 @@ USA.
 #include "nt.h"
 #include "ntproc.h"
 #include "ntio.h"
-
-extern const char * OS_working_dir_pathname (void);
 
 typedef struct
 {
@@ -63,16 +61,6 @@ static process_t * process_table;
 static unsigned long process_tick;
 static unsigned long sync_tick;
 
-#undef USE_PROCESS_TABLE_LOCK
-#ifdef USE_PROCESS_TABLE_LOCK
-static CRITICAL_SECTION process_table_lock;
-#define GRAB_PROCESS_TABLE() EnterCriticalSection (&process_table_lock)
-#define RELEASE_PROCESS_TABLE() LeaveCriticalSection (&process_table_lock)
-#else
-#define GRAB_PROCESS_TABLE()
-#define RELEASE_PROCESS_TABLE()
-#endif
-
 #define PROCESS_STATUS_SYNC(process)					\
 {									\
   (PROCESS_STATUS (process)) = (PROCESS_RAW_STATUS (process));		\
@@ -84,8 +72,6 @@ static CRITICAL_SECTION process_table_lock;
    a random non-zero value.  */
 #define TERMINATE_PROCESS_EXIT_CODE 0xFF
 
-static void lock_process_table (void);
-static void lock_process_table_1 (void *);
 static HANDLE stdio_handle (DWORD, Tchannel, enum process_channel_type);
 static HANDLE copy_handle (HANDLE);
 static Tprocess allocate_process (void);
@@ -103,26 +89,11 @@ NT_initialize_processes (void)
     for (process = 0; (process < OS_process_table_size); process += 1)
       OS_process_deallocate (process);
   }
-#ifdef USE_PROCESS_TABLE_LOCK
-  InitializeCriticalSection (&process_table_lock);
-#endif
   scheme_jc_status = process_jc_status_no_ctty;
   process_tick = 0;
   sync_tick = 0;
 }
 
-static void
-lock_process_table (void)
-{
-  GRAB_PROCESS_TABLE ();
-  transaction_record_action (tat_always, lock_process_table_1, 0);
-}
-
-static void
-lock_process_table_1 (void * ignore)
-{
-  RELEASE_PROCESS_TABLE ();
-}
 
 Tprocess
 NT_make_subprocess (const char * filename,
@@ -138,19 +109,9 @@ NT_make_subprocess (const char * filename,
 		    int hide_windows_p)
 {
   Tprocess child;
-  SECURITY_ATTRIBUTES sap;
-  SECURITY_DESCRIPTOR sdp;
   STARTUPINFO si;
 
   transaction_begin ();
-
-  /* Explicitly specify no security */
-  STD_BOOL_API_CALL
-    (InitializeSecurityDescriptor, ((&sdp), SECURITY_DESCRIPTOR_REVISION));
-  STD_BOOL_API_CALL (SetSecurityDescriptorDacl, ((&sdp), TRUE, 0, FALSE));
-  (sap . nLength) = (sizeof (sap));
-  (sap . lpSecurityDescriptor) = (&sdp);
-  (sap . bInheritHandle) = FALSE;
 
   memset ((&si), 0, (sizeof (si)));
   (si . cb) = (sizeof (si));
@@ -166,16 +127,15 @@ NT_make_subprocess (const char * filename,
   if (hide_windows_p)
     {
       (si . dwFlags) |= STARTF_USESHOWWINDOW;
-      (si . wShowWindow) |= SW_HIDE;
+      (si . wShowWindow) = SW_HIDE;
     }
 
-  lock_process_table ();
   child = (allocate_process ());
   STD_BOOL_API_CALL
     (CreateProcess,
      (((LPCTSTR) filename),
       ((LPSTR) command_line),
-      (&sap),
+      0,
       0,
       TRUE,
       /* A console program gets a console with no window: its
@@ -310,33 +270,19 @@ OS_process_jc_status (Tprocess process)
 int
 OS_process_status_sync (Tprocess process)
 {
-  transaction_begin ();
-  lock_process_table ();
-  {
-    int result = ((PROCESS_TICK (process)) != (PROCESS_SYNC_TICK (process)));
-    if (result)
-      {
-	PROCESS_STATUS_SYNC (process);
-      }
-    transaction_commit ();
-    return (result);
-  }
+  int result = ((PROCESS_TICK (process)) != (PROCESS_SYNC_TICK (process)));
+  if (result)
+    PROCESS_STATUS_SYNC (process);
+  return (result);
 }
 
 int
 OS_process_status_sync_all (void)
 {
-  transaction_begin ();
-  lock_process_table ();
-  {
-    int result = (process_tick != sync_tick);
-    if (result)
-      {
-	sync_tick = process_tick;
-      }
-    transaction_commit ();
-    return (result);
-  }
+  int result = (process_tick != sync_tick);
+  if (result)
+    sync_tick = process_tick;
+  return (result);
 }
 
 enum process_status
@@ -467,8 +413,7 @@ OS_process_any_status_change (void)
 	  process_death (process);
 	  break;
 	case WAIT_FAILED:
-	  NT_error_api_call ((GetLastError ()),
-			     apicall_MsgWaitForMultipleObjects);
+	  NT_error_api_call ((GetLastError ()), apicall_WaitForSingleObject);
 	  break;
 	}
   return (process_tick != sync_tick);
@@ -480,7 +425,6 @@ process_death (Tprocess process)
   DWORD exit_code;
   STD_BOOL_API_CALL
     (GetExitCodeProcess, ((PROCESS_HANDLE (process)), (&exit_code)));
-  GRAB_PROCESS_TABLE ();
   (PROCESS_RAW_STATUS (process))
     = ((exit_code == STATUS_CONTROL_C_EXIT)
        ? process_status_signalled
@@ -489,7 +433,6 @@ process_death (Tprocess process)
   (PROCESS_TICK (process)) = (++process_tick);
   STD_BOOL_API_CALL (CloseHandle, (PROCESS_HANDLE (process)));
   (PROCESS_HANDLE (process)) = INVALID_HANDLE_VALUE;
-  RELEASE_PROCESS_TABLE ();
 }
 
 Tprocess

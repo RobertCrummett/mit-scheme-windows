@@ -34,7 +34,6 @@ USA.
 #include "option.h"
 #include "outf.h"
 
-extern void execute_reload_cleanups (void);
 
 extern void NT_initialize_channels (void);
 extern void NT_initialize_directory_reader (void);
@@ -44,13 +43,10 @@ extern void NT_initialize_sockets (void);
 extern void NT_initialize_traps (void);
 extern void NT_initialize_tty (void);
 
-extern void NT_reset_channels (void);
 
 extern void NT_restore_channels (void);
 extern void NT_restore_signals (void);
 extern void NT_restore_traps (void);
-
-/* reset_interruptable_extent */
 
 extern const char * OS_Name;
 extern const char * OS_Variant;
@@ -117,9 +113,8 @@ OS_initialize (void)
     (info.dwOSVersionInfoSize) = (sizeof (info));
     (void) GetVersionEx (&info);
 
-    /* The runtime takes "Microsoft Windows NT" to mean NT, as against
-       95 or 3.1 (ntprm.scm).  Windows 11 still says 10.0; its builds
-       start at 22000.  */
+    /* Shown as the OS variant (os-version).  Windows 11 still says
+       10.0; its builds start at 22000.  */
     sprintf (p, "Microsoft Windows NT %lu.%lu (Build %lu%s) x86-64",
 	     ((unsigned long) (info.dwMajorVersion)),
 	     ((unsigned long) (info.dwMinorVersion)),
@@ -215,21 +210,6 @@ OS_announcement (void)
 {
 }
 
-void
-OS_reset (void)
-{
-  /* There should really be a reset for each initialize above, but the
-     rest seem innocuous.  */
-  NT_reset_channels ();
-  execute_reload_cleanups ();
-}
-
-void
-OS_quit (int code, int abnormal_p)
-{
-  outf_console ("\nScheme has terminated abnormally!\n");
-  OS_restore_external_state ();
-}
 
 /* Memory Allocation */
 
@@ -252,10 +232,6 @@ NT_release_heap (char * area, uintptr_t handle)
   (void) handle;
   VirtualFree (((LPVOID) area), 0, MEM_RELEASE);
 }
-
-#ifndef EAGAIN
-#define EAGAIN ERRNO_NONBLOCK
-#endif
 
 enum syserr_names
 OS_error_code_to_syserr (int code)
@@ -393,13 +369,6 @@ syserr_to_unix_error_code (enum syserr_names syserr)
     }
 }
 
-void
-NT_prim_check_errno (enum syscall_names name)
-{
-  if (errno != EINTR)
-    NT_error_unix_call (errno, name);
-  deliver_pending_interrupts ();
-}
 
 void
 OS_restore_external_state (void)

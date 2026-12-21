@@ -42,14 +42,6 @@ USA.
 
 #include <fcntl.h>
 
-
-#ifndef ERRNO_NONBLOCK
-#  define ERRNO_NONBLOCK 1998
-#endif
-#ifndef EINTR
-#  define EINTR 1999
-#endif
-
 #include "config.h"
 #include "intext.h"
 #include "dstack.h"
@@ -57,41 +49,7 @@ USA.
 #include "syscall.h"
 #include "ntapi.h"
 #include <time.h>
-
-/* Crufty, but it will work here. */
-#ifndef ENOSYS
-#define ENOSYS 0
-#endif
 
-/* constants for access() */
-#ifndef R_OK
-#define R_OK 4
-#define W_OK 2
-#define X_OK 1
-#define F_OK 0
-#endif
-
-#ifndef MAXPATHLEN
-#define MAXPATHLEN 128
-#endif
-
-#define ALERT_CHAR '\a'
-#define ALERT_STRING "\a"
-
-/* constants for open() and fcntl() */
-#ifndef O_RDONLY
-#define O_RDONLY 0
-#define O_WRONLY 1
-#define O_RDWR 2
-#endif
-
-/* mode bit definitions for open(), creat(), and chmod() */
-#ifndef S_IRWXU
-#define S_IRWXU 0700
-#define S_IRWXG 0070
-#define S_IRWXO 0007
-#endif
-
 #ifndef S_IRUSR
 #define S_IRUSR 0400
 #define S_IWUSR 0200
@@ -105,25 +63,7 @@ USA.
 #endif
 
 #define MODE_REG (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
-#define MODE_DIR (MODE_REG | S_IXUSR | S_IXGRP | S_IXOTH)
-
-/* constants for lseek() */
-#ifndef SEEK_SET
-#define SEEK_SET 0
-#define SEEK_CUR 1
-#define SEEK_END 2
-#endif
 
-#ifndef DECL_GETLOGIN
-extern char * getlogin (void);
-#endif
-
-#ifdef _NFILE
-#define NT_SC_OPEN_MAX() _NFILE
-#else
-#define NT_SC_OPEN_MAX() 16
-#endif
-
 /* Messages that the timer and console threads post to Scheme's thread,
    to wake it when it waits (MsgWaitForMultipleObjects).  */
 #define WM_SCHEME_INTERRUPT (WM_USER + 1)
@@ -135,10 +75,5 @@ extern bool NT_trap_debug_p;	/* MITSCHEME_TRAP_DEBUG is set */
 
 extern void NT_empty_message_queue (void);	/* ntsig.c */
 extern const char * NT_program_pathname (void);	/* nttop.c */
-
-/* The directory reader (ntfs.c): a name is at most this many bytes in
-   UTF-8, with its terminating null.  */
-#define NT_DIRECTORY_NAME_SIZE ((3 * MAX_PATH) + 1)
-extern const char * win32_directory_read (unsigned int, WIN32_FIND_DATAW *);
 
 #endif /* SCM_NT_H */

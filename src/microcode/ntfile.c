@@ -86,41 +86,6 @@ OS_open_exclusive_output_file (const char * filename)
   return (0);
 }
 
-static Tchannel
-make_load_channel (HANDLE handle)
-{
-  channel_class_t * class = (NT_handle_channel_class (handle));
-  return
-    ((((CHANNEL_CLASS_TYPE (class)) == channel_type_terminal)
-      || ((CHANNEL_CLASS_TYPE (class)) == channel_type_directory))
-     ? NO_CHANNEL
-     : (NT_make_channel (handle, class)));
-}
-
-Tchannel
-OS_open_load_file (const char * filename)
-{
-  HANDLE handle
-    = (CreateFile (filename, GENERIC_READ, FILE_SHARE_READ, 0,
-		   OPEN_EXISTING, 0, 0));
-  return
-    ((handle != INVALID_HANDLE_VALUE)
-     ? (make_load_channel (handle))
-     : NO_CHANNEL);
-}
-
-Tchannel
-OS_open_dump_file (const char * filename)
-{
-  HANDLE handle
-    = (CreateFile (filename, GENERIC_WRITE, FILE_SHARE_READ, 0,
-		   CREATE_ALWAYS, 0, 0));
-  return
-    ((handle != INVALID_HANDLE_VALUE)
-     ? (make_load_channel (handle))
-     : NO_CHANNEL);
-}
-
 /* Positions and lengths are 64 bits.  */
 
 off_t

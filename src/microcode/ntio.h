@@ -77,25 +77,15 @@ struct channel
   ((CHANNEL_HANDLE (channel)) == INVALID_HANDLE_VALUE)
 #define CHANNEL_OPEN_P(channel)						\
   ((CHANNEL_HANDLE (channel)) != INVALID_HANDLE_VALUE)
-#define CHANNEL_BLOCKING_P(channel) (!CHANNEL_NONBLOCKING (channel))
 
-extern channel_class_t * NT_channel_class_generic;
-extern channel_class_t * NT_channel_class_file;
-extern channel_class_t * NT_channel_class_anonymous_pipe;
-extern channel_class_t * NT_channel_class_named_pipe;
 extern struct channel * NT_channel_table;
 
 extern Tchannel NT_make_channel (HANDLE, channel_class_t *);
-extern channel_class_t * NT_handle_channel_class (HANDLE);
 extern Tchannel NT_open_handle (HANDLE);
 extern void NT_handle_close_on_abort (HANDLE);
 extern long NT_channel_n_read (Tchannel);
 
-#define BACKSPACE		'\b'
-#define SPACE			' '
 #define CARRIAGE_RETURN		'\r'
 #define LINEFEED		'\n'
-#define CNTRL_Z			'\032'
-#define ASCII_DELETE		'\177'
 
 #endif /* SCM_NTIO_H */

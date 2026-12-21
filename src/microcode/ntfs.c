@@ -599,34 +599,23 @@ OS_directory_open (const char * search_pattern)
   return (allocate_directory_pointer (dir));
 }
 
-/* The next entry of directory INDEX: its information in INFO, and its
-   name in UTF-8 (in a static buffer of NT_DIRECTORY_NAME_SIZE bytes);
-   or 0 if there are no more.  */
-
-const char *
-win32_directory_read (unsigned int index, WIN32_FIND_DATAW * info)
-{
-  static char name [NT_DIRECTORY_NAME_SIZE];
-  nt_dir * dir = (REFERENCE_DIRECTORY (index));
-  if ((dir == 0) || (! (dir -> more)))
-    return (0);
-  (*info) = (dir -> entry);
-  if ((dir -> handle) == INVALID_HANDLE_VALUE)
-    (dir -> more) = FALSE;
-  else
-    (dir -> more) = (FindNextFileW ((dir -> handle), (& (dir -> entry))));
-  if ((WideCharToMultiByte (CP_UTF8, 0, (info -> cFileName), -1,
-			    name, (sizeof (name)), 0, 0))
-      == 0)
-    (name[0]) = '\0';
-  return (name);
-}
+/* The name of directory INDEX's next entry, in UTF-8 (in a static
+   buffer), or 0 if there are no more.  */
 
 const char *
 OS_directory_read (unsigned int index)
 {
-  WIN32_FIND_DATAW info;
-  return (win32_directory_read (index, (&info)));
+  /* A name is at most this many bytes in UTF-8, with its null.  */
+  static char name [(3 * MAX_PATH) + 1];
+  nt_dir * dir = (REFERENCE_DIRECTORY (index));
+  if ((dir == 0) || (! (dir -> more)))
+    return (0);
+  if ((WideCharToMultiByte (CP_UTF8, 0, ((dir -> entry) . cFileName), -1,
+			    name, (sizeof (name)), 0, 0))
+      == 0)
+    (name[0]) = '\0';
+  (dir -> more) = (FindNextFileW ((dir -> handle), (& (dir -> entry))));
+  return (name);
 }
 
 const char *

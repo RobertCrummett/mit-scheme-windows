@@ -31,10 +31,10 @@ USA.
    the thread's stack, and the assembly interface has no unwind data.
    Windows' frame-based exception dispatch (SEH) can do nothing with a
    fault there: it walks the stack, finds it invalid, and ends the
-   process.  So, as the Cygwin port does in uxtrap.c, a vectored
-   exception handler, which Windows calls before any stack walk, takes
-   the hardware faults that belong to Scheme and resumes the thread in
-   a trampoline, as a Unix kernel delivers a signal.  The trampoline
+   process.  So a vectored exception handler, which Windows calls
+   before any stack walk, takes the hardware faults that belong to
+   Scheme and resumes the thread in a trampoline, as a Unix kernel
+   delivers a signal.  The trampoline
    runs the same recovery as uxtrap.c: classify the faulting pc, guess
    which global state is still valid, push a hardware-trap frame and
    longjmp to the interpreter.  That longjmp must not unwind (see
@@ -112,11 +112,7 @@ enum pc_location
   pcl_unknown
 };
 
-#ifdef TC_POSITIVE_FIXNUM
-#  define FIXNUM_MARKER TC_POSITIVE_FIXNUM
-#else
-#  define FIXNUM_MARKER TC_FIXNUM
-#endif
+#define FIXNUM_MARKER TC_FIXNUM
 
 static enum trap_state trap_state;
 static enum trap_state user_trap_state;

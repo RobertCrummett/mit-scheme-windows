@@ -30,12 +30,15 @@ USA.
 #include "osenv.h"
 
 extern unsigned long file_time_to_unix_time (FILETIME *);
-extern void unix_time_to_file_time (unsigned long, FILETIME *);
 
-#ifdef _MSC_VER
-   /* The Microsoft library has only the underscored name.  */
-#  define timezone _timezone
-#endif
+/* The C library's time zone, in seconds west of UTC, as Unix's
+   `timezone' (localtime and mktime set it).  */
+static long
+c_timezone (void)
+{
+  long seconds;
+  return ((_get_timezone (&seconds) == 0) ? seconds : 0);
+}
 
 static unsigned long
 system_time_to_unix_time (SYSTEMTIME * st)
@@ -45,15 +48,6 @@ system_time_to_unix_time (SYSTEMTIME * st)
   return (file_time_to_unix_time (&ft));
 }
 
-#if 0
-static void
-unix_time_to_system_time (unsigned long ut, SYSTEMTIME * st)
-{
-  FILETIME ft;
-  unix_time_to_file_time (ut, (&ft));
-  (void) FileTimeToSystemTime ((&ft), st);
-}
-#endif
 
 void
 OS_nanotime_since_utc_epoch (struct scheme_nanotime *t)
@@ -106,9 +100,7 @@ OS_decode_time (time_t t, struct time_structure * buffer)
   (buffer -> minute) = (ts -> tm_min);
   (buffer -> second) = (ts -> tm_sec);
   (buffer -> daylight_savings_time) = (ts -> tm_isdst);
-  /* I'm assuming that `timezone' is implemented by the C library;
-     this might need conditionalization.  -- cph */
-  (buffer -> time_zone) = timezone;
+  (buffer -> time_zone) = (c_timezone ());
   {
     /* In localtime() encoding, 0 is Sunday; in ours, it's Monday. */
     int wday = (ts -> tm_wday);
@@ -136,48 +128,6 @@ OS_decode_utc (time_t t, struct time_structure * buffer)
   }
 }
 
-#if 0
-/* This nice implementation can't be used because it only works under
-   Windows NT.  */
-void
-OS_decode_time (time_t t, struct time_structure * buffer)
-{
-  SYSTEMTIME st;
-  SYSTEMTIME lst;
-  TIME_ZONE_INFORMATION tzi;
-  unix_time_to_system_time (t, (&st));
-  switch (GetTimeZoneInformation (&tzi))
-    {
-    case TIME_ZONE_ID_STANDARD:
-      (buffer -> daylight_savings_time) = 0;
-      (buffer -> time_zone) = (tzi . Bias);
-      break;
-    case TIME_ZONE_ID_DAYLIGHT:
-      (buffer -> daylight_savings_time) = 1;
-      (buffer -> time_zone) = (tzi . Bias);
-      break;
-    default:
-      (buffer -> daylight_savings_time) = -1;
-      (buffer -> time_zone) = 0;
-      break;
-    }
-  if (((buffer -> daylight_savings_time) == 0) && ((buffer -> time_zone) == 0))
-    lst = st;
-  else
-    (void) SystemTimeToTzSpecificLocalTime ((&tzi), (&st), (&lst));
-  (buffer -> year) = (lst . wYear);
-  (buffer -> month) = (lst . wMonth);
-  (buffer -> day) = (lst . wDay);
-  (buffer -> hour) = (lst . wHour);
-  (buffer -> minute) = (lst . wMinute);
-  (buffer -> second) = (lst . wSecond);
-  {
-    /* In SYSTEMTIME encoding, 0 is Sunday; in ours, it's Monday. */
-    int wday = (lst . wDayOfWeek);
-    (buffer -> day_of_week) = ((wday == 0) ? 6 : (wday - 1));
-  }
-}
-#endif
 
 time_t
 OS_encode_time (struct time_structure * buffer)
@@ -196,8 +146,8 @@ OS_encode_time (struct time_structure * buffer)
   /* mktime assumes its argument is local time, and converts it to
      UTC; if the specified time zone is different, adjust the result.  */
   if (((buffer -> time_zone) != INT_MAX)
-      && ((buffer -> time_zone) != timezone))
-    t = ((t - timezone) + (buffer -> time_zone));
+      && ((buffer -> time_zone) != (c_timezone ())))
+    t = ((t - (c_timezone ())) + (buffer -> time_zone));
   return (t);
 }
 
@@ -377,19 +327,10 @@ OS_set_working_dir_pathname (const char * name)
   const char * filename = name;
 
   STD_BOOL_API_CALL (SetCurrentDirectory, (filename));
-
-  while (1)
-  {
-    if (name_size < current_dir_path_size)
+  if (name_size >= current_dir_path_size)
     {
-      strcpy(current_dir_path, name);
-      return;
+      current_dir_path_size = (name_size + 1);
+      current_dir_path = (OS_realloc (current_dir_path, current_dir_path_size));
     }
-    current_dir_path_size *= 2;
-    {
-      char * new_current_dir_path
-	= (OS_realloc (current_dir_path, current_dir_path_size));
-      current_dir_path = new_current_dir_path;
-    }
-  }
+  strcpy (current_dir_path, name);
 }

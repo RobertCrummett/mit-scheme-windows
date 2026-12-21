@@ -854,17 +854,6 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLOSE", Prim_win32_graphics_close, 1, 1,
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
-DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SIZE", Prim_win32_graphics_size, 1, 1,
-  "(WINDOW)\nReturn the size of WINDOW's picture, as (WIDTH . HEIGHT).")
-{
-  PRIMITIVE_HEADER (1);
-  {
-    struct graphics_window * w = (arg_window (1));
-    PRIMITIVE_RETURN
-      (cons ((ULONG_TO_FIXNUM (w -> width)), (ULONG_TO_FIXNUM (w -> height))));
-  }
-}
-
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLEAR", Prim_win32_graphics_clear, 1, 1,
   "(WINDOW)\nFill WINDOW with its background colour, and show it.")
 {

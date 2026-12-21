@@ -38,10 +38,10 @@ USA.
 #include "ossig.h"
 #include "intrpt.h"
 
-channel_class_t * NT_channel_class_generic;
-channel_class_t * NT_channel_class_file;
-channel_class_t * NT_channel_class_anonymous_pipe;
-channel_class_t * NT_channel_class_named_pipe;
+static channel_class_t * NT_channel_class_generic;
+static channel_class_t * NT_channel_class_file;
+static channel_class_t * NT_channel_class_anonymous_pipe;
+static channel_class_t * NT_channel_class_named_pipe;
 
 struct select_registry_s;
 static Tchannel channel_allocate (void);
@@ -76,7 +76,7 @@ NT_make_channel (HANDLE handle, channel_class_t * class)
   return (channel);
 }
 
-channel_class_t *
+static channel_class_t *
 NT_handle_channel_class (HANDLE handle)
 {
   /* If GetFileType returns FILE_TYPE_PIPE, assume that it is a named
@@ -413,31 +413,6 @@ cooked_channel_write (Tchannel channel, const void * buffer,
   return (n_bytes);
 }
 
-size_t
-OS_channel_read_load_file (Tchannel channel, void * buffer, size_t nbytes)
-{
-  DWORD scr;
-  return ((ReadFile (CHANNEL_HANDLE (channel), buffer, nbytes, &scr, 0))
-	  ? scr : 0);
-}
-
-size_t
-OS_channel_write_dump_file (Tchannel channel, const void * buffer,
-			    size_t nbytes)
-{
-  DWORD  scr;
-  return ((WriteFile (CHANNEL_HANDLE (channel), ((LPCVOID) buffer), nbytes,
-		      &scr, 0))
-	  ? scr : 0);
-}
-
-void
-OS_channel_write_string (Tchannel channel, const char * string)
-{
-  long length = (strlen (string));
-  if ((OS_channel_write (channel, string, length)) != length)
-    error_external_return ();
-}
 
 int
 OS_channel_nonblocking_p (Tchannel channel)
@@ -591,16 +566,7 @@ OS_have_ptys_p (void)
 int OS_have_select_p = 1;
 
 extern void NT_initialize_channels (void);
-extern void NT_reset_channels (void);
 extern void NT_restore_channels (void);
-
-void
-NT_reset_channels (void)
-{
-  OS_free (NT_channel_table);
-  NT_channel_table = 0;
-  OS_channel_table_size = 0;
-}
 
 void
 NT_restore_channels (void)
