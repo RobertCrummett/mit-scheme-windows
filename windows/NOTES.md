@@ -165,14 +165,15 @@ keep it local for now).  `.git/info/exclude` ignores `/build/` and `/ref/`.
 `auto` takes Visual Studio's compiler when it is installed (found with
 vswhere; no developer prompt needed), else MinGW-w64 GCC on PATH.
 
-The upstream tests: copy `tests` to `build\w32\tests` (without
-`ffi/test-ffi`, which needs a Unix C toolchain), link `build\w32\src` to
-`src`, and run `(load "check.scm")` there with `FAST=y`.
+The upstream tests, after a build: `windows\tools\run-tests.ps1
+[-Toolchain ...] [-Test runtime/test-string]` (about 75 s; the log is
+`build\tests-<toolchain>.log`).  `tests\check.scm` leaves out
+`ffi/test-ffi` on Windows, which has no FFI.
 
 MinGW-w64 GCC 13.2 (UCRT) from Strawberry Perl is on PATH on gauss; MSVC
 14.51 with ml64 and CMake/Ninja come with Visual Studio 18 (2026).
 
-Results (2026-12-20, `check5-*.log`): with MSVC, 94 of 96 test files
+Results (2026-12-20): with MSVC, 94 of 96 test files
 pass; the 9 failing tests in `test-process` and `test-syncproc` run
 `/bin/sh` or `cat`, or wait for Unix signals.  With MinGW, also
 `test-flonum-except` and `test-floenv` (its libm, above).
