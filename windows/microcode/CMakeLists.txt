@@ -56,16 +56,34 @@ foreach(h cmpintmd.h cmpintmd-config.h)
   configure_file("${GEN}/${h}.tmp" "${GEN}/${h}" COPYONLY)
 endforeach()
 
-# findprim scans the sources for DEFINE_PRIMITIVE and writes the table.
-add_executable(findprim "${MC}/findprim.c")
+# findprim scans the sources for DEFINE_PRIMITIVE and writes the table,
+# sorted by name (the microcode looks primitives up by binary search).
+# It reads the list of sources from a file, one per line: on its command
+# line they could pass cmd's 8191-character limit in a deep folder, and
+# a cut command line left the table unsorted, with no error.  The
+# manifest (findprim.rc) lets it open names outside the code page.
+enable_language(RC)
+add_executable(findprim "${MC}/findprim.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/findprim.rc")
+# The include folders are for C only: windres (MinGW) cuts -I folders
+# at spaces, and the resource scripts need none.
+set(INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
 target_include_directories(findprim PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
+  "$<$<COMPILE_LANGUAGE:C>:${INCLUDES}>")
 target_compile_definitions(findprim PRIVATE HAVE_CONFIG_H MIT_SCHEME)
+if(MSVC)
+  target_link_options(findprim PRIVATE /MANIFEST:NO)
+endif()
+
+string(REPLACE ";" "\n" FINDPRIM_SOURCES "${SOURCES}")
+file(WRITE "${GEN}/findprim-sources.txt.tmp" "${FINDPRIM_SOURCES}\n")
+configure_file("${GEN}/findprim-sources.txt.tmp"
+  "${GEN}/findprim-sources.txt" COPYONLY)
 
 add_custom_command(
   OUTPUT "${GEN}/usrdef.c"
-  COMMAND findprim -o "${GEN}/usrdef.c" ${SOURCES}
-  DEPENDS findprim ${SOURCES}
+  COMMAND findprim -o "${GEN}/usrdef.c" -l "${GEN}/findprim-sources.txt"
+  DEPENDS findprim ${SOURCES} "${GEN}/findprim-sources.txt"
   COMMENT "Generating usrdef.c (primitive table)"
   VERBATIM)
 
@@ -82,9 +100,9 @@ endif()
 
 # The manifest (true Windows version, UTF-8 "ANSI" code page) and version
 # information.
-enable_language(RC)
 set(RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
-set_property(SOURCE "${RESOURCES}" APPEND PROPERTY OBJECT_DEPENDS
+set_property(SOURCE "${RESOURCES}" "${CMAKE_CURRENT_SOURCE_DIR}/findprim.rc"
+  APPEND PROPERTY OBJECT_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.manifest")
 
 # MSVC: the C runtime linked in (/MT), so that the program needs no
@@ -99,7 +117,7 @@ if(MSVC)
   target_link_options(mit-scheme PRIVATE /MANIFEST:NO)
 endif()
 target_include_directories(mit-scheme PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
+  "$<$<COMPILE_LANGUAGE:C>:${INCLUDES}>")
 target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
 if(NOT MSVC)
   # A 64-bit off_t (see config.h), in every file whatever it includes first.

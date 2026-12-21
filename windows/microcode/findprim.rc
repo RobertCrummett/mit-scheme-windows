@@ -1,0 +1,5 @@
+/* Resources of findprim.exe: the manifest of mit-scheme.exe, for its
+   UTF-8 code page, so that findprim opens files whose names are not in
+   the user's code page.  */
+
+1 24 "mit-scheme.manifest"	/* CREATEPROCESS_MANIFEST_RESOURCE_ID, RT_MANIFEST */
