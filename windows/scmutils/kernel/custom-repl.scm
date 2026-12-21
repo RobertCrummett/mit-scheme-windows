@@ -9,7 +9,9 @@ Copyright (c) 1987, 1988, 1989, 1990, 1991, 1995, 1997, 1998,
 This file is part of MIT scmutils.
 
 Changed for the native Windows build of MIT/GNU Scheme: the Edwin
-procedures are looked up when used, so that Edwin need not be loaded.
+procedures are looked up when used, so that Edwin need not be loaded,
+and a value can be shown laid out as mathematics
+(scmutils/math-display?).
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -56,7 +58,7 @@ USA.
 	(if ((disjunction symbol? number?) val)
 	    (print-unsimplifiable val)
 	    (begin (display "#|\n" port)
-		   (pp val port)
+		   (scmutils/show-value val port)
 		   (display "|#\n" port)
 		   (maybe-message val)))))
     (define (print-unsimplifiable object)
@@ -87,6 +89,45 @@ USA.
                (display ";No return value." port)
                (maybe-message ""))
         (for-each doit objects))))
+
+;;; Windows port: when scmutils/math-display? is true (the line editor
+;;; sets it from (math-display #t) in repl-settings.scm), a simplified
+;;; value is shown by show-expression's 2-D printer, if that fits the
+;;; terminal's width; otherwise, as before, by pp.
+
+(define scmutils/math-display? #f)
+
+(define (scmutils/show-value val port)
+  (let ((lines (and scmutils/math-display? (scmutils/2d-lines val))))
+    (if (and lines
+	     (let ((width (output-port/x-size port)))
+	       (every (lambda (line) (< (string-length line) width)) lines)))
+	(for-each (lambda (line) (write-string line port) (newline port))
+		  lines)
+	(pp val port))))
+
+(define (scmutils/2d-lines val)		;#f if the 2-D printer fails
+  (define (drop-blank lines)
+    (if (and (pair? lines) (string-null? (car lines)))
+	(drop-blank (cdr lines))
+	lines))
+  (call-with-current-continuation
+    (lambda (k)
+      (bind-condition-handler (list condition-type:error)
+	  (lambda (condition) condition (k #f))
+	(lambda ()
+	  (let ((lines
+		 (call-with-input-string
+		     (with-output-to-string
+		       (lambda () (2d-show-expression val)))
+		   (lambda (in)
+		     (let loop ()
+		       (let ((line (read-line in)))
+			 (if (eof-object? line)
+			     '()
+			     (cons (string-trim-right line) (loop)))))))))
+	    ;; Without the blank lines it puts around the picture.
+	    (reverse (drop-blank (reverse (drop-blank lines))))))))))
 
 (define (start-scmutils-print)
   (set! hook/repl-write scmutils/repl-write))

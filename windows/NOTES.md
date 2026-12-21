@@ -61,14 +61,15 @@ toolchain detection, `Invoke-Program`).
    drive-relative to Windows, absolute to the Unix runtime.
 4. **bands** (`make-bands.ps1`): the native microcode cold-loads the
    runtime (`runtime.com`), then adds the compiler, sf and the line
-   editor (`all.com`).
+   editor (`all.com`), which it first compiles in `build\repl`.
 5. **scmutils** (`make-mechanics.ps1`): compiles scmutils from source
    (MIT's binary tarball has only a Unix band) and saves
    `mechanics.com`.  MIT's tarballs lack `kernel/ghelper.scm` and
    `solve/solve.scm` (links in MIT's tree); MIT's band shows they are
    `ghelper-pro.scm` and `nnsolve.scm`.  `kernel/custom-repl.scm` needs
-   Edwin when it loads; `windows/scmutils/` has a changed copy, applied
-   only if the original's hash matches.
+   Edwin when it loads, and has no way to show values as 2-D math;
+   `windows/scmutils/` has a changed copy, applied only if the
+   original's hash matches.
 6. **package**: `build\dist\mit-scheme-12.1-windows-x86-64` and its zip.
 
 Compiled Scheme is OS-independent: the release's `.com` files load
@@ -181,7 +182,13 @@ port when input and output are both terminals, `TERM` is not `dumb`, and
 neither `--emacs`, `--batch-mode` nor `MITSCHEME_PLAIN_REPL` says
 otherwise; it decides again each time a band starts, since bands are
 saved with it on.  `MITSCHEME_REPL_TRACE=file` logs its prompts and
-keys.
+keys.  It is compiled (`usual-integrations`), since its search for the
+names near an unbound one runs over the whole band (9,000 names in
+mechanics): about 60 ms compiled, seconds interpreted; `install.scm`
+loads the source if there is no compiled file.  `(math-display #t)` sets
+`scmutils/math-display?` in scmutils' REPL printer (our copy of
+`kernel/custom-repl.scm`), which then shows simplified values by
+show-expression's 2-D printer when they fit the terminal.
 
 ## Testing
 

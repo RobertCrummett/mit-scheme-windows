@@ -19,7 +19,15 @@ Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Lib 'runtime.com'),
 Invoke-Program -Name 'runtime-band' -Exe $Exe -WorkDir (Join-Path $Lib 'runtime') `
   -Arguments '--library', $Lib, '--fasl', 'make.com' `
   -InputText '(disk-save "../runtime.com")'
-$editor = ConvertTo-SchemeString (Join-Path $RepoRoot 'windows\repl\install.scm')
+# The editor is compiled (interpreted, its search for the names a typing
+# slip from an unbound one takes seconds), in build\repl, not the library,
+# whose compiled files all go in the package.
+$repl = Join-Path $BuildDir 'repl'
+if (Test-Path $repl) { Remove-Item -Recurse -Force $repl }
+New-Item -ItemType Directory $repl | Out-Null
+Copy-Item (Join-Path $RepoRoot 'windows\repl\*.scm') $repl
+$editor = ConvertTo-SchemeString (Join-Path $repl 'install.scm')
+$source = ConvertTo-SchemeString (Join-Path $repl 'line-edit.scm')
 Invoke-Program -Name 'all-band' -Exe $Exe -WorkDir $Lib `
   -Arguments '--library', $Lib, '--band', 'runtime.com' `
-  -InputText "(begin (load-option 'compiler) (load-option 'sf) (load $editor) (disk-save `"all.com`"))"
+  -InputText "(begin (load-option 'compiler) (load-option 'sf) (cf $source) (load $editor) (disk-save `"all.com`"))"

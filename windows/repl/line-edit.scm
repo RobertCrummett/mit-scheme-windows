@@ -9,12 +9,13 @@
 ;;;
 ;;; Keys:  Enter submits when the input is a complete expression, and
 ;;; otherwise starts a new, indented line.  Ctrl-Enter or Alt-Enter (or
-;;; Shift-Enter where the terminal tells it apart) always starts a new line.  Up/Down move
-;;; between lines and through history.  Left/Right, Home/End, Ctrl-Left/
-;;; Right, Ctrl-A/E/B/F/P/N, Backspace, Delete, Ctrl-K/U/W/Y (kill/yank),
-;;; Tab completes names, Shift-Tab shows the parameters of the call being
-;;; typed, Ctrl-R searches history, Ctrl-L redraws, Ctrl-D on an empty line
-;;; asks to exit.  Ctrl-C and Ctrl-G keep their MIT meanings.
+;;; Shift-Enter where the terminal tells it apart) always starts a new
+;;; line.  Up/Down move between lines and through history.  Left/Right,
+;;; Home/End, Ctrl-Left/Right, Ctrl-A/E/B/F/P/N, Backspace, Delete,
+;;; Ctrl-K/U/W/Y (kill/yank), Tab completes names (file names inside a
+;;; string), Shift-Tab shows the parameters of the call being typed,
+;;; Ctrl-R searches history, Ctrl-L redraws, Ctrl-D on an empty line asks
+;;; to exit.  Ctrl-C and Ctrl-G keep their MIT meanings.
 ;;;
 ;;; Line breaks inside pasted or sent text (vim-slime sends LF) act like
 ;;; Enter, so sent code runs form by form; a line break typed on its own
@@ -29,12 +30,15 @@
 ;;;
 ;;; Errors: by default an error prints its report and the same prompt comes
 ;;; back, as in Python; (error-levels #t) keeps MIT's "2 error>" levels.  An
+;;; unbound name gets a "Did you mean" of names a typing slip away.  An
 ;;; evaluation that takes a while says how long it took (show-time).
 ;;;
 ;;; History is kept in the file named by MITSCHEME_REPL_HISTORY (default
 ;;; repl-history in that folder).  MITSCHEME_PLAIN_REPL=1 leaves the REPL
 ;;; alone.
 ;;; (line-editor #f) turns it off for the session, (line-editor #t) on.
+
+(declare (usual-integrations))
 
 (define history '())			;newest first
 (define history-file #f)
@@ -335,10 +339,10 @@
 ;;; repl-settings.scm in the user's folder for MIT Scheme (or the file named
 ;;; by MITSCHEME_REPL_SETTINGS) is evaluated in an environment of its own that
 ;;; has the procedures `colors', `style', `keywords', `indent-body',
-;;; `history-size', `error-levels' and `show-time'.  It is read when the
-;;; editor starts, and again before a prompt whenever it has changed.  If it
-;;; signals an error, that is reported in one line and the defaults are
-;;; used until it is fixed.
+;;; `history-size', `error-levels', `show-time', `float-digits' and
+;;; `math-display'.  It is read when the editor starts, and again before a
+;;; prompt whenever it has changed.  If it signals an error, that is
+;;; reported in one line and the defaults are used until it is fixed.
 
 (define style-names
   '(prompt keyword definition string number quoted comment paren-match
@@ -372,6 +376,7 @@
 (define history-max 2000)
 (define error-levels? #f)		;#t: errors open MIT's nested error REPLs
 (define show-time-ms 2000)		;report evaluations this long, or #f
+(define float-digits #f)		;significant digits of values, or #f
 
 (define sgr-reset (string #\escape #\[ #\0 #\m))
 
@@ -409,7 +414,9 @@
 	(cons 'indent-body '())
 	(cons 'history-size 2000)
 	(cons 'error-levels #f)
-	(cons 'show-time 2)))
+	(cons 'show-time 2)
+	(cons 'float-digits #f)
+	(cons 'math-display #f)))
 
 (define (apply-settings! s)
   (define (get key) (cdr (assq key s)))
@@ -426,7 +433,19 @@
   (set! extra-body-forms (get 'indent-body))
   (set! history-max (get 'history-size))
   (set! error-levels? (get 'error-levels))
-  (set! show-time-ms (let ((s (get 'show-time))) (and s (* 1000 s)))))
+  (set! show-time-ms (let ((s (get 'show-time))) (and s (* 1000 s))))
+  (set! float-digits (get 'float-digits))
+  (set-math-display! (get 'math-display)))
+
+;; The switch is in scmutils' REPL printer (its kernel/custom-repl.scm, as
+;; changed for Windows), when scmutils is loaded.
+(define (set-math-display! on?)
+  (quietly
+   (lambda ()
+     (let ((env (environment-lookup user-initial-environment
+				    'scmutils-base-environment)))
+       (if (environment-bound? env 'scmutils/math-display?)
+	   (environment-assign! env 'scmutils/math-display? on?))))))
 
 ;; The environment the settings file runs in; its procedures change S.
 (define (settings-environment s)
@@ -469,6 +488,15 @@
 	(if (not (or (not seconds) (and (real? seconds) (>= seconds 0))))
 	    (error "show-time takes a number of seconds or #f, not" seconds))
 	(put! 'show-time seconds)))
+    (environment-define env 'float-digits
+      (lambda (n)
+	(if (not (or (not n) (and (exact-integer? n) (<= 1 n 17))))
+	    (error "float-digits takes a number of digits (1 to 17) or #f, not" n))
+	(put! 'float-digits n)))
+    (environment-define env 'math-display
+      (lambda (on?)
+	(if (not (boolean? on?)) (error "math-display takes #t or #f, not" on?))
+	(put! 'math-display on?)))
     env))
 
 ;; The user's folder for MIT Scheme: %APPDATA%\MIT-Scheme on Windows,
@@ -705,10 +733,10 @@
 	   (set! prompt-at-top? #t))
 	  ((and (eq? port the-console-port) (style-code 'value))
 	   (dynamic-wind (lambda () (write-style port 'value))
-			 (lambda () (saved-repl-write vals s-expression repl))
+			 (lambda () (write-values vals s-expression repl))
 			 (lambda () (write-style port #f))))
 	  (else
-	   (saved-repl-write vals s-expression repl)))
+	   (write-values vals s-expression repl)))
     (let ((elapsed (and start (- (real-time-clock) start))))
       (if (and elapsed show-time-ms (>= elapsed show-time-ms)
 	       (eq? port the-console-port))
@@ -717,6 +745,13 @@
 	    (if (style-code 'time) (write-style port 'time))
 	    (write-string (string-append ";Took " (duration-text elapsed)) port)
 	    (if (style-code 'time) (write-style port #f)))))))
+
+;; Values at the console, with float-digits significant digits if set.
+(define (write-values vals s-expression repl)
+  (if (and float-digits (eq? (cmdl/port repl) the-console-port))
+      (parameterize ((param:flonum-printer-cutoff (list 'relative float-digits)))
+	(saved-repl-write vals s-expression repl))
+      (saved-repl-write vals s-expression repl)))
 
 ;; "0.4 s", "12 s", "2 min 5 s".
 (define (duration-text ms)
@@ -765,7 +800,9 @@
 	 (cmdl-message/active
 	  (lambda (port)
 	    (if (and (eq? port the-console-port) (style-code 'error))
-		(write-style port #f)))))
+		(write-style port #f))
+	    (if (eq? port the-console-port)
+		(suggest-names port condition)))))
 	(saved-repl-message repl message))))
 
 (define (without-restart-list thunk)
@@ -850,6 +887,88 @@
      (if (eq? (environment-lookup rep-environment 'hook/error-decision)
 	      editor-error-decision)
 	 (environment-assign! rep-environment 'hook/error-decision #f)))))
+
+;;;; Did you mean
+
+;;; After "Unbound variable: foo", the names bound where foo was looked up
+;;; that are a few typing slips from it (a letter left out, added or
+;;; changed, or two swapped), nearest first.
+
+(define (suggest-names port condition)
+  (if (eq? (condition/type condition) condition-type:unbound-variable)
+      (let ((names (quietly
+		    (lambda ()
+		      (similar-names (access-condition condition 'location)
+				     (access-condition condition 'environment))))))
+	(if (pair? names)
+	    (begin
+	      (fresh-line port)
+	      (if (style-code 'hint) (write-style port 'hint))
+	      (write-string ";Did you mean " port)
+	      (write-string (names-text names) port)
+	      (write-string "?" port)
+	      (if (style-code 'hint) (write-style port #f)))))))
+
+(define (names-text names)		;"a", "a or b", "a, b or c"
+  (cond ((null? (cdr names)) (car names))
+	((null? (cddr names)) (string-append (car names) " or " (cadr names)))
+	(else (string-append (car names) ", " (names-text (cdr names))))))
+
+(define (similar-names name env)
+  (let* ((s (symbol->string name))
+	 (n (string-length s))
+	 ;; Every short name is a slip from a name of one or two letters.
+	 (limit (cond ((< n 3) 0) ((< n 6) 1) (else (min 3 (quotient n 3))))))
+    (define (add-near found candidate)	;(distance . name) ...
+      (let ((c (symbol->string candidate)))
+	(if (and (<= (abs (- (string-length c) n)) limit)
+		 (not (string=? c s)))
+	    (let ((d (typing-distance s c limit)))
+	      (if d (cons (cons d c) found) found))
+	    found)))
+    (define (nearer? a b)
+      (or (< (car a) (car b))
+	  (and (= (car a) (car b)) (string<? (cdr a) (cdr b)))))
+    (if (= limit 0)
+	'()
+	(let loop ((env env) (found '()))
+	  (let ((found (fold-left add-near found (environment-bound-names env))))
+	    (if (environment-has-parent? env)
+		(loop (environment-parent env) found)
+		;; A name bound in more than one frame comes once.
+		(let ((names (dedupe (map cdr (sort found nearer?)))))
+		  (list-head names (min 3 (length names))))))))))
+
+;; The number of slips between A and B, or #f if more than LIMIT (the
+;; optimal string alignment distance, a row at a time, given up as soon
+;; as a whole row is over the limit).
+(define (typing-distance a b limit)
+  (let ((n (string-length a))
+	(m (string-length b)))
+    (let loop ((i 1)
+	       (prev2 #f)
+	       (prev (make-initialized-vector (+ m 1) (lambda (j) j))))
+      (if (> i n)
+	  (let ((d (vector-ref prev m)))
+	    (and (<= d limit) d))
+	  (let ((row (make-vector (+ m 1)))
+		(ai (string-ref a (- i 1))))
+	    (vector-set! row 0 i)
+	    (let columns ((j 1) (best i))
+	      (if (> j m)
+		  (and (<= best limit) (loop (+ i 1) prev row))
+		  (let* ((bj (string-ref b (- j 1)))
+			 (d (min (+ 1 (vector-ref prev j))
+				 (+ 1 (vector-ref row (- j 1)))
+				 (+ (if (char=? ai bj) 0 1)
+				    (vector-ref prev (- j 1)))))
+			 (d (if (and prev2 (> j 1)
+				     (char=? ai (string-ref b (- j 2)))
+				     (char=? (string-ref a (- i 2)) bj))
+				(min d (+ 1 (vector-ref prev2 (- j 2))))
+				d)))
+		    (vector-set! row j d)
+		    (columns (+ j 1) (min best d))))))))))
 
 ;;;; Keys
 
@@ -1167,6 +1286,11 @@
     ;; -- completion --
 
     (define (complete!)
+      (if (eq? 'string (car (scan buf pt)))
+	  (complete-file-name!)
+	  (complete-name!)))
+
+    (define (complete-name!)
       (let* ((start (let loop ((i pt))
 		      (if (and (> i 0) (symbol-char? (string-ref buf (- i 1))))
 			  (loop (- i 1))
@@ -1184,6 +1308,33 @@
 			   (insert! (string-tail common (string-length prefix)))
 			   (if (eqv? last-key #\tab)
 			       (list-names! names))))))))))
+
+    ;; In a string: a file name, in the directory typed so far (or the
+    ;; working directory).
+    (define (complete-file-name!)
+      (let* ((open (let loop ((i (- pt 1)))
+		     (if (and (char=? (string-ref buf i) #\")
+			      (not (eq? 'string (car (scan buf i)))))
+			 i
+			 (loop (- i 1)))))
+	     (typed (string-unescape (substring buf (+ open 1) pt)))
+	     (split (let loop ((i (string-length typed)))
+		      (if (or (= i 0) (memv (string-ref typed (- i 1)) '(#\/ #\\)))
+			  i
+			  (loop (- i 1)))))
+	     (prefix (string-tail typed split))
+	     (names (file-name-completions (string-head typed split) prefix)))
+	(define (put! name)		;in place of the typed prefix
+	  (delete-range! (- pt (string-length prefix)) pt)
+	  (insert! (string-escape name)))
+	(cond ((null? names) #f)
+	      ((null? (cdr names)) (put! (car names)))
+	      (else
+	       (let ((common (common-prefix names)))
+		 (if (> (string-length common) (string-length prefix))
+		     (put! common)
+		     (if (eqv? last-key #\tab)
+			 (list-names! names))))))))
 
     (define (list-names! names)
       (render! #f)
@@ -1473,6 +1624,49 @@
       (if (environment-has-parent? env)
 	  (loop (environment-parent env) acc)
 	  (dedupe (sort acc string<?))))))
+
+;; The names in directory DIR (as typed: relative to the working
+;; directory) that start with PREFIX, ignoring case on Windows; a
+;; directory's name ends in "/".
+(define (file-name-completions dir prefix)
+  (let ((match? (if (eq? microcode-id/operating-system 'nt)
+		    string-prefix-ci?
+		    string-prefix?)))
+    (or (quietly
+	 (lambda ()
+	   (sort (filter-map
+		  (lambda (pathname)
+		    (let ((name (file-namestring pathname)))
+		      (and (match? prefix name)
+			   (not (member name '("." "..")))
+			   (if (file-directory? pathname)
+			       (string-append name "/")
+			       name))))
+		  (directory-read (merge-pathnames dir (working-directory-pathname))
+				  #f))
+		 string<?)))
+	'())))
+
+;; The text of a string literal's contents, and back.
+(define (string-unescape text)
+  (call-with-output-string
+    (lambda (out)
+      (let loop ((i 0))
+	(if (< i (string-length text))
+	    (if (and (char=? (string-ref text i) #\\)
+		     (< (+ i 1) (string-length text)))
+		(begin (write-char (string-ref text (+ i 1)) out)
+		       (loop (+ i 2)))
+		(begin (write-char (string-ref text i) out)
+		       (loop (+ i 1)))))))))
+
+(define (string-escape text)
+  (call-with-output-string
+    (lambda (out)
+      (string-for-each (lambda (c)
+			 (if (memv c '(#\\ #\")) (write-char #\\ out))
+			 (write-char c out))
+		       text))))
 
 (define (dedupe sorted)
   (if (null? sorted)
