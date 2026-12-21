@@ -386,98 +386,9 @@ DEFINE_PRIMITIVE ("FILE-EQ?", Prim_file_eq_p, 2, 2,
   }
 }
 
-DEFINE_PRIMITIVE ("NT-GET-VOLUME-INFORMATION", Prim_NT_get_vol_info, 1, 1, 0)
-{
-  char name [256];
-  DWORD serial_number;
-  DWORD max_component_length;
-  DWORD file_system_flags;
-  char file_system_name [256];
-  SCHEME_OBJECT result;
-  PRIMITIVE_HEADER (1);
-
-  if (! (GetVolumeInformation ((STRING_ARG (1)),
-			       name,
-			       (sizeof (name)),
-			       (&serial_number),
-			       (&max_component_length),
-			       (&file_system_flags),
-			       file_system_name,
-			       (sizeof (file_system_name)))))
-    PRIMITIVE_RETURN (SHARP_F);
-  result = (allocate_marked_vector (TC_VECTOR, 5, 1));
-  VECTOR_SET (result, 0, (char_pointer_to_string (name)));
-  VECTOR_SET (result, 1, (ulong_to_integer (serial_number)));
-  VECTOR_SET (result, 2, (ulong_to_integer (max_component_length)));
-  VECTOR_SET (result, 3, (ulong_to_integer (file_system_flags)));
-  VECTOR_SET (result, 4, (char_pointer_to_string (file_system_name)));
-  PRIMITIVE_RETURN (result);
-}
-
 DEFINE_PRIMITIVE ("NT-COPY-FILE", Prim_NT_copy_file, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);
   OS_file_copy ((STRING_ARG (1)), (STRING_ARG (2)));
   PRIMITIVE_RETURN (UNSPECIFIC);
-}
-
-DEFINE_PRIMITIVE ("NT-GET-FILE-ATTRIBUTES", Prim_NT_get_file_attributes, 1, 1, 0)
-{
-  PRIMITIVE_HEADER (1);
-  {
-    const char * filename = (STRING_ARG (1));
-    DWORD attributes = (GetFileAttributes (filename));
-    if (attributes == 0xFFFFFFFF)
-      {
-	DWORD code = (GetLastError ());
-	if (STAT_NOT_FOUND_P (code))
-	  PRIMITIVE_RETURN (SHARP_F);
-	NT_error_api_call (code, apicall_GetFileAttributes);
-      }
-    PRIMITIVE_RETURN (ulong_to_integer (attributes));
-  }
-}
-
-DEFINE_PRIMITIVE ("NT-SET-FILE-ATTRIBUTES", Prim_NT_set_file_attributes, 2, 2, 0)
-{
-  PRIMITIVE_HEADER (2);
-  STD_BOOL_API_CALL
-    (SetFileAttributes, ((STRING_ARG (1)), (arg_ulong_integer (2))));
-  PRIMITIVE_RETURN (UNSPECIFIC);
-}
-
-static unsigned int
-arg_directory_index (unsigned int argument)
-{
-  unsigned int index = (arg_ulong_integer (argument));
-  if (!OS_directory_valid_p (index))
-    error_bad_range_arg (argument);
-  return (index);
-}
-
-DEFINE_PRIMITIVE ("WIN32-DIRECTORY-READ", Prim_win32_directory_read, 1, 1,
-  "Read and return a filename from DIRECTORY, or #F if no more files.")
-{
-  PRIMITIVE_HEADER (1);
-  {
-    WIN32_FIND_DATAW info;
-    const char * name;
-    /* Room for the result first: reading moves to the next entry, so a
-       garbage collection after it, which restarts the primitive, would
-       lose this one.  A pair, the name and the attributes.  */
-    Primitive_GC_If_Needed
-      (2 + 1 + (STRING_LENGTH_TO_GC_LENGTH (NT_DIRECTORY_NAME_SIZE))
-       + MAX_ATTRIBUTES_ALLOCATION);
-    name = (win32_directory_read ((arg_directory_index (1)), (&info)));
-    PRIMITIVE_RETURN
-      ((name != 0)
-       ? (cons ((char_pointer_to_string (name)),
-		(create_attributes_vector
-		 ((info . dwFileAttributes), 1, 0, 0,
-		  (& (info . ftLastAccessTime)),
-		  (& (info . ftLastWriteTime)),
-		  (& (info . ftCreationTime)),
-		  (info . nFileSizeLow), (info . nFileSizeHigh), 0, 0))))
-       : SHARP_F);
-  }
 }

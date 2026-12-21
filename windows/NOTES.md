@@ -98,11 +98,16 @@ needs `__USE_MINGW_SETJMP_NON_SEH` (config.h) so `longjmp` does not
 unwind through SEH.  MSVC's `longjmp` unwinds when the buffer names a
 frame, so config.h zeroes `Frame` after `setjmp`; and nttrap.c passes the
 trampoline frame's address through a volatile, or MSVC deletes the
-stores.  `MITSCHEME_TRAP_DEBUG=1` reports traps and Win32 errors.
+stores.  A trap Scheme cannot recover from ends the process normally
+(console input belongs to the reader thread, so there is no question on
+standard input).  `MITSCHEME_TRAP_DEBUG=1` reports traps and Win32
+errors.
 
 **Console** (`ntconsole.c`): a console program with `main`.  A thread
 reads standard input into a queue.  A console is put in VT mode with a
 small line discipline for cooked mode; pipes and files pass through.
+Each standard channel is typed by its handle (`GetFileType`): terminal
+only for a real console, so the REPL can tell a pipe or a file.
 
 **Interrupts from other threads** (timer, console reader, Ctrl-C) suspend
 Scheme's thread while they change the interrupt registers
@@ -110,15 +115,18 @@ Scheme's thread while they change the interrupt registers
 interrupt mask and MemTop without a lock, which is safe on Unix because
 signal handlers run on the same thread.  Without the suspension a stale
 MemTop sends compiled code into the interrupt path with nothing pending
-("Illegal interrupt").  Scheme's timers are ticked by the timer thread's
-50 ms polling interrupt (`low_level_timer_tick`).  Ctrl-C and Ctrl-Break
+("Illegal interrupt").  Scheme's timers are deadlines on `GetTickCount64`,
+checked by the 50 ms polling interrupt (ntsig.c).  Scheme's thread makes
+its message queue (`PeekMessage`) at startup.  Ctrl-C and Ctrl-Break
 abort to the top level, as ^G does; a second Ctrl-Break before Scheme
 answers the first restores the console and ends the process.
 
 **Graphics** (`ntgraph.c`, `runtime/ntgraph.scm`, device type `win32`):
 Scheme draws into an off-screen bitmap per window; a microcode thread
 owns the windows and repaints them from the bitmap, so pictures survive
-covering and resizing while Scheme computes.
+covering and resizing while Scheme computes.  The windows have taskbar
+buttons; a click on the frame activates one, a click on the picture
+leaves the focus in the console.
 
 **Floating point**: the microcode's own C99 environment
 (`cmpintmd/x86-fenv.c`), not the C library's (config.h claims no
@@ -131,7 +139,8 @@ x87 exception.  MinGW's libm raises no flags for its special cases
 
 **MSVC**: `cmpauxmd-x86-64.asm` is translated from the GNU `.s` file by
 `tools/gas-to-masm.py`.  The C runtime is linked statically (/MT), so
-the package needs no DLLs.
+the package needs no DLLs.  `/CETCOMPAT:NO`: compiled Scheme code returns
+to addresses it pushed itself, which a CET shadow stack would stop.
 
 **File names**: the manifest sets the process code page to UTF-8, so the
 microcode reads and writes file names as UTF-8 (Windows 10 1903 or
@@ -145,7 +154,10 @@ case mapping would change the bytes of other letters), and the build
 scripts write non-ASCII paths as UTF-8 byte escapes
 (`ConvertTo-SchemeString`).  Upstream on Linux behaves the same way.
 
-**Subprocesses** (`ntprm.scm`): a command line is quoted by the rules of
+**Subprocesses** (`ntprm.scm`, `ntproc.c`): they start with
+`CREATE_NO_WINDOW`, and a channel of type "none" gives the child no
+handle.  `process-interrupt` is unimplemented (a console control event
+reaches only processes on Scheme's own console).  A command line is quoted by the rules of
 `CommandLineToArgvW`, which C programs use to split it again.  Shell
 commands go to `%COMSPEC%` (cmd.exe; not `SHELL`, which Git Bash sets)
 as `cmd /d /s /c` followed by the command as written: with `/s`, cmd
@@ -202,8 +214,9 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 ## Known gaps
 
 - No mouse input in graphics windows.
-- No FFI (`ffi/test-ffi` is skipped); `ntgui.c`'s old foreign-function
-  primitives were written for 32-bit stdcall and must not be called.
+- No FFI (`ffi/test-ffi` is skipped).
+- The microcode uses the A (code page) Win32 functions, so a file name
+  over 260 bytes of UTF-8 needs Windows' LongPathsEnabled setting.
 - Subprocesses run through `cmd.exe`; Unix commands are not there.
 - A non-ASCII file name typed as a string (`(cd "José")`) fails; names
   from Windows work (above).
