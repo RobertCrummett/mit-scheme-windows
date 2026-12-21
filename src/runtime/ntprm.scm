@@ -618,15 +618,7 @@ USA.
        (burst-string string #\; #t)))
 
 (define (nt/scheme-executable-pathname)
-  (let ((env (->environment '(win32))))
-    (let ((handle
-	   ((access get-module-handle env)
-	    (file-namestring
-	     (pathname-default-type
-	      ((make-primitive-procedure 'scheme-program-name))
-	      "exe"))))
-	  (buf (make-legacy-string 256)))
-      (substring buf 0 ((access get-module-file-name env) handle buf 256)))))
+  ((ucode-primitive nt-program-pathname 0)))
 
 (define (os/shell-file-name)
   (or (get-environment-variable "SHELL")

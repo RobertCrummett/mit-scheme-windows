@@ -659,3 +659,39 @@ as Unix's uname gives them.")
   VECTOR_SET (result, 4, (char_pointer_to_string ("x86_64")));
   PRIMITIVE_RETURN (result);
 }
+
+DEFINE_PRIMITIVE ("NT-PROGRAM-PATHNAME", Prim_nt_program_pathname, 0, 0,
+  "The full name of the running program (mit-scheme.exe), or #F.")
+{
+  /* Static, so that a GC's restart of the primitive leaks nothing; long
+     paths need more than MAX_PATH, and GetModuleFileName truncates
+     silently, so grow it until the name fits.  */
+  static char * buffer = 0;
+  static DWORD size = 0;
+  PRIMITIVE_HEADER (0);
+  while (true)
+    {
+      DWORD n;
+      if (size == 0 || buffer == 0)
+	{
+	  size = MAX_PATH;
+	  buffer = (malloc (size));
+	  if (buffer == 0)
+	    PRIMITIVE_RETURN (SHARP_F);
+	}
+      n = (GetModuleFileNameA (0, buffer, size));
+      if (n == 0)
+	PRIMITIVE_RETURN (SHARP_F);
+      if (n < size)
+	PRIMITIVE_RETURN (char_pointer_to_string (buffer));
+      if (size >= 32768)
+	PRIMITIVE_RETURN (SHARP_F);
+      {
+	char * grown = (realloc (buffer, (2 * size)));
+	if (grown == 0)
+	  PRIMITIVE_RETURN (SHARP_F);
+	buffer = grown;
+	size *= 2;
+      }
+    }
+}
