@@ -505,17 +505,17 @@ DEFINE_PRIMITIVE ("win32-query-registry-value", Prim_win32_query_registry_value,
 	result
 	  = (ulong_to_integer
 	     (((DWORD) ((dword_converter . bytes) [0]))
-	      || (((DWORD) ((dword_converter . bytes) [1])) << 8)
-	      || (((DWORD) ((dword_converter . bytes) [2])) << 16)
-	      || (((DWORD) ((dword_converter . bytes) [3])) << 24)));
+	      | (((DWORD) ((dword_converter . bytes) [1])) << 8)
+	      | (((DWORD) ((dword_converter . bytes) [2])) << 16)
+	      | (((DWORD) ((dword_converter . bytes) [3])) << 24)));
 	break;
       case REG_DWORD_BIG_ENDIAN:
 	result
 	  = (ulong_to_integer
 	     (((DWORD) ((dword_converter . bytes) [3]))
-	      || (((DWORD) ((dword_converter . bytes) [2])) << 8)
-	      || (((DWORD) ((dword_converter . bytes) [1])) << 16)
-	      || (((DWORD) ((dword_converter . bytes) [0])) << 24)));
+	      | (((DWORD) ((dword_converter . bytes) [2])) << 8)
+	      | (((DWORD) ((dword_converter . bytes) [1])) << 16)
+	      | (((DWORD) ((dword_converter . bytes) [0])) << 24)));
 	break;
       }
     PRIMITIVE_RETURN (cons ((ulong_to_integer (data_type)), result));
