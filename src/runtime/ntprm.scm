@@ -48,11 +48,13 @@ USA.
 (define-integrable nt-file-mode/temporary  #x100)
 (define-integrable nt-file-mode/compressed #x800)
 
-(define (file-attributes filename)
+(define (file-attributes-direct filename)
   ((ucode-primitive file-attributes 1)
    (->namestring (merge-pathnames filename))))
-(define file-attributes-direct file-attributes)
-(define file-attributes-indirect file-attributes)
+
+(define (file-attributes-indirect filename)
+  ((ucode-primitive file-attributes-indirect 1)
+   (->namestring (merge-pathnames filename))))
 
 (define-structure (file-attributes (type vector)
 				   (constructor #f)
@@ -69,36 +71,45 @@ USA.
   (inode-number #f read-only #t)
   (modes #f read-only #t))
 
-(define (file-length namestring)
-  (let ((attr (file-attributes namestring)))
-    (and attr
-	 (file-attributes/length attr))))
+(define (file-length filename)
+  (let ((attrs (file-attributes-direct filename)))
+    (if (not attrs)
+	(error:bad-range-argument filename 'file-length))
+    (file-attributes/length attrs)))
 
 (define (copy-file from to)
   ((ucode-primitive nt-copy-file 2)
    (->namestring (merge-pathnames from))
    (->namestring (merge-pathnames to))))
 
-(define (file-modification-time filename)
+(define (file-modification-time-direct filename)
   ((ucode-primitive file-mod-time 1)
    (->namestring (merge-pathnames filename))))
-(define file-modification-time-direct file-modification-time)
-(define file-modification-time-indirect file-modification-time)
 
-(define (file-access-time namestring)
-  (let ((attr (file-attributes namestring)))
-    (and attr
-	 (file-attributes/access-time attr))))
-(define file-access-time-direct file-modification-time-direct)
-(define file-access-time-indirect file-modification-time-indirect)
+(define (file-modification-time-indirect filename)
+  ((ucode-primitive file-mod-time-indirect 1)
+   (->namestring (merge-pathnames filename))))
+
+(define file-modification-time
+  file-modification-time-indirect)
+
+(define (file-access-time-direct filename)
+  ((ucode-primitive file-access-time 1)
+   (->namestring (merge-pathnames filename))))
+
+(define (file-access-time-indirect filename)
+  ((ucode-primitive file-access-time-indirect 1)
+   (->namestring (merge-pathnames filename))))
+
+(define file-access-time
+  file-access-time-indirect)
 
 (define (set-file-times! filename access-time modification-time)
-  (let ((filename
-	 (->namestring (merge-pathnames filename))))
+  (let ((filename (->namestring (merge-pathnames filename))))
     ((ucode-primitive set-file-times! 3)
      filename
-     (or access-time (file-access-time filename))
-     (or modification-time (file-modification-time filename)))))
+     (or access-time (file-access-time-direct filename))
+     (or modification-time (file-modification-time-direct filename)))))
 
 (define (file-time->local-decoded-time time)
   (universal-time->local-decoded-time (file-time->universal-time time)))
@@ -115,109 +126,78 @@ USA.
 (define (file-time->universal-time time) (+ time epoch))
 (define (universal-time->file-time time) (- time epoch))
 
+;;; The registry's HKEY_CLASSES_ROOT\.SUFFIX "Content Type".
 (define (os/suffix-mime-type suffix)
-  (let* ((name (string-append "HKEY_CLASSES_ROOT\\." suffix))
-	 (key (win32-registry/open-key name #f)))
-    (and key
-	 (receive (type value)
-	     (win32-registry/get-value key "Content Type")
-	   (and type
-		(begin
-		  (if (not (eq? type 'reg_sz))
-		      (error "Wrong value type in registry entry:"
-			     name))
-		  value))))))
+  (let ((classes
+	 (cdr (assoc "HKEY_CLASSES_ROOT"
+		     ((ucode-primitive win32-predefined-registry-keys 0)))))
+	(cell (weak-cons #f #f)))	;the primitive puts the key in its cdr
+    ((ucode-primitive win32-open-registry-key 3)
+     classes (string-append "." suffix) cell)
+    (let ((key (weak-cdr cell)))
+      (and key
+	   (dynamic-wind
+	    (lambda () unspecific)
+	    (lambda ()
+	      (let ((value
+		     ((ucode-primitive win32-query-registry-value 2)
+		      key "Content Type")))
+		(and value
+		     (eqv? 1 (car value))	;REG_SZ
+		     (cdr value))))
+	    (lambda ()
+	      ((ucode-primitive win32-close-registry-key 1) key)))))))
 
 (define (os/make-env-cache)
   (make-string-ci-hash-table))
 
-(define current-user-name)
-(define current-home-directory)
-(define user-home-directory)
-(letrec
-    ((trydir
-      (lambda (directory)
-	(and directory
-	     (file-directory? directory)
-	     (pathname-as-directory directory))))
-     (%current-user-name
-      (lambda ()
-	(or (get-environment-variable "USERNAME")
-	    (get-environment-variable "USER"))))
-     (%current-home-directory
-      (lambda ()
-	(or (let ((homedrive (get-environment-variable "HOMEDRIVE"))
-		  (homepath (get-environment-variable "HOMEPATH")))
-	      (and homedrive
-		   homepath
-		   (trydir (merge-pathnames homepath homedrive))))
-	    (trydir (get-environment-variable "HOME")))))
-     (%users-directory
-      (lambda ()
-	(trydir (get-environment-variable "USERDIR")))))
-  (set! current-user-name
-	(lambda ()
-	  (or (%current-user-name)
-	      ;; If the home directory is defined, use the last part of the
-	      ;; path as the user's name.  If the home directory is the root
-	      ;; of a drive, this won't do anything.
-	      (let ((homedir (%current-home-directory)))
-		(and homedir
-		     (pathname-name (directory-pathname-as-file homedir))))
-	      (error "Unable to determine current user name."))))
-  (set! current-home-directory
-	(lambda ()
-	  (or (%current-home-directory)
-	      (let ((user-name (%current-user-name)))
-		;; If home directory not defined, look for directory
-		;; with user's name in users directory and in root
-		;; directory of system drive.  If still nothing, use
-		;; root directory of system drive.
-		(or (let ((usersdir (%users-directory)))
-		      (and user-name
-			   usersdir
-			   (trydir (merge-pathnames user-name usersdir))))
-		    (let ((rootdir (nt/system-root-directory)))
-		      (or (and user-name
-			       (trydir (merge-pathnames user-name rootdir)))
-			  rootdir)))))))
-  (set! user-home-directory
-	(lambda (user-name)
-	  (let ((homedir (%current-home-directory)))
-	    ;; If USER-NAME is current user, use current home
-	    ;; directory.
-	    (or (let ((user-name* (%current-user-name)))
-		  (and user-name*
-		       (string=? user-name user-name*)
-		       homedir))
-		;; Look for USER-NAME in users directory.
-		(let ((usersdir (%users-directory)))
-		  (and usersdir
-		       (trydir (merge-pathnames user-name usersdir))))
-		;; Look for USER-NAME in same directory as current
-		;; user's home directory.
-		(and homedir
-		     (trydir (merge-pathnames
-			      user-name
-			      (directory-pathname-as-file homedir))))
-		;; Look for USER-NAME in root directory of system
-		;; drive.
-		(trydir (merge-pathnames user-name (nt/system-root-directory)))
-		;; OK, give up:
-		(error "Can't find user's home directory:" user-name))))))
+(define (current-home-directory)
+  (or (existing-directory (get-environment-variable "HOME"))
+      (existing-directory (get-environment-variable "USERPROFILE"))
+      (let ((drive (get-environment-variable "HOMEDRIVE"))
+	    (path (get-environment-variable "HOMEPATH")))
+	(and drive
+	     path
+	     (existing-directory (string-append drive path))))
+      (nt/system-root-directory)))
 
-(define dos/user-home-directory user-home-directory)
-(define dos/current-user-name current-user-name)
-(define dos/current-home-directory current-home-directory)
-
-(define (temporary-file-pathname #!optional directory)
+(define (current-user-name)
+  (or (get-environment-variable "USERNAME")
+      (pathname-name (directory-pathname-as-file (current-home-directory)))
+      (error "Unable to determine current user name.")))
+
+;;; Another user's home is beside ours, as in C:\Users.
+(define (user-home-directory user-name)
+  (let ((home (current-home-directory)))
+    (if (string-ci=? user-name (current-user-name))
+	home
+	(or (existing-directory
+	     (merge-pathnames user-name
+			      (directory-pathname
+			       (directory-pathname-as-file home))))
+	    (error "Can't find user's home directory:" user-name)))))
+
+(define (existing-directory name)	;a string or a pathname
+  (and name
+       (not (equal? name ""))
+       (file-directory? name)
+       (pathname-as-directory (merge-pathnames name))))
+
+(define (temporary-file-pathname #!optional directory transformer)
   (let ((root
 	 (merge-pathnames "_scm_tmp"
 			  (if (or (default-object? directory) (not directory))
 			      (temporary-directory-pathname)
-			      (pathname-as-directory directory)))))
+			      (pathname-as-directory directory))))
+	(transformer
+	 (if (or (default-object? transformer) (not transformer))
+	     identity-procedure
+	     (begin
+	       (guarantee unary-procedure? transformer 'temporary-file-pathname)
+	       transformer))))
     (let loop ((ext 0))
-      (let ((pathname (pathname-new-type root (number->string ext))))
+      (let ((pathname
+	     (transformer (pathname-new-type root (number->string ext)))))
 	(if (allocate-temporary-file pathname)
 	    pathname
 	    (begin
@@ -265,156 +245,26 @@ USA.
 	  (error "Unable to find Windows system root."))
       (pathname-new-directory (pathname-as-directory sysroot) '(absolute)))))
 
+;;; Text files have CRLF line endings; reading also takes bare LF.
 (define (file-line-ending pathname)
-  (if (let ((type (dos/fs-drive-type pathname)))
-	(or (string=? "NFS" (car type))
-	    (string=? "NtNfs" (car type))
-	    (string=? "Samba" (car type))))
-      'lf
-      'crlf))
+  pathname
+  'crlf)
 
 (define (default-line-ending)
   'crlf)
 
-(define (dos/fs-drive-type pathname)
-  ;; (system-name . [nfs-]mount-point)
-  (cons (let ((info (nt-volume-info pathname)))
-	  (let ((name (nt-volume-info/file-system-name info)))
-	    ;; Samba normally advertises itself as NTFS, except that
-	    ;; it doesn't claim to store Unicode on the disk.
-	    (if (and (string-ci=? name "NTFS")
-		     (even? (quotient (nt-volume-info/file-system-flags info)
-				      nt-fs-flag/unicode-on-disk)))
-		"Samba"
-		name)))
-	""))
-
-(define (dos/fs-long-filenames? pathname)
-  ;; Currently we have a problem with long filenames on FAT systems because
-  ;; the invented backup names may clash: FOO.SCM and FOO.SCM~ are confused.
-  ;; The temporary fix is to treat backup names on FAT systems like the short
-  ;; version, even if the VFAT driver is being used to provide long file names.
-  (let* ((volume-info (nt-volume-info pathname))
-	 (fs-type     (nt-volume-info/file-system-name volume-info)))
-    (cond ((or (string-ci=? fs-type "VFAT")
-	       (string-ci=? fs-type "FAT32"))
-	   'vfat)			; ``kind of''
-	  ((string-ci=? fs-type "FAT")
-	   #f)
-	  ((> (nt-volume-info/max-component-length volume-info) 32)
-	   ;; 32 is random -- FAT is 12 and everything else is much larger.
-	   #t)				; NTFS HPFS
-	  (else #f))))			; FAT
-
-(define (nt-volume-info pathname)
-  (let ((root
-	 (pathname-new-directory
-	  (directory-pathname (merge-pathnames pathname))
-	  '(absolute))))
-    (let ((info
-	   ((ucode-primitive nt-get-volume-information 1)
-	    (->namestring root))))
-      (if (not info)
-	  (error "Error reading volume information:" root))
-      info)))
-
-(define-structure (nt-volume-info (type vector)
-				  (constructor #f)
-				  (conc-name nt-volume-info/))
-  (name #f read-only #t)
-  (serial-number #f read-only #t)
-  (max-component-length #f read-only #t)
-  (file-system-flags #f read-only #t)
-  (file-system-name #f read-only #t))
-
-(define nt-fs-flag/case-sensitive-search	#x00000001)
-(define nt-fs-flag/case-preserved-names		#x00000002)
-(define nt-fs-flag/unicode-on-disk		#x00000004)
-(define nt-fs-flag/persistent-acls		#x00000008)
-(define nt-fs-flag/file-compression		#x00000010)
-(define nt-fs-flag/volume-is-compressed		#x00008000)
-
 (define (init-file-specifier->pathname specifier)
-
-  (define (read-fat-init-file-map port)
-    (let loop ((result '()))
-      (let ((item (read port)))
-	(if (eof-object? item)
-	    result
-	    (begin
-	      (if (not (and (pair? item)
-			    (init-file-specifier? (car item))
-			    (string? (cdr item))))
-		  (error "Malformed init-file map item:" item))
-	      (loop (cons item result)))))))
-
-  (define (generate-fat-init-file directory)
-    (let loop ((index 1))
-      (let ((filename
-	     (string-append "ini"
-			    (string-pad-left (number->string index) 5 #\0)
-			    ".dat")))
-	(if (file-exists? (merge-pathnames filename directory))
-	    (loop (+ index 1))
-	    filename))))
-
   (guarantee init-file-specifier? specifier 'init-file-specifier->pathname)
-  (let ((long-base (merge-pathnames ".mit-scheme/" (user-homedir-pathname))))
-    (if (dos/fs-long-filenames? long-base)
-	(if (pair? specifier)
-	    (merge-pathnames
-	     (apply string-append
-		    (cons (car specifier)
-			  (append-map (lambda (string) (list "/" string))
-				      (cdr specifier))))
-	     long-base)
-	    (directory-pathname-as-file long-base))
-	(let ((short-base
-	       (merge-pathnames "mitschem.ini/" (user-homedir-pathname))))
-	  (let ((file-map-pathname (merge-pathnames "filemap.dat" short-base)))
-	    (let ((port #f))
-	      (dynamic-wind
-	       (lambda ()
-		 (set! port (open-i/o-file file-map-pathname))
-		 unspecific)
-	       (lambda ()
-		 (merge-pathnames
-		  (or (let ((entry
-			     (assoc specifier (read-fat-init-file-map port))))
-			(and entry
-			     (cdr entry)))
-		      (let ((filename (generate-fat-init-file short-base)))
-			(let ((channel (output-port-channel port)))
-			  (channel-file-set-position
-			   channel
-			   (channel-file-length channel)))
-			(write (cons specifier filename) port)
-			(newline port)
-			filename))
-		  short-base))
-	       (lambda ()
-		 (if port
-		     (begin
-		       (close-port port)
-		       (set! port #f)
-		       unspecific))))))))))
-
+  (merge-pathnames (apply string-append
+			  (cons ".mit-scheme"
+				(append-map (lambda (string) (list "/" string))
+					    specifier)))
+		   (user-homedir-pathname)))
+
 ;;;; Subprocess/Shell Support
 
 (define nt/hide-subprocess-windows? #t)
 
-;; The environment variables are reset by os-primitives.scm.
-(add-boot-deps! '(runtime primitive-io))
-(define console-channel-descriptor)
-(add-boot-init!
- (lambda ()
-   (let ((reset!
-	  (lambda ()
-	    (set! console-channel-descriptor
-		  (channel-descriptor-for-select (tty-input-channel)))
-	    unspecific)))
-     (reset!)
-     (add-event-receiver! event:after-restart reset!))))
 
 (define (os/make-subprocess filename arguments environment working-directory
 			    ctty stdin stdout stderr)
