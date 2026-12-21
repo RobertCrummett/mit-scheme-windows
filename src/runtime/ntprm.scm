@@ -402,8 +402,6 @@ USA.
 ;;;; Subprocess/Shell Support
 
 (define nt/hide-subprocess-windows? #t)
-(define nt/subprocess-argument-quote-char #\")
-(define nt/subprocess-argument-escape-char #\\)
 
 ;; The environment variables are reset by os-primitives.scm.
 (add-boot-deps! '(runtime primitive-io))
@@ -420,130 +418,86 @@ USA.
 
 (define (os/make-subprocess filename arguments environment working-directory
 			    ctty stdin stdout stderr)
-  (if ctty
+  ;; A string names a terminal to control, which Windows does not have;
+  ;; the numbers for background and foreground processes do not matter.
+  (if (string? ctty)
       (error "Can't manipulate controlling terminal of subprocess:" ctty))
   ((ucode-primitive nt-make-subprocess 8)
    filename
-   (rewrite-args filename (vector->list arguments))
+   (command-line (vector->list arguments))
    (and environment
-	(rewrite-env (vector->list environment)))
+	(environment-block (vector->list environment)))
    working-directory
    stdin
    stdout
    stderr
    (vector nt/hide-subprocess-windows?)))
 
-(define (rewrite-env strings)
-  (let ((strings
-	 (map car
-	      (sort (map (lambda (binding)
-			   (cons binding
-				 (or (string-find-next-char binding #\=)
-				     (string-length binding))))
-			 strings)
-		    (lambda (s1 s2)
-		      (substring<? (car s1) 0 (cdr s1)
-				   (car s2) 0 (cdr s2)))))))
-    (let ((result
-	   (make-legacy-string
-	    (reduce +
-		    0
-		    (map (lambda (s) (fix:+ (string-length s) 1))
-			 strings)))))
-      (let loop ((strings strings) (index 0))
-	(if (pair? strings)
-	    (let ((n (string-length (car strings))))
-	      (substring-move! (car strings) 0 n result index)
-	      (let ((index* (fix:+ index n)))
-		(string-set! result index* #\nul)
-		(loop (cdr strings) (fix:+ index* 1))))))
-      result)))
+;;; The variables as Windows wants them: sorted by name, each ended by a
+;;; null character.
+(define (environment-block bindings)
+  (define (name binding)
+    (let ((index (string-search-forward "=" binding 1)))
+      (if index (string-head binding index) binding)))
+  (call-with-output-string
+    (lambda (port)
+      (for-each (lambda (binding)
+		  (write-string binding port)
+		  (write-char #\null port))
+		(sort bindings
+		      (lambda (b1 b2) (string-ci<? (name b1) (name b2))))))))
 
-(define (rewrite-args program strings)
-  ;; PROGRAM will eventually be used to determine the appropriate
-  ;; escape character -- strangely enough, this depends on what
-  ;; runtime library PROGRAM is linked with.
-  program
-  (let ((quote-char nt/subprocess-argument-quote-char)
-	(escape-char nt/subprocess-argument-escape-char))
-    (if (not quote-char)
-	(rewrite-args/no-quoting strings)
-	(rewrite-args/quoting strings quote-char escape-char))))
-
-(define (rewrite-args/no-quoting strings)
-  (if (pair? strings)
-      (let ((result
-	     (make-legacy-string
-	      (fix:+ (reduce +
-			     0
-			     (map (lambda (s) (string-length s)) strings))
-		     (fix:- (length strings) 1)))))
-	(let ((n (string-length (car strings))))
-	  (substring-move! (car strings) 0 n result 0)
-	  (let loop ((strings (cdr strings)) (index n))
-	    (if (not (null? strings))
-		(let ((n (string-length (car strings))))
-		  (string-set! result index #\space)
-		  (substring-move! (car strings) 0 n result (fix:+ index 1))
-		  (loop (cdr strings) (fix:+ (fix:+ index 1) n))))))
-	result)
-      ""))
-
-(define (rewrite-args/quoting strings quote-char escape-char)
-  (define (analyze-arg s)
-    (let ((need-quotes? #f)
-	  (n (string-length s)))
-      (do ((i 0 (fix:+ i 1))
-	   (j 0 (if (char=? escape-char (string-ref s i)) (fix:+ j 1) 0))
-	   (k 0
-	      (fix:+ k
-		     (let ((c (string-ref s i)))
-		       (if (char=? quote-char c)
-			   (begin
-			     (set! need-quotes? #t)
-			     ;; Double preceding escape chars.
-			     (fix:+ j 2))
-			   (begin
-			     (if (or (char=? #\space c)
-				     (char=? #\tab c))
-				 (set! need-quotes? #t))
-			     1))))))
-	  ((fix:= i n)
-	   (cons (if need-quotes? (fix:+ k 2) k)
-		 need-quotes?)))))
-  (let ((analyses (map analyze-arg strings)))
-    (let ((result (make-legacy-string (reduce + 0 (map car analyses)))))
-      (define (do-arg index s analysis)
-	(if (cdr analysis)
+;;; One command line, which the program's C runtime splits back into the
+;;; same arguments (the rules of CommandLineToArgvW): an argument with
+;;; white space or a quote, or an empty one, is quoted; a quote in it is
+;;; escaped with a backslash; backslashes before a quote are doubled.
+(define (command-line arguments)
+  (call-with-output-string
+    (lambda (port)
+      (let loop ((arguments arguments) (first? #t))
+	(if (pair? arguments)
 	    (begin
-	      (string-set! result index quote-char)
-	      (let ((index (do-arg-1 (fix:+ index 1) s)))
-		(string-set! result index quote-char)
-		(fix:+ index 1)))
-	    (do-arg-1 index s)))
-      (define (do-arg-1 index s)
-	(let ((n (string-length s)))
-	  (do ((i 0 (fix:+ i 1))
-	       (j 0 (if (char=? escape-char (string-ref s i)) (fix:+ j 1) 0))
-	       (index index
-		      (let ((c (string-ref s i)))
-			(if (char=? quote-char c)
-			    (let ((index* (fix:+ index (fix:+ j 1))))
-			      ;; Double preceding escape chars.
-			      (substring-fill! result index index* escape-char)
-			      (string-set! result index* c)
-			      (fix:+ index* 1))
-			    (begin
-			      (string-set! result index c)
-			      (fix:+ index 1))))))
-	      ((fix:= i n) index))))
-      (let loop ((index 0) (strings strings) (analyses analyses))
-	(if (pair? strings)
-	    (loop (do-arg index (car strings) (car analyses))
-		  (cdr strings)
-		  (cdr analyses))))
-      result)))
-
+	      (if (not first?) (write-char #\space port))
+	      (let ((argument (car arguments)))
+		(if (verbatim-argument? argument)
+		    (write-string (verbatim-argument-string argument) port)
+		    (write-argument argument port)))
+	      (loop (cdr arguments) #f)))))))
+
+(define (write-argument string port)
+  (define (backslashes n)
+    (write-string (make-string n #\\) port))
+  (if (and (fix:> (string-length string) 0)
+	   (not (string-find-first-index
+		 (lambda (char)
+		   (memv char '(#\space #\tab #\newline #\x0b #\")))
+		 string)))
+      (write-string string port)
+      (begin
+	(write-char #\" port)
+	(let loop ((chars (string->list string)) (n 0))
+	  (cond ((null? chars)
+		 (backslashes (* 2 n)))
+		((char=? #\\ (car chars))
+		 (loop (cdr chars) (+ n 1)))
+		((char=? #\" (car chars))
+		 (backslashes (+ (* 2 n) 1))
+		 (write-char #\" port)
+		 (loop (cdr chars) 0))
+		(else
+		 (backslashes n)
+		 (write-char (car chars) port)
+		 (loop (cdr chars) 0))))
+	(write-char #\" port))))
+
+;;; cmd.exe does not undo that quoting: with /s it takes the rest of its
+;;; command line, less the first and last quote, as the command.  So the
+;;; command of run-shell-command goes in as it is.
+(define-record-type <verbatim-argument>
+    (verbatim-argument string)
+    verbatim-argument?
+  (string verbatim-argument-string))
+
 (define (os/find-program program default-directory #!optional exec-path error?)
   (let ((namestring
 	 (let* ((exec-path
@@ -621,29 +575,30 @@ USA.
   ((ucode-primitive nt-program-pathname 0)))
 
 (define (os/shell-file-name)
-  (or (get-environment-variable "SHELL")
-      (get-environment-variable "COMSPEC")
-      (if (eq? 'winnt (nt/windows-type))
-	  "cmd.exe"
-	  "command.com")))
-
-(define (nt/windows-type)
-  (cond ((string-prefix? "Microsoft Windows NT"
-			 microcode-id/operating-system-variant)
-	 'winnt)
-	((string-prefix? "Microsoft Windows 9"
-			 microcode-id/operating-system-variant)
-	 'win9x)
-	((string-prefix? "Microsoft Windows"
-			 microcode-id/operating-system-variant)
-	 'win3x)
-	(else #f)))
+  ;; Not SHELL, which Git Bash and MSYS2 set to their bash: the command
+  ;; is given to it as cmd.exe takes it.
+  (or (get-environment-variable "COMSPEC")
+      "cmd.exe"))
 
 (define (os/form-shell-command command)
-  (list "/c" command))
+  ;; /d: without the AutoRun commands of the registry.
+  (list "/d" "/s" "/c" (verbatim-argument (string-append "\"" command "\""))))
 
 (define (os/executable-pathname-types)
-  '("exe" "com" "bat" "btm"))
+  ;; PATHEXT's order, less the types that CreateProcess cannot start
+  ;; (scripts such as .js need their interpreter).
+  (filter-map (lambda (extension)
+		(let ((type
+		       (string-downcase
+			(if (string-prefix? "." extension)
+			    (string-tail extension 1)
+			    extension))))
+		  (and (member type '("com" "exe" "bat" "cmd"))
+		       type)))
+	      (burst-string (or (get-environment-variable "PATHEXT")
+				".COM;.EXE;.BAT;.CMD")
+			    #\;
+			    #t)))
 ;;;; SRFI 112
 
 (define (implementation-name) "MIT/GNU Scheme")

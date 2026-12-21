@@ -1258,10 +1258,7 @@ USA.
 	    nt-volume-info/serial-number
 	    nt/hide-subprocess-windows?
 	    nt/scheme-executable-pathname
-	    nt/subprocess-argument-escape-char
-	    nt/subprocess-argument-quote-char
 	    nt/system-root-directory
-	    nt/windows-type
 	    set-environment-variable!
 	    set-environment-variable-default!))))
 
