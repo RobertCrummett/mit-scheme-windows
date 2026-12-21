@@ -75,7 +75,8 @@ Invoke-Program -Name 'make-lib' -Exe $Exe -WorkDir $Lib -Arguments @(
   -Environment @{ HOME = $libUnix; TMPDIR = (ConvertTo-UnixStylePath $tmp); MITSCHEME_UNIX_BAND = '1' } `
   -InputText @"
 (begin
-  (set-working-directory-pathname! $(ConvertTo-SchemeString "$libUnix/"))
+  (set-working-directory-pathname! $(ConvertTo-SchemeString "$libUnix/" -Utf8Bytes))
+  (load-option '*parser)		;its macros, as in runtime.sf
   (with-working-directory-pathname "runtime"
     (lambda ()
       (fluid-let ((sf/default-syntax-table (->environment '(runtime))))

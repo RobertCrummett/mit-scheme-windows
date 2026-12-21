@@ -46,7 +46,8 @@ USA.
       (pathname-simplify
        (pathname-as-directory
 	(parse-namestring
-	 ((ucode-primitive working-directory-pathname))
+	 (string-from-primitive
+	  ((ucode-primitive working-directory-pathname)))
 	 local-host)))))
 
 (define (set-working-directory-pathname! name)

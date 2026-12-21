@@ -85,9 +85,10 @@ USA.
 	   type
 	   'unspecific))))))
 
-;;; Names from the system are UTF-8, one byte per character, so only
-;;; ASCII letters are folded: full Unicode case mapping would change
-;;; the bytes of any other letter, and the name would no longer exist.
+;;; Only ASCII letters are folded.  Windows matches names without regard
+;;; to case by its own table, which Unicode case mapping does not follow:
+;;; U+0130 (capital I with a dot) lowercases to a plain i, which names a
+;;; different file.
 (define (ascii-downcase string)
   (string-map (lambda (char)
 		(if (and (char<=? #\A char) (char<=? char #\Z))
@@ -415,8 +416,8 @@ USA.
 		    (let ((pathname*
 			   (pathname-new-directory pathname directory*)))
 		      (and ((ucode-primitive file-eq? 2)
-			    (->namestring pathname)
-			    (->namestring pathname*))
+			    (string-for-primitive (->namestring pathname))
+			    (string-for-primitive (->namestring pathname*)))
 			   pathname*)))))
 	  pathname))))
 

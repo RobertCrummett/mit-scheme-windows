@@ -32,11 +32,11 @@ USA.
 
 (define (file-modes filename)
   ((ucode-primitive file-modes 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define (set-file-modes! filename modes)
   ((ucode-primitive set-file-modes! 2)
-   (->namestring (merge-pathnames filename))
+   (string-for-primitive (->namestring (merge-pathnames filename)))
    modes))
 
 (define-integrable nt-file-mode/read-only  #x001)
@@ -50,11 +50,11 @@ USA.
 
 (define (file-attributes-direct filename)
   ((ucode-primitive file-attributes 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define (file-attributes-indirect filename)
   ((ucode-primitive file-attributes-indirect 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define-structure (file-attributes (type vector)
 				   (constructor #f)
@@ -79,27 +79,27 @@ USA.
 
 (define (copy-file from to)
   ((ucode-primitive nt-copy-file 2)
-   (->namestring (merge-pathnames from))
-   (->namestring (merge-pathnames to))))
+   (string-for-primitive (->namestring (merge-pathnames from)))
+   (string-for-primitive (->namestring (merge-pathnames to)))))
 
 (define (file-modification-time-direct filename)
   ((ucode-primitive file-mod-time 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define (file-modification-time-indirect filename)
   ((ucode-primitive file-mod-time-indirect 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define file-modification-time
   file-modification-time-indirect)
 
 (define (file-access-time-direct filename)
   ((ucode-primitive file-access-time 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define (file-access-time-indirect filename)
   ((ucode-primitive file-access-time-indirect 1)
-   (->namestring (merge-pathnames filename))))
+   (string-for-primitive (->namestring (merge-pathnames filename)))))
 
 (define file-access-time
   file-access-time-indirect)
@@ -107,7 +107,7 @@ USA.
 (define (set-file-times! filename access-time modification-time)
   (let ((filename (->namestring (merge-pathnames filename))))
     ((ucode-primitive set-file-times! 3)
-     filename
+     (string-for-primitive filename)
      (or access-time (file-access-time-direct filename))
      (or modification-time (file-modification-time-direct filename)))))
 
@@ -133,7 +133,7 @@ USA.
 		     ((ucode-primitive win32-predefined-registry-keys 0)))))
 	(cell (weak-cons #f #f)))	;the primitive puts the key in its cdr
     ((ucode-primitive win32-open-registry-key 3)
-     classes (string-append "." suffix) cell)
+     classes (string-for-primitive (string-append "." suffix)) cell)
     (let ((key (weak-cdr cell)))
       (and key
 	   (dynamic-wind
@@ -273,11 +273,11 @@ USA.
   (if (string? ctty)
       (error "Can't manipulate controlling terminal of subprocess:" ctty))
   ((ucode-primitive nt-make-subprocess 8)
-   filename
-   (command-line (vector->list arguments))
+   (string-for-primitive filename)
+   (string-for-primitive (command-line (vector->list arguments)))
    (and environment
-	(environment-block (vector->list environment)))
-   working-directory
+	(string-for-primitive (environment-block (vector->list environment))))
+   (and working-directory (string-for-primitive working-directory))
    stdin
    stdout
    stderr
@@ -422,7 +422,7 @@ USA.
        (burst-string string #\; #t)))
 
 (define (nt/scheme-executable-pathname)
-  ((ucode-primitive nt-program-pathname 0)))
+  (string-from-primitive ((ucode-primitive nt-program-pathname 0))))
 
 (define (os/shell-file-name)
   ;; Not SHELL, which Git Bash and MSYS2 set to their bash: the command

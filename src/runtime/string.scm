@@ -1815,6 +1815,36 @@ USA.
 	((2) (every-loop char-8-bit? ustring2-ref string start end))
 	(else (every-loop char-8-bit? ustring3-ref string start end))))))
 
+;;; File names, environment variables and command lines, as primitives
+;;; take and give them.  On Unix they are byte sequences, which need not
+;;; be UTF-8, and a string's characters are its bytes.  On Windows they
+;;; are UTF-16, which the microcode codes as UTF-8, so they are Unicode
+;;; strings, UTF-8 coded for a primitive.
+
+(define utf8-names? #f)
+
+(add-boot-init!
+ (lambda ()
+   ;; The name the microcode gives its operating system (as in make.scm).
+   (set! utf8-names?
+	 (string=? "NT" (vector-ref ((ucode-primitive microcode-identify 0)) 8)))))
+
+(define (string-for-primitive string)
+  (if (or (not utf8-names?)
+	  (and (or (legacy-string? string)
+		   (and (ustring? string)
+			(fix:= 1 (ustring-cp-size string))))
+	       (let ((end (string-length string)))
+		 (every-loop (lambda (cp) (fix:< cp #x80))
+			     cp1-ref string 0 end))))
+      string
+      (string->utf8 string)))
+
+(define (string-from-primitive string)
+  (if (and utf8-names? (legacy-string? string))
+      (utf8->string (legacy-string->bytevector string))
+      string))
+
 (define-integrable (every-loop proc ref string start end)
   (let loop ((i start))
     (if (fix:< i end)

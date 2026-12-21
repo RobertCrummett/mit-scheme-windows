@@ -166,16 +166,20 @@ function ConvertTo-UnixStylePath([string] $Path) {
   return ($full.Substring(2) -replace '\\', '/')
 }
 
-# A Scheme string literal.
-# A Scheme string for a file name.  Scheme hands a string's characters
-# below 256 to the microcode as bytes, and the microcode reads file names
-# as UTF-8; so a character outside ASCII is written as its UTF-8 bytes.
-function ConvertTo-SchemeString([string] $s) {
-  $bytes = [Text.Encoding]::UTF8.GetBytes($s)
-  $chars = foreach ($b in $bytes) {
-    if ($b -eq 0x5C -or $b -eq 0x22) { '\' + [char]$b }
-    elseif ($b -lt 0x80) { [string][char]$b }
-    else { '\x{0:x2};' -f $b }
+# A Scheme string literal, for a file name: a character outside ASCII is
+# written as an escape.  The Windows runtime codes file names as UTF-8
+# for the microcode; MIT's Unix band (make-lib.ps1) hands it a string's
+# characters as bytes, so for it (-Utf8Bytes) each byte of the name's
+# UTF-8 is a character.
+function ConvertTo-SchemeString([string] $s, [switch] $Utf8Bytes) {
+  $codes = if ($Utf8Bytes) { [Text.Encoding]::UTF8.GetBytes($s) }
+           else { for ($i = 0; $i -lt $s.Length; $i++) {
+                    [char]::ConvertToUtf32($s, $i)
+                    if ([char]::IsHighSurrogate($s[$i])) { $i++ } } }
+  $chars = foreach ($c in $codes) {
+    if ($c -eq 0x5C -or $c -eq 0x22) { '\' + [char]$c }
+    elseif ($c -lt 0x80) { [string][char]$c }
+    else { '\x{0:x};' -f $c }
   }
   '"' + (-join $chars) + '"'
 }

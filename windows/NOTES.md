@@ -144,15 +144,17 @@ to addresses it pushed itself, which a CET shadow stack would stop.
 
 **File names**: the manifest sets the process code page to UTF-8, so the
 microcode reads and writes file names as UTF-8 (Windows 10 1903 or
-later).  The 12.1 runtime hands a string's characters below 256 to the
-microcode as bytes and makes strings from the bytes it gets back, so
-names that come from Windows (the working directory, environment
-variables, directory listings) round-trip, but a typed `"é"` reaches
-Windows as one Latin-1 byte, and every file primitive rejects a string
-with a character above 255.  So pathname case folding is ASCII-only (full
-case mapping would change the bytes of other letters), and the build
-scripts write non-ASCII paths as UTF-8 byte escapes
-(`ConvertTo-SchemeString`).  Upstream on Linux behaves the same way.
+later).  Upstream 12.1 hands file names, command lines and environment
+variables to the microcode as byte strings (commit 3d2691bf6, for Unix,
+where names need not be UTF-8).  This branch reverts that commit: on
+Windows, where names are UTF-16 underneath, `string-for-primitive` codes
+them as UTF-8 and `string-from-primitive` decodes them (`string.scm`);
+on other systems both are the identity, as upstream.  So typed names
+like `"José"` work.  Pathname case folding stays ASCII-only: Windows
+compares names by its own table, which Unicode case mapping does not
+follow.  The build scripts write paths for the Unix band as UTF-8 byte
+escapes and for this build's bands as code points
+(`ConvertTo-SchemeString`).
 
 **Subprocesses** (`ntprm.scm`, `ntproc.c`): they start with
 `CREATE_NO_WINDOW`, and a channel of type "none" gives the child no
@@ -218,7 +220,5 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 - The microcode uses the A (code page) Win32 functions, so a file name
   over 260 bytes of UTF-8 needs Windows' LongPathsEnabled setting.
 - Subprocesses run through `cmd.exe`; Unix commands are not there.
-- A non-ASCII file name typed as a string (`(cd "Jos�")`) fails; names
-  from Windows work (above).
 - MSVC gives about 200 warnings, nearly all upstream's integer
   conversions (C4244, C4267, C4018) and deprecations.

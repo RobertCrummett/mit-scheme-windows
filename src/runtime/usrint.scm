@@ -431,6 +431,7 @@ USA.
 
 (define (make-wrapped-notification-port-type)
   (make-textual-port-type `((write-char ,operation/write-char)
+			    (char-set ,operation/char-set)
 			    (x-size ,operation/x-size)
 			    (column ,operation/column)
 			    (flush-output ,operation/flush-output)
@@ -444,6 +445,11 @@ USA.
       (if (char=? char #\newline)
 	  (write-notification-prefix port*))
       n)))
+
+;; What the wrapped port can show, so that a name written in a message
+;; is not escaped where the terminal can show it.
+(define (operation/char-set port)
+  (textual-port-char-set (textual-port-state port)))
 
 (define (operation/x-size port)
   (let ((port* (textual-port-state port)))
