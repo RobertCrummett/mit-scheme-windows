@@ -461,7 +461,7 @@ DEFINE_PRIMITIVE ("win32-query-registry-value", Prim_win32_query_registry_value,
 	DWORD dword;
 	BYTE bytes [4];
       } dword_converter;
-    SCHEME_OBJECT result;
+    SCHEME_OBJECT result = SHARP_F;
     BYTE * data;
 
     {
@@ -483,7 +483,8 @@ DEFINE_PRIMITIVE ("win32-query-registry-value", Prim_win32_query_registry_value,
       case REG_SZ:
       case REG_EXPAND_SZ:
       case REG_MULTI_SZ:
-	result = (allocate_string (data_size - 1));
+	/* Less the terminating null, if any (an empty value has none).  */
+	result = (allocate_string ((data_size > 0) ? (data_size - 1) : 0));
 	data = ((BYTE *) (STRING_BYTE_PTR (result)));
 	break;
 
@@ -664,35 +665,9 @@ as Unix's uname gives them.")
 DEFINE_PRIMITIVE ("NT-PROGRAM-PATHNAME", Prim_nt_program_pathname, 0, 0,
   "The full name of the running program (mit-scheme.exe), or #F.")
 {
-  /* Static, so that a GC's restart of the primitive leaks nothing; long
-     paths need more than MAX_PATH, and GetModuleFileName truncates
-     silently, so grow it until the name fits.  */
-  static char * buffer = 0;
-  static DWORD size = 0;
+  const char * pathname = (NT_program_pathname ());
   PRIMITIVE_HEADER (0);
-  while (true)
-    {
-      DWORD n;
-      if (size == 0 || buffer == 0)
-	{
-	  size = MAX_PATH;
-	  buffer = (malloc (size));
-	  if (buffer == 0)
-	    PRIMITIVE_RETURN (SHARP_F);
-	}
-      n = (GetModuleFileNameA (0, buffer, size));
-      if (n == 0)
-	PRIMITIVE_RETURN (SHARP_F);
-      if (n < size)
-	PRIMITIVE_RETURN (char_pointer_to_string (buffer));
-      if (size >= 32768)
-	PRIMITIVE_RETURN (SHARP_F);
-      {
-	char * grown = (realloc (buffer, (2 * size)));
-	if (grown == 0)
-	  PRIMITIVE_RETURN (SHARP_F);
-	buffer = grown;
-	size *= 2;
-      }
-    }
+  PRIMITIVE_RETURN ((pathname == 0)
+		    ? SHARP_F
+		    : (char_pointer_to_string (pathname)));
 }

@@ -130,37 +130,41 @@ OS_initialize (void)
   }
 }
 
+/* The full name of the running program, or 0.  GetModuleFileName
+   truncates a long name silently, so the buffer grows until it fits.  */
+
+const char *
+NT_program_pathname (void)
+{
+  static char * pathname = 0;
+  if (pathname == 0)
+    {
+      DWORD size = MAX_PATH;
+      while (size <= 32768)
+	{
+	  char * buffer = (malloc (size));
+	  DWORD n;
+	  if (buffer == 0)
+	    return (0);
+	  n = (GetModuleFileNameA (0, buffer, size));
+	  if ((n > 0) && (n < size))
+	    {
+	      pathname = buffer;
+	      break;
+	    }
+	  free (buffer);
+	  if (n == 0)
+	    return (0);
+	  size *= 2;
+	}
+    }
+  return (pathname);
+}
+
 /* Defaults for options (see config.h): the library is next to the
    program (lib, or ..\lib), and the band and heap size follow the
    program's name: mechanics.exe runs the scmutils band, with the heap
    that MIT's own mechanics script asks for.  */
-
-static const char *
-program_base_name (void)
-{
-  static char name [MAX_PATH];
-  if ((name[0]) == '\0')
-    {
-      char path [MAX_PATH];
-      DWORD n = (GetModuleFileNameA (0, path, (sizeof (path))));
-      const char * start = path;
-      const char * p;
-      size_t length;
-      if ((n == 0) || (n >= (sizeof (path))))
-	return ("");
-      for (p = path; (*p != '\0'); p += 1)
-	if ((*p == '\\') || (*p == '/'))
-	  start = (p + 1);
-      length = (strlen (start));
-      if ((length > 4) && ((_stricmp ((start + length - 4), ".exe")) == 0))
-	length -= 4;
-      if (length >= (sizeof (name)))
-	length = ((sizeof (name)) - 1);
-      memcpy (name, start, length);
-      (name[length]) = '\0';
-    }
-  return (name);
-}
 
 const char *
 NT_default_library_path (void)
@@ -168,15 +172,15 @@ NT_default_library_path (void)
   static char * library_path = 0;
   if (library_path == 0)
     {
-      char path [MAX_PATH];
-      DWORD n = (GetModuleFileNameA (0, path, (sizeof (path))));
-      char * slash;
-      if ((n == 0) || (n >= (sizeof (path)))
-	  || ((slash = (strrchr (path, '\\'))) == 0))
-	return ("c:\\local\\mit-scheme");
-      (*slash) = '\0';
-      library_path = (malloc ((2 * (strlen (path))) + 20));
-      sprintf (library_path, "%s\\lib;%s\\..\\lib", path, path);
+      const char * program = (NT_program_pathname ());
+      const char * slash = ((program == 0) ? 0 : (strrchr (program, '\\')));
+      int length;
+      if (slash == 0)
+	return ("lib");
+      length = ((int) (slash - program));
+      library_path = (malloc ((2 * length) + 20));
+      sprintf (library_path, "%.*s\\lib;%.*s\\..\\lib",
+	       length, program, length, program);
     }
   return (library_path);
 }
@@ -184,7 +188,9 @@ NT_default_library_path (void)
 static bool
 mechanics_p (void)
 {
-  return ((_stricmp ((program_base_name ()), "mechanics")) == 0);
+  const char * program = (NT_program_pathname ());
+  const char * slash = ((program == 0) ? 0 : (strrchr (program, '\\')));
+  return ((slash != 0) && ((_stricmp ((slash + 1), "mechanics.exe")) == 0));
 }
 
 const char *

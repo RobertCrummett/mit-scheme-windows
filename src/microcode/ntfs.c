@@ -70,9 +70,12 @@ NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
     = (copy_to_buffer ((&nscopy_buffer), (&nscopy_size), namestring, 0));
   HANDLE hfile;
 
+  /* A directory's name may end with a separator, except a root's
+     ("c:\\").  */
   {
-    unsigned int len = (strlen (nscopy));
-    if ((len > 3) && ((nscopy [len - 1]) == '\\'))
+    size_t len = (strlen (nscopy));
+    if ((len > 3)
+	&& (((nscopy [len - 1]) == '\\') || ((nscopy [len - 1]) == '/')))
       (nscopy [len - 1]) = '\0';
   }
   hfile = (create_file_for_info (nscopy));
@@ -114,12 +117,11 @@ get_file_info_from_dir (const char * namestring,
       DWORD code = (GetLastError ());
       if (STAT_NOT_FOUND_P (code))
 	{
-	  /* On Windows 95, the root directory of a drive cannot be
-	     interrogated using either method.  Test to see if it is a
-	     valid drive name, and if so, dummy it.  */
+	  /* FindFirstFile cannot look at the root directory of a
+	     drive.  If it is a drive's, make its information up.  */
 	  if (((strlen (namestring)) == 3)
 	      && ((namestring[1]) == ':')
-	      && ((namestring[2]) == '\\')
+	      && (((namestring[2]) == '\\') || ((namestring[2]) == '/'))
 	      && (valid_drive_p (namestring)))
 	    {
 	      (info -> dwFileAttributes) = FILE_ATTRIBUTE_DIRECTORY;
@@ -236,10 +238,14 @@ OS_file_access (const char * name, unsigned int mode)
   if (((mode & X_OK) != 0)
       && (((info . dwFileAttributes) & FILE_ATTRIBUTE_DIRECTORY) == 0))
     {
+      /* Executable if its name has a program's extension.  */
       const char * extension = (strrchr (name, '.'));
-      if (! (((stricmp (extension, ".exe")) == 0)
-	     || ((stricmp (extension, ".com")) == 0)
-	     || ((stricmp (extension, ".bat")) == 0)))
+      if (! ((extension != 0)
+	     && ((strpbrk (extension, "\\/")) == 0)
+	     && (((_stricmp (extension, ".exe")) == 0)
+		 || ((_stricmp (extension, ".com")) == 0)
+		 || ((_stricmp (extension, ".bat")) == 0)
+		 || ((_stricmp (extension, ".cmd")) == 0))))
 	return (0);
     }
   return (1);
@@ -331,39 +337,49 @@ OS_file_link_hard (const char * from_name, const char * to_name)
 void
 OS_file_link_soft (const char * from_name, const char * to_name)
 {
-  char target [MAX_PATH];
+  static char * link_buffer = 0;
+  static size_t link_size = 0;
+  static char * target_buffer = 0;
+  static size_t target_size = 0;
+  /* The link's contents: Windows resolves a relative link only with
+     backslashes.  */
+  char * link = (copy_to_buffer ((&link_buffer), (&link_size), from_name, 0));
+  char * target;
   const char * slash = 0;
   const char * p;
+  char * q;
   DWORD attributes;
   DWORD flags = 0x2;		/* SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE */
 
-  /* A relative target is relative to the link's directory.  */
-  for (p = to_name; (*p != '\0'); p += 1)
-    if ((*p == '\\') || (*p == '/'))
+  for (q = link; ((*q) != '\0'); q += 1)
+    if ((*q) == '/')
+      (*q) = '\\';
+  /* The target, to see whether it is a directory: a relative target
+     is relative to the link's directory.  */
+  for (p = to_name; ((*p) != '\0'); p += 1)
+    if (((*p) == '\\') || ((*p) == '/'))
       slash = p;
   if ((slash != 0)
-      && (! ((from_name[0] == '\\') || (from_name[0] == '/')
-	     || ((from_name[0] != '\0') && (from_name[1] == ':'))))
-      && (((slash - to_name) + 1 + (strlen (from_name))) < MAX_PATH))
+      && (! (((link[0]) == '\\')
+	     || (((link[0]) != '\0') && ((link[1]) == ':')))))
     {
       size_t n = ((slash - to_name) + 1);
-      memcpy (target, to_name, n);
-      strcpy ((target + n), from_name);
+      target = (copy_to_buffer ((&target_buffer), (&target_size), to_name,
+				(strlen (link))));
+      strcpy ((target + n), link);
     }
-  else if ((strlen (from_name)) < MAX_PATH)
-    strcpy (target, from_name);
   else
-    (target[0]) = '\0';
+    target = link;
   attributes = (GetFileAttributes (target));
   if ((attributes != INVALID_FILE_ATTRIBUTES)
       && ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0))
     flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
-  if (!CreateSymbolicLink (to_name, from_name, flags))
+  if (!CreateSymbolicLink (to_name, link, flags))
     {
       DWORD code = (GetLastError ());
       /* Windows before 10 (1703) refuses the flag it doesn't know.  */
       if ((code == ERROR_INVALID_PARAMETER)
-	  && (CreateSymbolicLink (to_name, from_name, (flags & ~0x2))))
+	  && (CreateSymbolicLink (to_name, link, (flags & ~0x2))))
 	return;
       NT_error_api_call (code, apicall_CreateSymbolicLink);
     }
@@ -463,9 +479,13 @@ protect_fd (int fd)
   transaction_record_action (tat_always, protect_fd_close, p);
 }
 
+/* Directories are read with the wide-character functions: a name of
+   MAX_PATH UTF-16 units can take three times as many bytes in UTF-8,
+   more than the 8-bit functions' MAX_PATH bytes.  */
+
 typedef struct nt_dir_struct
 {
-  WIN32_FIND_DATA entry;
+  WIN32_FIND_DATAW entry;
   HANDLE handle;         /* may be DIR_UNALLOCATED */
   BOOL more;
 } nt_dir;
@@ -552,7 +572,18 @@ OS_directory_open (const char * search_pattern)
 	&& (((pattern [len - 1]) == '\\') || ((pattern [len - 1]) == '/')))
       strcat (pattern, "*.*");
   }
-  (dir -> handle) = (FindFirstFile (pattern, (& (dir -> entry))));
+  {
+    int n = (MultiByteToWideChar (CP_UTF8, 0, pattern, -1, 0, 0));
+    WCHAR * wpattern = ((n > 0) ? (malloc (n * (sizeof (WCHAR)))) : 0);
+    if (wpattern == 0)
+      {
+	free (dir);
+	NT_error_api_call (ERROR_INVALID_NAME, apicall_FindFirstFile);
+      }
+    (void) MultiByteToWideChar (CP_UTF8, 0, pattern, -1, wpattern, n);
+    (dir -> handle) = (FindFirstFileW (wpattern, (& (dir -> entry))));
+    free (wpattern);
+  }
   if ((dir -> handle) == INVALID_HANDLE_VALUE)
     {
       DWORD code = (GetLastError ());
@@ -568,9 +599,14 @@ OS_directory_open (const char * search_pattern)
   return (allocate_directory_pointer (dir));
 }
 
-int
-win32_directory_read (unsigned int index, WIN32_FIND_DATA * info)
+/* The next entry of directory INDEX: its information in INFO, and its
+   name in UTF-8 (in a static buffer of NT_DIRECTORY_NAME_SIZE bytes);
+   or 0 if there are no more.  */
+
+const char *
+win32_directory_read (unsigned int index, WIN32_FIND_DATAW * info)
 {
+  static char name [NT_DIRECTORY_NAME_SIZE];
   nt_dir * dir = (REFERENCE_DIRECTORY (index));
   if ((dir == 0) || (! (dir -> more)))
     return (0);
@@ -578,18 +614,19 @@ win32_directory_read (unsigned int index, WIN32_FIND_DATA * info)
   if ((dir -> handle) == INVALID_HANDLE_VALUE)
     (dir -> more) = FALSE;
   else
-    (dir -> more) = (FindNextFile ((dir -> handle), (& (dir -> entry))));
-  return (1);
+    (dir -> more) = (FindNextFileW ((dir -> handle), (& (dir -> entry))));
+  if ((WideCharToMultiByte (CP_UTF8, 0, (info -> cFileName), -1,
+			    name, (sizeof (name)), 0, 0))
+      == 0)
+    (name[0]) = '\0';
+  return (name);
 }
 
 const char *
 OS_directory_read (unsigned int index)
 {
-  static WIN32_FIND_DATA info;
-  return
-    ((win32_directory_read (index, (&info)))
-     ? (info . cFileName)
-     : 0);
+  WIN32_FIND_DATAW info;
+  return (win32_directory_read (index, (&info)));
 }
 
 const char *

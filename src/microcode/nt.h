@@ -134,5 +134,11 @@ extern DWORD NT_scheme_thread_id;
 extern bool NT_trap_debug_p;	/* MITSCHEME_TRAP_DEBUG is set */
 
 extern void NT_empty_message_queue (void);	/* ntsig.c */
+extern const char * NT_program_pathname (void);	/* nttop.c */
+
+/* The directory reader (ntfs.c): a name is at most this many bytes in
+   UTF-8, with its terminating null.  */
+#define NT_DIRECTORY_NAME_SIZE ((3 * MAX_PATH) + 1)
+extern const char * win32_directory_read (unsigned int, WIN32_FIND_DATAW *);
 
 #endif /* SCM_NT_H */

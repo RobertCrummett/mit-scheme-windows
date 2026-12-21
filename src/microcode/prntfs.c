@@ -36,50 +36,33 @@ USA.
 #include <memory.h>
 
 extern void OS_file_copy (const char *, const char *);
-extern int win32_directory_read (unsigned int, WIN32_FIND_DATA *);
 
-static double ut_zero = 0.0;
+/* A file time counts 100 ns units from 1601; Unix time, seconds from
+   1970.  */
 
-static void
-initialize_ut_zero (void)
-{
-  if (ut_zero == 0.0)
-    {
-      SYSTEMTIME st;
-      FILETIME ft;
-      (st . wYear) = 1970;
-      (st . wMonth) = 1;
-      (st . wDay) = 1;
-      (st . wHour) = 0;
-      (st . wMinute) = 0;
-      (st . wSecond) = 0;
-      (st . wMilliseconds) = 0;
-      (void) SystemTimeToFileTime ((&st), (&ft));
-      ut_zero
-	= ((((double) (ft . dwHighDateTime)) * 4294967296.)
-	   + ((double) (ft . dwLowDateTime)));
-    }
-}
+#define FILE_TIME_UNIX_EPOCH 116444736000000000ULL
+#define FILE_TIME_UNITS_PER_SECOND 10000000ULL
 
 unsigned long
 file_time_to_unix_time (FILETIME * ft)
 {
-  double fd
-    = ((((double) (ft -> dwHighDateTime)) * 4294967296.)
-       + ((double) (ft -> dwLowDateTime)));
-  initialize_ut_zero ();
-  if (fd <= ut_zero)
+  ULONGLONG t
+    = ((((ULONGLONG) (ft -> dwHighDateTime)) << 32) | (ft -> dwLowDateTime));
+  if (t <= FILE_TIME_UNIX_EPOCH)
     return (0);
-  return ((unsigned long) (floor (((fd - ut_zero) + 5000000.) / 10000000.)));
+  return
+    ((unsigned long)
+     (((t - FILE_TIME_UNIX_EPOCH) + (FILE_TIME_UNITS_PER_SECOND / 2))
+      / FILE_TIME_UNITS_PER_SECOND));
 }
 
 void
 unix_time_to_file_time (unsigned long ut, FILETIME * ft)
 {
-  double ud = ((((double) ut) * 10000000.) + ut_zero);
-  double udh = (floor (ud / 4294967296.));
-  (ft -> dwHighDateTime) = ((DWORD) udh);
-  (ft -> dwLowDateTime) = ((DWORD) (ud -(udh * 4294967296.)));
+  ULONGLONG t
+    = ((((ULONGLONG) ut) * FILE_TIME_UNITS_PER_SECOND) + FILE_TIME_UNIX_EPOCH);
+  (ft -> dwHighDateTime) = ((DWORD) (t >> 32));
+  (ft -> dwLowDateTime) = ((DWORD) t);
 }
 
 DEFINE_PRIMITIVE ("FILE-MODES", Prim_file_modes, 1, 1,
@@ -477,14 +460,18 @@ DEFINE_PRIMITIVE ("WIN32-DIRECTORY-READ", Prim_win32_directory_read, 1, 1,
 {
   PRIMITIVE_HEADER (1);
   {
-    WIN32_FIND_DATA info;
-    /* 69 is 2 words for pair, plus 68 words for string with maximum
-       length of 260 bytes including the terminating zero.  260 is the
-       current value of MAX_PATH at this time.  */
-    Primitive_GC_If_Needed (MAX_ATTRIBUTES_ALLOCATION + 69);
+    WIN32_FIND_DATAW info;
+    const char * name;
+    /* Room for the result first: reading moves to the next entry, so a
+       garbage collection after it, which restarts the primitive, would
+       lose this one.  A pair, the name and the attributes.  */
+    Primitive_GC_If_Needed
+      (2 + 1 + (STRING_LENGTH_TO_GC_LENGTH (NT_DIRECTORY_NAME_SIZE))
+       + MAX_ATTRIBUTES_ALLOCATION);
+    name = (win32_directory_read ((arg_directory_index (1)), (&info)));
     PRIMITIVE_RETURN
-      ((win32_directory_read ((arg_directory_index (1)), (&info)))
-       ? (cons ((char_pointer_to_string (info . cFileName)),
+      ((name != 0)
+       ? (cons ((char_pointer_to_string (name)),
 		(create_attributes_vector
 		 ((info . dwFileAttributes), 1, 0, 0,
 		  (& (info . ftLastAccessTime)),
