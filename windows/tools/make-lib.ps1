@@ -91,13 +91,17 @@ Get-ChildItem $Out -Recurse -Include 'Makefile', 'Makefile.in', '*.sh' |
   Remove-Item -Force
 
 # A runtime file is compiled here if it is new or differs from the
-# release's, and the runtime's package description names it.
+# release's, and the runtime's package description names it.  Line
+# endings do not count: a checkout may have CRLF (core.autocrlf).
+function Get-TextWithoutCR([string]$path) {
+  [System.IO.File]::ReadAllText($path).Replace("`r`n", "`n")
+}
 $pkg = Get-Content -Raw (Join-Path $root 'src\runtime\runtime.pkg')
 $changed = @(Get-ChildItem (Join-Path $root 'src\runtime\*.scm') | Where-Object {
   $released = Join-Path $dist "runtime\$($_.Name)"
   ($pkg -match ('"' + [regex]::Escape($_.BaseName) + '"')) -and
     (-not (Test-Path $released) -or
-     ((Get-FileHash $_.FullName).Hash -ne (Get-FileHash $released).Hash))
+     ((Get-TextWithoutCR $_.FullName) -cne (Get-TextWithoutCR $released)))
 } | ForEach-Object { $_.BaseName })
 "runtime files to compile: $($changed -join ' ')"
 foreach ($f in $changed) {
