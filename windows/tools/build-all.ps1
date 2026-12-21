@@ -78,7 +78,7 @@ $scmTarball = Get-Download $Downloads[1]
 $release = "mit-scheme-$MitVersion\src"
 Expand-Download $mitTarball "$release\lib\all.com" @(
   'machine', 'compiler.sf', 'compiler.cbf', 'compiler.pkg', 'make.bin', 'make.com' |
-    ForEach-Object { "$release/compiler/$_" })
+    ForEach-Object { "mit-scheme-$MitVersion/src/compiler/$_" })
 $scmutils = [IO.Path]::GetFileNameWithoutExtension([IO.Path]::GetFileNameWithoutExtension($scmTarball))
 Expand-Download $scmTarball "$scmutils\load.scm"
 'ok'
