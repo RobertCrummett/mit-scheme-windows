@@ -114,7 +114,11 @@ add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}"
   "${RESOURCES}")
 if(MSVC)
   # The manifest comes from mit-scheme.rc, not from the linker.
-  target_link_options(mit-scheme PRIVATE /MANIFEST:NO)
+  # Not marked compatible with CET shadow stacks: compiled Scheme code
+  # returns to addresses it pushed itself, not ones a call pushed, which
+  # a shadow stack would stop (where the processor and Windows enforce
+  # them for programs so marked).  GNU ld does not mark programs.
+  target_link_options(mit-scheme PRIVATE /MANIFEST:NO /CETCOMPAT:NO)
 endif()
 target_include_directories(mit-scheme PRIVATE
   "$<$<COMPILE_LANGUAGE:C>:${INCLUDES}>")
