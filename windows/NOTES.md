@@ -115,7 +115,10 @@ trampoline frame's address through a volatile, or MSVC deletes the
 stores.  A trap Scheme cannot recover from ends the process normally
 (console input belongs to the reader thread, so there is no question on
 standard input).  `MITSCHEME_TRAP_DEBUG=1` reports traps and Win32
-errors.
+errors.  The C stack is Windows' default 1 MB (Linux gives 8 MB), so C
+must not recurse down a list: `hash_object` (utils.c), behind `equal-hash`
+and scmutils' printing of every result, now loops along the cdrs, with
+the same values; a list of 50000 elements used to end the process.
 
 **Console** (`ntconsole.c`): a console program with `main`.  A thread
 reads standard input into a queue.  A console is put in VT mode with a

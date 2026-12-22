@@ -568,8 +568,22 @@ hash_object (SCHEME_OBJECT object)
 
     case TC_LIST:
     case TC_WEAK_CONS:
-      return (combine_hashes ((hash_object (PAIR_CAR (object))),
-			      (hash_object (PAIR_CDR (object)))));
+      {
+	/* combine_hashes (car, cdr) down the list, in a loop: recursion on
+	   the cdr overflowed the C stack (1 MB on Windows) for a list of
+	   50000 elements.  As combine_hashes is (a * 31) + b, the value is
+	   the same: 31 times the sum of the elements' hashes, plus the
+	   hash of the last cdr.  */
+	uint32_t sum = 0;
+	do
+	  {
+	    sum += (hash_object (PAIR_CAR (object)));
+	    object = (PAIR_CDR (object));
+	  }
+	while (((OBJECT_TYPE (object)) == TC_LIST)
+	       || ((OBJECT_TYPE (object)) == TC_WEAK_CONS));
+	return (combine_hashes (sum, (hash_object (object))));
+      }
 
     case TC_VECTOR:
       {
