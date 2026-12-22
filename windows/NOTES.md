@@ -21,11 +21,19 @@ The branch `windows` starts at upstream's tag `release-12.1`.
   Win32 layer (`nt*.c`, `prnt*.c`) brought to x86-64.
 - `src/runtime/` : the Win32 runtime files upstream removed in 2022
   (`ntprm.scm`, `dos-pathname.scm`, `ntgraph.scm`), brought up to 12.1,
-  and their entries in `runtime.pkg`.  Directory listing is Unix's
-  `unxdir.scm`.  One upstream bug fixed in `string.scm`:
-  `string-search-forward` (and `-backward`, `-all`) checked the start
-  index against the caller's optional end, so a start other than 0
-  failed without an end.
+  and their entries in `runtime.pkg` and `pathname.scm`.  Directory
+  listing is Unix's `unxdir.scm`.  Shared files changed:
+  - UTF-8 file names, command lines and environment variables (File
+    names, below): `string.scm` and the callers of those primitives
+    (`command-line`, `global`, `load`, `os-primitives`, `primitive-io`,
+    `rep`, `savres`, `sfile`, `socket`, `wrkdir`);
+  - `reader.scm` reads a byte-order mark as whitespace;
+  - `usrint.scm` tells messages which characters the console can show,
+    so a name in one is not escaped;
+  - one upstream bug fixed in `string.scm`: `string-search-forward`
+    (and `-backward`, `-all`) checked the start index against the
+    caller's optional end, so a start other than 0 failed without an
+    end.
 - `tests/check.scm` : leaves out `ffi/test-ffi` on Windows (no FFI).
 - `windows/build.cmd` : the one command a user runs.
 - `windows/microcode/` : the CMake build, Windows `config.h`, the
@@ -46,10 +54,10 @@ The branch `windows` starts at upstream's tag `release-12.1`.
 `tools/build-all.ps1`, which runs the step scripts below in turn, in one
 PowerShell process.  Each program they start (CMake, Scheme) goes
 through `Invoke-Program`, which writes its output to
-`build\logs\<name>.log` (`msvc-build`, `make-lib`, `runtime-band`,
-`all-band`, `scmutils-compile`, `mechanics-band`) and shows the log's end
-if it fails.  `common.ps1` holds what the steps share (versions, download
-hashes, toolchain detection, `Invoke-Program`).
+`build\logs\<name>.log` (`msvc-build` or `mingw-build`, `make-lib`,
+`runtime-band`, `all-band`, `scmutils-compile`, `mechanics-band`) and
+shows the log's end if it fails.  `common.ps1` holds what the steps share
+(versions, download hashes, toolchain detection, `Invoke-Program`).
 
 1. **microcode** (`build-microcode.ps1`): CMake and Ninja in `build\<toolchain>`.
    `auto` takes Visual Studio's compiler if vswhere finds one (no

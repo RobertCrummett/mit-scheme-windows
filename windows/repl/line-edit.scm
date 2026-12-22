@@ -15,9 +15,9 @@
 ;;; Ctrl-K/W/Y (kill/yank), Tab completes names (file names inside a
 ;;; string), Shift-Tab shows the parameters of the call being typed,
 ;;; Ctrl-R searches history, Ctrl-L clears the screen, Ctrl-D on an empty
-;;; line asks to exit.  Ctrl-C, Ctrl-G, Ctrl-U, Ctrl-B and Ctrl-X keep
-;;; their MIT meanings (the microcode takes them as interrupts before the
-;;; editor sees them).
+;;; line exits.  Ctrl-C, Ctrl-G, Ctrl-U, Ctrl-B and Ctrl-X are the
+;;; microcode's interrupt keys, which it takes before the editor sees them
+;;; (on Windows Ctrl-C is Ctrl-G; on Unix it asks what to do).
 ;;;
 ;;; Line breaks inside pasted or sent text (vim-slime sends LF) act like
 ;;; Enter, so sent code runs form by form; a line break typed on its own
@@ -26,9 +26,10 @@
 ;;; Colours: the prompt and the input are coloured as they are typed, and
 ;;; so are values and error messages (see "Colouring" below).  Colours and
 ;;; a few other settings come from repl-settings.scm in the user's folder
-;;; for MIT Scheme, %APPDATA%\MIT-Scheme (or the file named by
-;;; MITSCHEME_REPL_SETTINGS), which is Scheme and is read again at the next
-;;; prompt whenever it changes.  NO_COLOR turns colours off.
+;;; for MIT Scheme, %APPDATA%\MIT-Scheme on Windows and ~/.mit-scheme
+;;; elsewhere (or the file named by MITSCHEME_REPL_SETTINGS), which is
+;;; Scheme and is read again at the next prompt whenever it changes.
+;;; NO_COLOR turns colours off.
 ;;;
 ;;; Errors: by default an error prints its report and the same prompt comes
 ;;; back, as in Python; (error-levels #t) keeps MIT's "2 error>" levels.  An

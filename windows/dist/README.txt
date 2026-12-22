@@ -61,8 +61,9 @@ In a console, the REPL has a line editor:
   Tab              completes a name, or a file name inside a string;
                    Shift-Tab shows a procedure's parameters
   Ctrl-R           searches earlier inputs
-  Ctrl-C, Ctrl-G   interrupt, as in MIT Scheme (Ctrl-U: up a level)
-  Ctrl-D           on an empty line, offers to exit
+  Ctrl-C, Ctrl-G   stop what is running, back to the top level
+                   (Ctrl-U: up one level)
+  Ctrl-D           on an empty line, exits
 
 Input, values and errors are coloured (NO_COLOR=1 turns colours off).
 After an error the same prompt comes back, as in Python; for MIT
@@ -81,8 +82,8 @@ which is read again whenever it changes; for example:
 
 (line-editor #f) turns the editor off for the session, and setting the
 environment variable MITSCHEME_PLAIN_REPL=1 leaves it off altogether.
-Input that does not come from a console (a pipe, or Emacs) is never
-edited.
+Nothing is edited when input or output is not a console (a pipe, a
+file, or Emacs).
 
 
 Your own files
@@ -95,8 +96,8 @@ Your own files
 
 Files may be saved as UTF-8, with or without a byte-order mark.
 
-A file named scheme.ini in your home folder (C:\Users\<you>) is loaded
-when Scheme starts.
+A file named scheme.ini in your home folder (C:\Users\<you>, or %HOME%
+if that is set) is loaded when Scheme starts.
 
 
 Command line

@@ -1,5 +1,5 @@
-# Build MIT/GNU Scheme and scmutils for Windows, from source, and package
-# them.  windows\build.cmd runs this:
+# Build MIT/GNU Scheme and scmutils for Windows, and package them.
+# windows\build.cmd runs this:
 #
 #   build.cmd [-Toolchain auto|msvc|mingw]
 #
