@@ -60,22 +60,19 @@ Tchannel
 OS_open_append_file (const char * filename)
 {
   HANDLE hFile;
+  /* As O_APPEND on Unix: without FILE_WRITE_DATA every write goes at the
+     end of the file, and others may append at the same time (two REPLs
+     sharing a history file), so no write is lost or overwritten.  */
   STD_HANDLE_API_CALL
     (hFile,
      CreateFile, (filename,
-	          GENERIC_WRITE,
-		  FILE_SHARE_READ	/*sharing*/,
+	          (FILE_GENERIC_WRITE & ~FILE_WRITE_DATA),
+		  (FILE_SHARE_READ | FILE_SHARE_WRITE),
 		  0,			/*security*/
 		  OPEN_ALWAYS,
 		  FILE_ATTRIBUTE_NORMAL /*attributes&flags*/,
 		  0			/*Template*/
 		  ));
-  {
-    LARGE_INTEGER zero;
-    (zero . QuadPart) = 0;
-    if (!SetFilePointerEx (hFile, zero, 0, FILE_END))
-      NT_error_api_call ((GetLastError ()), apicall_SetFilePointer);
-  }
   return (NT_open_handle (hFile));
 }
 
