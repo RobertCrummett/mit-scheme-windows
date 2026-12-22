@@ -1399,11 +1399,10 @@
 		     ((or (= code 127) (= code 8))
 		      (if (> pt 0) (delete-range! (- pt 1) pt))
 		      #f)
-		     ((= code 1) (set! pt (line-start buf pt)) #f)
-		     ((= code 5) (set! pt (line-end buf pt)) #f)
-		     ((= code 6) (set! pt (min (string-length buf) (+ pt 1))) #f)
-		     ((= code 16) (do-key! 'up))
-		     ((= code 14) (do-key! 'down))
+		     ;; Ctrl-A, E, F, N, P and W, as in Emacs.
+		     ((assv code '((1 . home) (5 . end) (6 . right) (14 . down) (16 . up)
+				   (23 . backward-kill-word)))
+		      => (lambda (alias) (do-key! (cdr alias))))
 		     ((= code 4)
 		      (cond ((string=? buf "")
 			     (set-text! "(exit)" 6)
@@ -1414,7 +1413,6 @@
 			(set! kill (substring buf pt (if (= e pt) (min (+ e 1) (string-length buf)) e)))
 			(delete-range! pt (+ pt (string-length kill)))
 			#f))
-		     ((= code 23) (do-key! 'backward-kill-word))
 		     ((= code 25) (insert! kill) #f)
 		     ((= code 12)	;the lines above the input go to the scrollback
 		      (if (> cursor-row 0)

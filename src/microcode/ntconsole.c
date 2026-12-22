@@ -52,11 +52,6 @@ USA.
 #include "ostty.h"
 #include "ntconsole.h"
 
-extern int signal_keyboard_character_interrupt (int);
-extern unsigned char keyboard_interrupt_table [];
-
-#define NO_INTERRUPT_CHAR '0'
-
 static HANDLE in_handle = INVALID_HANDLE_VALUE;
 static HANDLE out_handle = INVALID_HANDLE_VALUE;
 static bool in_console_p = false;
@@ -194,13 +189,11 @@ deliver_input (const unsigned char * bytes, size_t n)
       while (scan < end)
 	{
 	  unsigned char c = (*scan);
-	  if ((c < 0x20)
-	      && ((keyboard_interrupt_table [c]) != NO_INTERRUPT_CHAR))
+	  if ((c < 0x20) && (NT_interrupt_char_p (c)))
 	    {
 	      if (scan > start)
 		queue_append (start, (scan - start));
-	      (void) signal_keyboard_character_interrupt (c);
-	      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+	      signal_keyboard_character_interrupt (c);
 	      start = (scan + 1);
 	    }
 	  scan += 1;
@@ -466,9 +459,7 @@ console_take (Tchannel channel, unsigned char * buffer, size_t n)
 static void
 wait_for_input (void)
 {
-  if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
-      == WAIT_FAILED)
-    NT_error_api_call ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
+  NT_wait_for_message ();
   NT_empty_message_queue ();
 }
 
@@ -599,12 +590,10 @@ console_control_handler (DWORD type)
   switch (type)
     {
     case CTRL_C_EVENT:
-      (void) signal_keyboard_character_interrupt ('\003');
-      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      signal_keyboard_character_interrupt ('\003');
       return (TRUE);
     case CTRL_BREAK_EVENT:
-      (void) signal_keyboard_character_interrupt (-2);
-      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
+      signal_keyboard_character_interrupt (-2);
       return (TRUE);
     default:
       return (FALSE);

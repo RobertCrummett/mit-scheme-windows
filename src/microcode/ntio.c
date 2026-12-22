@@ -736,6 +736,31 @@ OS_pause (bool blockp, bool ignore_status_change)
      : SELECT_INTERRUPT);
 }
 
+/* Waits for a message to Scheme's thread: input, an interrupt, a
+   window's event.  The polling timer (ntsig.c) posts one every 50 ms,
+   so the wait is never long.  */
+
+void
+NT_wait_for_message (void)
+{
+  if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
+      == WAIT_FAILED)
+    NT_error_api_call ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
+}
+
+/* What a select reports when no channel is ready.  */
+
+static int
+nothing_ready (void)
+{
+  return
+    ((pending_interrupts_p ())
+     ? SELECT_INTERRUPT
+     : (OS_process_any_status_change ())
+     ? SELECT_PROCESS_STATUS_CHANGE
+     : 0);
+}
+
 static int
 wait_on_multiple_objects (struct select_registry_s * r)
 {
@@ -746,13 +771,7 @@ wait_on_multiple_objects (struct select_registry_s * r)
 	if (result != 0)
 	  return (result);
       }
-      /* Block waiting for a message to arrive.  The asynchronous
-	 interrupt thread guarantees that a message will arrive in a
-	 reasonable amount of time.  */
-      if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
-	  == WAIT_FAILED)
-	NT_error_api_call
-	  ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
+      NT_wait_for_message ();
     }
 }
 
@@ -771,14 +790,7 @@ test_multiple_objects (struct select_registry_s * r)
       if (((r -> rmodes) [i]) != 0)
 	j += 1;
     }
-  return
-    ((j > 0)
-     ? j
-     : (pending_interrupts_p ())
-     ? SELECT_INTERRUPT
-     : (OS_process_any_status_change ())
-     ? SELECT_PROCESS_STATUS_CHANGE
-     : 0);
+  return ((j > 0) ? j : (nothing_ready ()));
 }
 
 int
@@ -800,13 +812,7 @@ wait_on_single_object (Tchannel channel, unsigned int qmode)
       if (result != 0)
 	return (result);
 
-      /* Block waiting for a message to arrive.  The asynchronous
-	 interrupt thread guarantees that a message will arrive in a
-	 reasonable amount of time.  */
-      if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
-	  == WAIT_FAILED)
-	NT_error_api_call
-	  ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
+      NT_wait_for_message ();
     }
 }
 
@@ -814,14 +820,7 @@ static int
 test_single_object (Tchannel channel, unsigned int qmode)
 {
   unsigned int rmode = (test_single_object_1 (channel, qmode));
-  return
-    ((rmode > 0)
-     ? rmode
-     : (pending_interrupts_p ())
-     ? SELECT_INTERRUPT
-     : (OS_process_any_status_change ())
-     ? SELECT_PROCESS_STATUS_CHANGE
-     : 0);
+  return ((rmode > 0) ? rmode : (nothing_ready ()));
 }
 
 

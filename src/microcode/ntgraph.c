@@ -143,9 +143,12 @@ picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
 	  (ih -> biPlanes) = 1;
 	  (ih -> biBitCount) = 24;
 	  (ih -> biCompression) = BI_RGB;
-	  if ((GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height),
-			  (ih + 1), ((BITMAPINFO *) ih), DIB_RGB_COLORS))
-	      == (w -> height))
+	  /* GetDIBits wants the bitmap out of any DC while it reads it.  */
+	  SelectObject ((w -> dc), (w -> initial_bitmap));
+	  int rows = (GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height),
+				 (ih + 1), ((BITMAPINFO *) ih), DIB_RGB_COLORS));
+	  SelectObject ((w -> dc), (w -> bitmap));
+	  if (rows == (w -> height))
 	    (*size_r) = size;
 	  else
 	    {

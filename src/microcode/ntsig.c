@@ -69,7 +69,7 @@ unblock_signals (void)
 #define TERMINATE_INTERRUPT_CHAR	'@'
 #define NO_INTERRUPT_CHAR		'0'
 
-#define KB_INT_TABLE_SIZE		((256) + 1)
+#define KB_INT_TABLE_SIZE		256
 
 /* Ctrl-Break arrives through the console's control handler, not as a
    character; its channel below has this placeholder, which is never
@@ -88,7 +88,7 @@ unblock_signals (void)
 #define INTERACTIVE_INTERRUPT_ENABLE	(0x10)
 #define TERMINATE_INTERRUPT_ENABLE	(0x20)
 
-unsigned char keyboard_interrupt_table[KB_INT_TABLE_SIZE];
+static unsigned char keyboard_interrupt_table[KB_INT_TABLE_SIZE];
 static unsigned char keyboard_interrupt_enables;
 
 void
@@ -109,8 +109,6 @@ OS_ctty_set_interrupt_enables (Tinterrupt_enables * mask)
 
 static cc_t int_chars[NUM_INT_CHANNELS];
 static cc_t int_handlers[NUM_INT_CHANNELS];
-
-int signal_keyboard_character_interrupt (int);
 
 static void
 update_interrupt_characters (void)
@@ -248,19 +246,23 @@ extern void tty_set_next_interrupt_char (cc_t);
 #define REQUEST_INTERRUPT_IF_ENABLED(mask) do				\
 {									\
   if (keyboard_interrupt_enables & (mask))				\
-  {									\
     tty_set_next_interrupt_char ((cc_t) interrupt_char);		\
-    interrupt_p = 1;							\
-  }									\
-  else									\
-    interrupt_p = 0;							\
 } while (0)
 
-/* Called by the console's threads: the reader with a character, the
-   control handler with -2 for Ctrl-Break.  Returns 1 if the character
-   requested an interrupt.  */
+/* Whether the console's reader takes C out of the input as an
+   interrupt character.  */
 
-int
+bool
+NT_interrupt_char_p (unsigned char c)
+{
+  return ((keyboard_interrupt_table[c]) != NO_INTERRUPT_CHAR);
+}
+
+/* Called by the console's threads: the reader with a character, the
+   control handler with -2 for Ctrl-Break.  Then wakes Scheme's thread,
+   which may be waiting for input.  */
+
+void
 signal_keyboard_character_interrupt (int c)
 {
   if (c == -2)
@@ -280,12 +282,11 @@ signal_keyboard_character_interrupt (int c)
       }
       tty_set_next_interrupt_char (CONTROL_G_INTERRUPT_CHAR);
     }
-    return (0);
   }
 
   else if ((c >= 0) && (c < KB_INT_TABLE_SIZE))
   {
-    int interrupt_p, interrupt_char;
+    int interrupt_char;
 
     interrupt_char = keyboard_interrupt_table[c];
 
@@ -309,9 +310,7 @@ signal_keyboard_character_interrupt (int c)
 
       case INTERACTIVE_INTERRUPT_CHAR:
 	/* Only if the runtime asks for it: print the choices.  */
-	interrupt_p
-	  = ((keyboard_interrupt_enables & INTERACTIVE_INTERRUPT_ENABLE) != 0);
-	if (interrupt_p)
+	if (keyboard_interrupt_enables & INTERACTIVE_INTERRUPT_ENABLE)
 	  write_stderr ("\nInterrupt choices are:\n"
 			"C-G interrupt:   ^G (abort to top level)\n"
 			"C-X interrupt:   ^X (abort)\n"
@@ -319,13 +318,9 @@ signal_keyboard_character_interrupt (int c)
 			"C-U interrupt:   ^U (up)\n"
 			"(exit) to exit Scheme\n");
 	break;
-
-      default:
-	interrupt_p = 0;
     }
-    return (interrupt_p);
   }
-  return (0);
+  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INPUT, 0, 0);
 }
 
 void
