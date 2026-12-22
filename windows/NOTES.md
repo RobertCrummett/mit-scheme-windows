@@ -258,10 +258,10 @@ scratch files.  `MITSCHEME_PLAIN_REPL=1` turns the line editor off.
 - **Changed `cmpauxmd/x86-64.m4`**: run `windows/microcode/gen-cmpauxmd.sh`
   (any m4), then `tools/gas-to-masm.py` for the `.asm`, then
   `check-masm.ps1`.
-- **Before publishing**: set `$SourceUrl` in `common.ps1` (the package's
-  README names it as the source; the build warns while it is empty),
-  link the releases page from `README.md` ("Download the zip"), and
-  build from a clean checkout so the README's commit is not `-dirty`.
+- **Before publishing**: link the releases page from `README.md`
+  ("Download the zip"), and build from a clean checkout, so that the
+  package's README, which names `$SourceUrl` (in `common.ps1`) and the
+  commit as its source, does not give a `-dirty` commit.
 
 ## Known gaps
 

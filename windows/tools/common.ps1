@@ -24,8 +24,8 @@ $Downloads = @(
 $PackageName = "mit-scheme-$MitVersion-windows-x86-64"
 
 # Where this port's source is published.  The package's README names it,
-# as the GPL asks; set it before making a release.
-$SourceUrl = ''
+# as the GPL asks.
+$SourceUrl = 'https://github.com/RobertCrummett/mit-scheme-windows'
 
 # Windows' own tar (bsdtar): a GNU tar found first on PATH, as in Git Bash
 # or MSYS2, takes C:\... for a remote host and cannot write zip files.
