@@ -71,6 +71,8 @@ This is MIT/GNU Scheme's source, from the `release-12.1` tag, with:
 - `windows/`: the build scripts, the REPL line editor, scmutils settings
   for Windows, and the maintainer's notes ([NOTES.md](windows/NOTES.md)).
 
+For Macs with Apple silicon, see [mit-scheme-macos](https://github.com/RobertCrummett/mit-scheme-macos).
+
 ## Licence
 
 MIT/GNU Scheme is free software under the GNU General Public License,
