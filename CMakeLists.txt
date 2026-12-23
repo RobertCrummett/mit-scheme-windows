@@ -184,3 +184,26 @@ add_custom_target(check
   COMMENT "Running MIT's tests (about a minute)"
   USES_TERMINAL
   VERBATIM)
+
+add_custom_target(smoke
+  COMMAND ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D SOURCE=${PROJECT_SOURCE_DIR}/tests/smoke
+    -D WORK=${CMAKE_BINARY_DIR}/smoke -P ${PROJECT_SOURCE_DIR}/cmake/smoke.cmake
+  DEPENDS mit-scheme mechanics
+  COMMENT "Running tests/smoke/smoke.scm with both programs"
+  USES_TERMINAL
+  VERBATIM)
+
+# Drives the programs in a pseudoconsole, optionally on a desktop of its
+# own, so that graphics windows open where no one sees them.
+add_executable(ptytest tools/ptytest.c)
+target_link_libraries(ptytest PRIVATE gdi32 user32)
+set_target_properties(ptytest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- The zip to publish ----
+
+add_custom_target(package
+  COMMAND ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D SOURCE=${PROJECT_SOURCE_DIR}
+    -D OUTPUT=${CMAKE_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/package.cmake
+  DEPENDS mit-scheme mechanics
+  COMMENT "Making the zip"
+  VERBATIM)

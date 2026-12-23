@@ -6,6 +6,8 @@
 # It fails if a test fails that is not in EXPECTED_FAILURES.  With the
 # environment variable TEST (e.g. runtime/test-string), just that test.
 
+cmake_minimum_required(VERSION 3.21)
+
 file(REMOVE_RECURSE "${WORK}")
 file(COPY "${SOURCE}/" DESTINATION "${WORK}")
 file(WRITE "${WORK}/run.scm" "(load \"check.scm\")\n")

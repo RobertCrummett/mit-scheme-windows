@@ -6,6 +6,8 @@
 # library, one to a line.
 #   cmake -D LIBRARY=<lib> -D OUTPUT=library.rc -P library-rc.cmake
 
+cmake_minimum_required(VERSION 3.21)
+
 set(files all.com mechanics.com scmutils-sources.fasl
   optiondb.scm runtime/optiondb.com)
 foreach(dir runtime sf compiler cref)

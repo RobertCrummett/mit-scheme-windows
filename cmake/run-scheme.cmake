@@ -11,6 +11,8 @@
 # that band must be given paths as /Users/..., which Windows takes as on
 # the current drive and the Unix runtime as absolute.
 
+cmake_minimum_required(VERSION 3.21)
+
 function(unix_path path out)
   string(REGEX REPLACE "^[A-Za-z]:" "" path "${path}")
   set(${out} "${path}" PARENT_SCOPE)

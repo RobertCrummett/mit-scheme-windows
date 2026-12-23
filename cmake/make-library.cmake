@@ -10,6 +10,8 @@
 # (*-w32.pkd).  MIT's Unix band compiles them, run by this microcode:
 # it is the only Scheme there is until the library exists.
 
+cmake_minimum_required(VERSION 3.21)
+
 set(subsystems cref sf star-parser compiler sos xml ssp ffi)
 
 file(REMOVE_RECURSE "${LIBRARY}")
