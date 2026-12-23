@@ -672,7 +672,8 @@ these rules:
 	       (loop (cdr path)))))))
 
 (define (library-directory-path)
-  (map pathname-as-directory
+  (map (lambda (directory)
+	 (pathname-as-directory (string-from-primitive directory)))
        (vector->list ((ucode-primitive microcode-library-path 0)))))
 
 (define known-host-types
