@@ -54,6 +54,10 @@ Things that are not obvious:
   tools/check-masm.ps1 proves them the same code. Never edit them by hand.
   Each names the .m4 by its SHA-256, and the build stops if the .m4
   differs.
+- **Build mistakes** (the wrong prompt, generator, compiler or folder)
+  stop the build at once with one line saying what to do: build.cmd
+  checks its tools, cmake/preflight.cmake checks before project(), and
+  CMakeLists.txt checks the compiler after it. Keep new ones so.
 - **Traps** go through a vectored exception handler (nttrap.c) that
   moves a fault on Scheme's thread to a trampoline running the recovery
   uxtrap.c has on Unix. MSVC links /CETCOMPAT:NO: compiled code returns

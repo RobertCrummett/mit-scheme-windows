@@ -31,7 +31,7 @@ or, from a Visual Studio developer prompt, `cmake --preset msvc` and
 `cmake --build --preset msvc`. The programs are in `build\msvc\bin`
 (`build\mingw\bin`). The first build downloads MIT's x86-64 release of
 Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
-there to build offline) and takes about a minute. Plain CMake works too,
+there to build offline) and takes a few minutes. Plain CMake works too,
 with any generator and configuration: `cmake -B build` and
 `cmake --build build` put the programs in `build\bin`.
 
@@ -45,7 +45,7 @@ Visual C++ is the better compiler here: MinGW's math library does not
 raise IEEE floating-point exceptions in some special cases (`log 0`,
 overflow in `exp`), and two tests fail for that reason. MinGW's GCC also
 cannot open files in a folder whose name has letters outside the ANSI
-code page (θ or 中, say; é is fine), so build with it elsewhere.
+code page (θ or 中, say; é is fine): the build stops and says so.
 
 ## What is where
 

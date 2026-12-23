@@ -22,10 +22,34 @@
 # Logs are in build\<toolchain>\logs.
 
 cmake_minimum_required(VERSION 3.21)
+include(cmake/preflight.cmake)
+if(PREFLIGHT_ERROR)
+  message(FATAL_ERROR "${PREFLIGHT_ERROR}")
+endif()
 project(mit-scheme VERSION 12.1 LANGUAGES C RC)
 
-if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "This builds for 64-bit Windows only.")
+if(NOT WIN32)
+  message(FATAL_ERROR "This builds Windows programs, and this CMake makes ${CMAKE_SYSTEM_NAME} ones: use .\\build.cmd, or a Windows CMake (in MSYS2, the mingw64 shell's).")
+endif()
+# Another compiler that CMake found first on PATH: clang, or a Cygwin gcc.
+if(NOT (MSVC AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    AND NOT (MINGW AND CMAKE_C_COMPILER_ID STREQUAL "GNU"))
+  message(FATAL_ERROR "This builds with Visual Studio's cl or MinGW-w64's gcc, not ${CMAKE_C_COMPILER}: use .\\build.cmd, or -DCMAKE_C_COMPILER=cl (or gcc) in a new build folder.")
+endif()
+# /std:c11 is new in Visual Studio 2019 16.8.
+if(MSVC AND MSVC_VERSION LESS 1928)
+  message(FATAL_ERROR "This needs Visual Studio 2019 16.8 or later, and cl is ${CMAKE_C_COMPILER_VERSION}: update Visual Studio, or use .\\build.cmd mingw.")
+endif()
+# A 32-bit or an ARM compiler (vcvars32, a 32-bit MinGW).
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8
+    OR (MSVC AND NOT CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64"))
+  if(CMAKE_C_COMPILER_ARCHITECTURE_ID)
+    set(kind ${CMAKE_C_COMPILER_ARCHITECTURE_ID})
+  else()
+    math(EXPR kind "8 * ${CMAKE_SIZEOF_VOID_P}")
+    set(kind ${kind}-bit)
+  endif()
+  message(FATAL_ERROR "This builds x64 programs only, and the C compiler makes ${kind} ones: use .\\build.cmd, a Visual Studio x64 prompt, or a 64-bit MinGW-w64 gcc.")
 endif()
 
 if(MSVC)
@@ -34,9 +58,10 @@ else()
   enable_language(ASM)
 endif()
 
-# One program, whatever the configuration asked for: Visual Studio builds
-# Debug unless told otherwise, and Ninja with no CMAKE_BUILD_TYPE builds
-# unoptimised.  Every configuration has the Release flags.
+# One program, whatever the configuration asked for: Visual Studio, and
+# Ninja with cl, build Debug unless told otherwise, and gcc with no
+# CMAKE_BUILD_TYPE builds unoptimised.  Every configuration has the
+# Release flags.
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
@@ -72,20 +97,33 @@ set(RELEASE "${BOOTSTRAP}/mit-scheme-12.1/src")
 
 if(NOT EXISTS "${DOWNLOADS}/${RELEASE_FILE}")
   message(NOTICE "Downloading ${RELEASE_URL}")
+  # (A proxy is taken from HTTPS_PROXY.)
   file(DOWNLOAD "${RELEASE_URL}" "${DOWNLOADS}/${RELEASE_FILE}.part"
-    EXPECTED_HASH SHA256=${RELEASE_SHA256} STATUS status)
+    INACTIVITY_TIMEOUT 60 STATUS status)
   list(GET status 0 code)
+  list(GET status 1 why)
+  string(REPLACE "\"" "" why "${why}")
+  if(code EQUAL 0)
+    file(SHA256 "${DOWNLOADS}/${RELEASE_FILE}.part" hash)
+    if(NOT hash STREQUAL RELEASE_SHA256)
+      set(code 1)
+      set(why "what came is not MIT's file")
+    endif()
+  endif()
   if(NOT code EQUAL 0)
     file(REMOVE "${DOWNLOADS}/${RELEASE_FILE}.part")
-    message(FATAL_ERROR "Could not download ${RELEASE_URL}: ${status}\n"
-      "To build without the internet, put that file in ${DOWNLOADS}.")
+    file(TO_NATIVE_PATH "${DOWNLOADS}" folder)
+    message(FATAL_ERROR "Could not download ${RELEASE_URL} (${why}).  "
+      "Download it in a browser into ${folder}, or, behind a proxy, set "
+      "HTTPS_PROXY.")
   endif()
   file(RENAME "${DOWNLOADS}/${RELEASE_FILE}.part" "${DOWNLOADS}/${RELEASE_FILE}")
 endif()
 if(NOT EXISTS "${BOOTSTRAP}/unpacked")
   file(SHA256 "${DOWNLOADS}/${RELEASE_FILE}" hash)
   if(NOT hash STREQUAL RELEASE_SHA256)
-    message(FATAL_ERROR "${DOWNLOADS}/${RELEASE_FILE} is not MIT's file; delete it to download it again.")
+    file(TO_NATIVE_PATH "${DOWNLOADS}/${RELEASE_FILE}" file)
+    message(FATAL_ERROR "${file} is not MIT's file, or not all of it: delete it, and the build downloads it again.")
   endif()
   message(NOTICE "Unpacking ${RELEASE_FILE}")
   file(REMOVE_RECURSE "${BOOTSTRAP}")
