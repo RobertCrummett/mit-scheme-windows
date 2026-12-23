@@ -12,10 +12,12 @@
 
 cmake_minimum_required(VERSION 3.21)
 
-set(subsystems cref sf star-parser compiler sos xml ssp ffi)
+# The subsystems the programs load; and *parser, only for its macros,
+# which the runtime's sources use (make-library.scm).
+set(subsystems cref sf compiler sos)
 
 file(REMOVE_RECURSE "${LIBRARY}")
-foreach(dir runtime ${subsystems} libraries)
+foreach(dir runtime star-parser ${subsystems} libraries)
   file(COPY "${RELEASE}/${dir}" DESTINATION "${LIBRARY}")
 endforeach()
 file(COPY "${RELEASE}/etc/optiondb.scm" DESTINATION "${LIBRARY}")

@@ -69,7 +69,7 @@ if(NOT EXISTS "${BOOTSTRAP}/unpacked")
   message(STATUS "Unpacking ${RELEASE_FILE}")
   file(REMOVE_RECURSE "${BOOTSTRAP}")
   set(parts lib/all.com etc/optiondb.scm runtime sf cref star-parser compiler
-    sos xml ssp ffi libraries)
+    sos libraries)
   list(TRANSFORM parts PREPEND "mit-scheme-12.1/src/")
   # Windows cannot make the tarball's symbolic links without privileges,
   # so CMake skips them (quietly here); the compiler's are made as copies.

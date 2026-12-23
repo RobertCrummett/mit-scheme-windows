@@ -787,8 +787,6 @@ USA.
 	  bind-cell-contents!
 	  cd
 	  constant-procedure
-	  edit
-	  edwin
 	  emergency-exit		;(scheme process-context)
 	  environment-link-name
 	  ephemeron-broken?		;(srfi 124)
@@ -845,7 +843,6 @@ USA.
 	  primitive-procedure-arity
 	  primitive-procedure-documentation
 	  pwd
-	  spawn-edwin
 	  suspend
 	  (reference-barrier identity-procedure) ;(srfi 124)
 	  remove-hook-from-list

@@ -14,8 +14,8 @@ foreach(dir runtime sf compiler cref)
   file(GLOB_RECURSE bci RELATIVE "${LIBRARY}" "${LIBRARY}/${dir}/*.bci")
   list(APPEND files ${bci})
 endforeach()
-# The load options that are not in the bands.
-foreach(dir star-parser sos xml ssp ffi)
+# The load option that is not in the bands.
+foreach(dir sos)
   file(GLOB option RELATIVE "${LIBRARY}" "${LIBRARY}/${dir}/load.scm"
     "${LIBRARY}/${dir}/make.scm" "${LIBRARY}/${dir}/*-w32.pkd"
     "${LIBRARY}/${dir}/*.com")
