@@ -110,10 +110,15 @@ Scripts and the command line
 A script prints only what it writes, and exits with the code it gives
 to (exit n), 0 at its end, or 1 after an error, which it reports on the
 error output.  A first line like "#!/usr/bin/env mit-scheme" is ignored.
-Options for Scheme come before the file:
+The options for memory and the library come before the file:
+
+  mechanics.exe --heap 200000 file.scm    more memory, in blocks of
+                                          1024 words
+
+The other options are for the REPL, without a file.  An option Scheme
+does not know is an error (exit code 1).
 
   mit-scheme.exe --help          the options
-  mechanics.exe --heap 200000    more memory, in blocks of 1024 words
   mechanics.exe --load file.scm  load a file, then the REPL
   mit-scheme.exe --eval "(display 42)"
   mit-scheme.exe --quiet < in    no banner, prompts or values: for input

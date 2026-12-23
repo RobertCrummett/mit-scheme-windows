@@ -50,35 +50,18 @@ USA.
 (define (process-command-line)
   (let ((after-parsing-actions '()))
 
-    (define (process-keyword command-line unused)
+    (define (process-keyword command-line)
       (if (pair? command-line)
-	  (let ((keyword (car command-line)))
-	    (if (option-keyword? keyword)
-		(let ((parser (find-keyword-parser keyword)))
-		  (if parser
-		      (receive (next tail-action) (parser command-line)
-			(if tail-action
-			    (set! after-parsing-actions
-				  (cons tail-action after-parsing-actions)))
-			(process-keyword next unused))
-		      (find-next-keyword command-line unused)))
-		(begin
-		  (warn "Invalid keyword:" keyword)
-		  (find-next-keyword command-line unused))))
-	  (done unused)))
-
-    (define (find-next-keyword command-line unused)
-      (let ((unused (cons (car command-line) unused))
-	    (command-line (cdr command-line)))
-	(if (pair? command-line)
-	    (if (option-keyword? (car command-line))
-		(process-keyword command-line unused)
-		(find-next-keyword command-line unused))
-	    (done unused))))
-
-    (define (done unused)
-      (if (pair? unused)
-	  (warn "Unhandled command line options:" (reverse unused))))
+	  (let* ((keyword (car command-line))
+		 (parser (and (option-keyword? keyword)
+			      (find-keyword-parser keyword))))
+	    (if (not parser)
+		(command-line-error keyword))
+	    (receive (next tail-action) (parser command-line)
+	      (if tail-action
+		  (set! after-parsing-actions
+			(cons tail-action after-parsing-actions)))
+	      (process-keyword next)))))
 
     (set! *command-line-arguments* '())
     (let ((unused
@@ -90,12 +73,36 @@ USA.
 	    (set! *command-line-arguments* (cdr unused))
 	    (run-script (car unused)))
 	  (parameterize ((param:load-init-file? #t))
-	    (process-keyword unused '())
+	    (process-keyword unused)
 	    (for-each (lambda (act) (act))
 		      (reverse after-parsing-actions))
 	    (if (and (param:load-init-file?)
 		     (not (nearest-cmdl/batch-mode?)))
 		(load-init-file)))))))
+
+;;; An option that neither the microcode nor the runtime knows, or a
+;;; file after the options, is an error, so that a mistyped option does
+;;; not start a REPL that waits for input instead of running a script.
+(define (command-line-error argument)
+  (let ((port (console-error-port)))
+    (fresh-line port)
+    (if (option-keyword? argument)
+	(begin
+	  (write-string ";Unknown option: " port)
+	  (write-string argument port)
+	  (newline port)
+	  (write-string
+	   ";(Options for the microcode, such as --heap and --quiet, come first.)"
+	   port))
+	(begin
+	  (write-string ";Unexpected argument: " port)
+	  (write-string argument port)
+	  (newline port)
+	  (write-string ";(A file to run comes before Scheme's other options.)"
+			port)))
+    (newline port)
+    (flush-output port)
+    (exit 1)))
 
 ;;; mit-scheme FILE ARG ...: run FILE, whose (command-line-arguments)
 ;;; are the ARGs, and exit: with code 1 after an error, which goes to
