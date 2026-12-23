@@ -53,6 +53,18 @@ Things that are not obvious:
   compiler cannot see; a MinGW build with `-flto -Werror=lto-type-mismatch`
   finds them.
 - **The C stack is 1 MB**: C must not recurse down a list.
-- Tests and experiments: set MITSCHEME_REPL_HISTORY, MITSCHEME_REPL_SETTINGS
-  and APPDATA to scratch files; open graphics windows only on a private
-  desktop (`ptytest -d name`, target ptytest).
+
+Running things without disturbing the machine's user:
+
+- Low priority: `start /b /low /wait cmd /c build.cmd ...` from cmd (`/b`:
+  no new console window); in PowerShell
+  `(Get-Process -Id $PID).PriorityClass = 'Idle'` before the build (child
+  processes inherit it); in a POSIX shell `nice`.
+- No windows: plots open real windows. Run anything that draws on a
+  desktop of its own: `build\<tc>\ptytest.exe -d NAME SCRIPT PROGRAM ARGS`
+  (target `ptytest`; its first comment explains SCRIPT, and `capture`
+  saves a window's picture). `smoke` and `check` open no windows.
+- Scratch state: the REPL keeps history and settings in
+  `%APPDATA%\MIT-Scheme`; point MITSCHEME_REPL_HISTORY,
+  MITSCHEME_REPL_SETTINGS and APPDATA at scratch files in tests.
+  MITSCHEME_PLAIN_REPL=1 turns the line editor off.
