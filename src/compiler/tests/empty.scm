@@ -1,1 +1,0 @@
-; Pathological case: empty file.

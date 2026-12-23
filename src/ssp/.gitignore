@@ -1,6 +1,0 @@
-# LIARC build products
-/*.c
-/*.o
-/ssp-init.h
-/ssp.a
-/ssp.so

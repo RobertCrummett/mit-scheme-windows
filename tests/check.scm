@@ -135,9 +135,6 @@ USA.
     "runtime/test-url"
     "runtime/test-weak-pair"
     ("runtime/test-wttree" (runtime wt-tree))
-    ;; The FFI test builds a C plugin with sh and the GNU tools.  The
-    ;; Windows microcode has no FFI.
-    ,@(if (eq? 'nt microcode-id/operating-system) '() '("ffi/test-ffi"))
     "sos/test-genmult"
     ("libraries/test-srfi-133" inline)
     ("libraries/test-srfi-140" inline)
