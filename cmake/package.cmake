@@ -15,11 +15,11 @@ set(SOURCE_URL "https://github.com/RobertCrummett/mit-scheme-windows")
 if(commit)
   string(APPEND SOURCE_URL " (commit ${commit})")
 endif()
-file(READ "${SOURCE}/cmake/package-README.txt" readme)
+file(READ "${SOURCE}/src/package-README.txt" readme)
 string(REPLACE "@SOURCE@" "${SOURCE_URL}" readme "${readme}")
 file(WRITE "${dir}/README.txt" "${readme}")
 file(COPY_FILE "${SOURCE}/COPYING" "${dir}/COPYING.txt")
-file(COPY_FILE "${SOURCE}/scmutils/COPYING" "${dir}/COPYING-scmutils.txt")
+file(COPY_FILE "${SOURCE}/src/scmutils/COPYING" "${dir}/COPYING-scmutils.txt")
 file(REMOVE "${OUTPUT}/${name}.zip")
 execute_process(
   COMMAND ${CMAKE_COMMAND} -E tar cf "${name}.zip" --format=zip "${name}"

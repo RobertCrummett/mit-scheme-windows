@@ -13,7 +13,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # The subsystems the programs load; and *parser, only for its macros,
-# which the runtime's sources use (make-library.scm).
+# which the runtime's sources use (src/bands/make-library.scm).
 set(subsystems cref sf compiler sos)
 
 file(REMOVE_RECURSE "${LIBRARY}")
@@ -24,8 +24,8 @@ file(COPY "${RELEASE}/etc/optiondb.scm" DESTINATION "${LIBRARY}")
 
 # The runtime files to compile: those the package description names that
 # the release lacks or has otherwise (line endings aside).
-file(READ "${SOURCE}/runtime/runtime.pkg" pkg)
-file(GLOB sources "${SOURCE}/runtime/*.scm")
+file(READ "${SOURCE}/src/runtime/runtime.pkg" pkg)
+file(GLOB sources "${SOURCE}/src/runtime/*.scm")
 set(changed)
 foreach(path IN LISTS sources)
   get_filename_component(name "${path}" NAME_WE)
@@ -49,7 +49,7 @@ foreach(path IN LISTS sources)
   endforeach()
   file(COPY "${path}" DESTINATION "${LIBRARY}/runtime")
 endforeach()
-file(COPY "${SOURCE}/runtime/runtime.pkg" DESTINATION "${LIBRARY}/runtime")
+file(COPY "${SOURCE}/src/runtime/runtime.pkg" DESTINATION "${LIBRARY}/runtime")
 list(JOIN changed " " list)
 message(STATUS "Runtime files to compile: ${list}")
 
@@ -60,7 +60,7 @@ set(quoted ${subsystems})
 list(TRANSFORM quoted PREPEND "\"")
 list(TRANSFORM quoted APPEND "\"")
 list(JOIN quoted " " SUBSYSTEMS)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/make-library.scm"
+configure_file("${SOURCE}/src/bands/make-library.scm"
   "${LIBRARY}/make-library.scm" @ONLY)
 
 set(PROGRAM "${PROGRAM}")

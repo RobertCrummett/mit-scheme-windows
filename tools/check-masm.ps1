@@ -1,4 +1,4 @@
-# Check that microcode/cmpauxmd/x86-64.asm (MASM) is the same code as
+# Check that src/microcode/cmpauxmd/x86-64.asm (MASM) is the same code as
 # x86-64.s (GNU as), after gas-to-masm.py has translated one into the
 # other.  Needs both toolchains: MinGW-w64 (gcc, ld, objdump) on PATH
 # and Visual Studio's ml64 (found with vswhere).
@@ -14,7 +14,7 @@
 # every label public.
 $ErrorActionPreference = 'Stop'
 $Work = Join-Path $env:TEMP 'mit-scheme-check-masm'
-$here = Join-Path $PSScriptRoot '..\microcode\cmpauxmd' | Resolve-Path
+$here = Join-Path $PSScriptRoot '..\src\microcode\cmpauxmd' | Resolve-Path
 $s = Join-Path $here 'x86-64.s'
 $asm = Join-Path $here 'x86-64.asm'
 New-Item -ItemType Directory -Force $Work | Out-Null

@@ -8,7 +8,7 @@
 # (timings), package (the zip to publish).
 #
 # The steps, each in build\<toolchain>:
-#   microcode.exe   the C program (microcode/);
+#   microcode.exe   the C program (src/microcode/);
 #   bootstrap/      MIT's x86-64 release, downloaded once: its compiled
 #                   Scheme code, and a Unix band that compiles this
 #                   repository's runtime files for Windows;
@@ -36,7 +36,7 @@ set(LIB_DIR "${CMAKE_BINARY_DIR}/lib")
 set(LOG_DIR "${CMAKE_BINARY_DIR}/logs")
 file(MAKE_DIRECTORY "${LOG_DIR}")
 
-add_subdirectory(microcode)
+add_subdirectory(src/microcode)
 
 # ---- Stage 0: MIT's release ----
 
@@ -94,7 +94,7 @@ endif()
 set(RUN_SCHEME ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR})
 set(SCHEME_STEP ${PROJECT_SOURCE_DIR}/cmake/run-scheme.cmake)
 
-file(GLOB RUNTIME_SOURCES CONFIGURE_DEPENDS runtime/*.scm runtime/*.pkg)
+file(GLOB RUNTIME_SOURCES CONFIGURE_DEPENDS src/runtime/*.scm src/runtime/*.pkg)
 add_custom_command(
   OUTPUT "${LIB_DIR}/library.stamp"
   COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode>
@@ -106,51 +106,51 @@ add_custom_command(
   # The library and bands depend on the microcode that makes them: on
   # the format of what it saves, and on how its primitives behave.
   DEPENDS microcode ${RUNTIME_SOURCES} cmake/make-library.cmake
-    cmake/make-library.scm cmake/run-scheme.cmake
+    src/bands/make-library.scm cmake/run-scheme.cmake
   COMMENT "Making the Scheme library (MIT's release compiles the runtime files)"
   VERBATIM)
 
 add_custom_command(
   OUTPUT "${LIB_DIR}/runtime.com"
   COMMAND ${RUN_SCHEME} -D FASL=make.com -D DIRECTORY=${LIB_DIR}/runtime
-    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/runtime-band.scm
+    -D INPUT=${PROJECT_SOURCE_DIR}/src/bands/runtime-band.scm
     -D LOG=${LOG_DIR}/runtime-band.log -P ${SCHEME_STEP}
-  DEPENDS "${LIB_DIR}/library.stamp" cmake/runtime-band.scm
+  DEPENDS "${LIB_DIR}/library.stamp" src/bands/runtime-band.scm
   COMMENT "Making runtime.com (the cold load of the runtime)"
   VERBATIM)
 
-file(GLOB REPL_SOURCES CONFIGURE_DEPENDS repl/*.scm)
+file(GLOB REPL_SOURCES CONFIGURE_DEPENDS src/repl/*.scm)
 add_custom_command(
   OUTPUT "${LIB_DIR}/all.com"
   COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_BINARY_DIR}/repl"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/repl"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/repl"
     "${CMAKE_BINARY_DIR}/repl"
   COMMAND ${RUN_SCHEME} -D BAND=runtime.com -D DIRECTORY=${LIB_DIR}
-    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/all-band.scm -D LOG=${LOG_DIR}/all-band.log -P ${SCHEME_STEP}
-  DEPENDS "${LIB_DIR}/runtime.com" ${REPL_SOURCES} cmake/all-band.scm
+    -D INPUT=${PROJECT_SOURCE_DIR}/src/bands/all-band.scm -D LOG=${LOG_DIR}/all-band.log -P ${SCHEME_STEP}
+  DEPENDS "${LIB_DIR}/runtime.com" ${REPL_SOURCES} src/bands/all-band.scm
   COMMENT "Making all.com (with the compiler and the line editor)"
   VERBATIM)
 
-file(GLOB_RECURSE SCMUTILS_SOURCES CONFIGURE_DEPENDS scmutils/*)
+file(GLOB_RECURSE SCMUTILS_SOURCES CONFIGURE_DEPENDS src/scmutils/*)
 add_custom_command(
   OUTPUT "${LIB_DIR}/scmutils.stamp"
   COMMAND ${CMAKE_COMMAND} -E rm -rf "${LIB_DIR}/scmutils"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/scmutils"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/scmutils"
     "${LIB_DIR}/scmutils"
   COMMAND ${RUN_SCHEME} -D BAND=all.com -D BATCH=1 -D DIRECTORY=${LIB_DIR}/scmutils
-    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/scmutils-compile.scm
+    -D INPUT=${PROJECT_SOURCE_DIR}/src/bands/scmutils-compile.scm
     -D LOG=${LOG_DIR}/scmutils-compile.log -P ${SCHEME_STEP}
   COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/scmutils.stamp"
-  DEPENDS "${LIB_DIR}/all.com" ${SCMUTILS_SOURCES} cmake/scmutils-compile.scm
+  DEPENDS "${LIB_DIR}/all.com" ${SCMUTILS_SOURCES} src/bands/scmutils-compile.scm
   COMMENT "Compiling scmutils"
   VERBATIM)
 
 add_custom_command(
   OUTPUT "${LIB_DIR}/mechanics.com" "${LIB_DIR}/scmutils-sources.fasl"
   COMMAND ${RUN_SCHEME} -D BAND=all.com -D BATCH=1 -D DIRECTORY=${LIB_DIR}/scmutils
-    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/mechanics-band.scm
+    -D INPUT=${PROJECT_SOURCE_DIR}/src/bands/mechanics-band.scm
     -D LOG=${LOG_DIR}/mechanics-band.log -P ${SCHEME_STEP}
-  DEPENDS "${LIB_DIR}/scmutils.stamp" cmake/mechanics-band.scm
+  DEPENDS "${LIB_DIR}/scmutils.stamp" src/bands/mechanics-band.scm
   COMMENT "Making mechanics.com (with scmutils)"
   VERBATIM)
 

@@ -16,7 +16,7 @@ Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
 - scmutils' graphics open ordinary windows, with the mouse, and
   `show-expression` prints the book's notation.
 
-The zip's [README](cmake/package-README.txt) has examples and details.
+The zip's [README](src/package-README.txt) has examples and details.
 
 ## Building
 
@@ -45,14 +45,17 @@ overflow in `exp`), and two tests fail for that reason.
 
 ## What is where
 
-    CMakeLists.txt   the build: microcode, Scheme library, bands, programs
-    cmake/           the build's steps (the Scheme ones are .scm files)
-    microcode/       the C program (MIT's, with the Windows layer nt*.c)
-    runtime/         MIT's runtime, with the Windows files restored
-    repl/            the REPL's line editor
-    scmutils/        scmutils 20230902 as MIT released it, and windows.scm
+    build.cmd        the build, for cmd or PowerShell
+    CMakeLists.txt   the same with CMake: microcode, library, bands, programs
+    cmake/           the build's steps, as CMake scripts
+    src/microcode/   the C program (MIT's, with the Windows layer nt*.c)
+    src/runtime/     MIT's runtime, with the Windows files restored
+    src/repl/        the REPL's line editor
+    src/scmutils/    scmutils 20230902 as MIT released it, and windows.scm
+    src/bands/       the Scheme that makes the bands
     tests/           MIT's tests, smoke/ and bench/
     tools/           the assembler translation and a console test driver
+    build\msvc\bin   the programs (build\mingw\bin with MinGW)
 
 The compiler, sf and the other subsystems are taken compiled from MIT's
 release, whose band also compiles this repository's runtime for Windows.
@@ -63,5 +66,5 @@ For Macs with Apple silicon, see [mit-scheme-macos](https://github.com/RobertCru
 
 MIT/GNU Scheme is free software under the GNU General Public License,
 version 2 or later ([COPYING](COPYING)), as is scmutils
-([scmutils/COPYING](scmutils/COPYING)). This port is not affiliated with
+([src/scmutils/COPYING](src/scmutils/COPYING)). This port is not affiliated with
 MIT or the GNU Project.

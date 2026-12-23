@@ -3,7 +3,7 @@
 #   microcode.exe       the bare program, which the build runs;
 #   bin/mechanics.exe   the same, named so that it starts scmutils (with
 #                       the bands in mit-scheme.exe beside it);
-#   bin/mit-scheme.exe  the same with the bands built in (../CMakeLists.txt).
+#   bin/mit-scheme.exe  the same with the bands built in (../../CMakeLists.txt).
 
 set(GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
@@ -87,10 +87,10 @@ endif()
 # A program of the microcode's objects, with the manifest and the
 # version information (mit-scheme.rc).
 function(add_microcode_program target)
-  set(rc "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.rc")
+  set(rc "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mit-scheme.rc")
   add_executable(${target} $<TARGET_OBJECTS:microcode-objects> ${rc})
   set_property(SOURCE ${rc} TARGET_DIRECTORY ${target} APPEND PROPERTY
-    OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.manifest")
+    OBJECT_DEPENDS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mit-scheme.manifest")
   target_link_libraries(${target} PRIVATE
     ws2_32 user32 gdi32 bcrypt ole32 comdlg32 windowscodecs)
   if(MSVC)

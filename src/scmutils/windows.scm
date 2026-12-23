@@ -22,7 +22,7 @@
 ;;; (source 'name) shows the definitions of NAME in scmutils' sources,
 ;;; each as written, with its file and line.  Code commented out with
 ;;; #| ... |# is passed over.  The build keeps the sources' text in the
-;;; library, in scmutils-sources.fasl (cmake/mechanics-band.scm), read
+;;; library, in scmutils-sources.fasl (src/bands/mechanics-band.scm), read
 ;;; at the first use.
 (define source
   (let ((texts #f))			;((file-name . text) ...)

@@ -8,4 +8,4 @@
 *.bat text eol=crlf
 
 # Read by people in Notepad, in the package.
-cmake/package-README.txt text eol=crlf
+src/package-README.txt text eol=crlf

@@ -1,5 +1,5 @@
 # Write library.rc, the resource script that builds the library into
-# mit-scheme.exe (microcode/ntembed.c): the bands, the debugging
+# mit-scheme.exe (src/microcode/ntembed.c): the bands, the debugging
 # information of the code in them, scmutils' sources and the load
 # options.  Resource k
 # is the k-th file named in the resource LIBRARY, a list of paths in the

@@ -1,6 +1,6 @@
 ; The x86-64 assembly interface for MASM (ml64), translated
 ; from cmpauxmd/x86-64.s by tools/gas-to-masm.py:
-; do not edit.  See microcode/cmpauxmd/x86-64.m4.
+; do not edit.  See src/microcode/cmpauxmd/x86-64.m4.
 
 option casemap:none
 
