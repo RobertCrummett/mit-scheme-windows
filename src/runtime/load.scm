@@ -120,8 +120,8 @@ USA.
     (declare (ignore loader notifier))
     (if pathname* #t #f)))
 
-(define (choose-load-method pathname)
-  (let ((pathname (merge-pathnames pathname)))
+(define (choose-load-method name)
+  (let ((pathname (merge-pathnames name)))
     (receive (pathname* loader notifier) (choose-fasload-method pathname)
       (if pathname*
 	  (values pathname*
@@ -130,9 +130,24 @@ USA.
 	  (let ((pathname* (loadable-source-pathname pathname)))
 	    (if pathname*
 		(values pathname*
-			(wrap-loader pathname* (source-loader pathname*))
+			(wrap-loader pathname*
+				     (source-loader pathname*
+						    (name-as-given name
+								   pathname*)))
 			(loading-notifier pathname*))
 		(values #f #f #f)))))))
+
+;;; How messages show the file PATHNAME*, found for NAME: as NAME was
+;;; written, with ".scm" if that was added, since pathnames are in lower
+;;; case on Windows.
+(define (name-as-given name pathname*)
+  (if (string? name)
+      (let ((type (pathname-type pathname*)))
+	(if (and (string? type)
+		 (not (pathname-type name)))
+	    (string-append name "." type)
+	    name))
+      (->namestring (enough-pathname pathname*))))
 
 (define (loadable-source-pathname pathname)
   (cond ((file-regular? pathname) pathname)
@@ -151,48 +166,35 @@ USA.
 	  (eval-r7rs-scode-file scode pathname)
 	  (extended-scode-eval scode environment)))))
 
-(define (source-loader pathname)
+(define (source-loader pathname name)
   (lambda (environment purify?)
     (declare (ignore purify?))
-    (let ((source (read-r7rs-source pathname)))
-      (if source
-	  (eval-r7rs-source source)
-	  (call-with-input-file pathname
-	    (lambda (port)
-	      (let ((where (cons pathname 1)))
-		(parameterize ((param:load-location where))
+    (let ((where (cons name #f)))
+      (parameterize ((param:load-location where))
+	(let ((source (read-r7rs-source pathname)))
+	  (if source
+	      (eval-r7rs-source source)
+	      (call-with-input-file pathname
+		(lambda (port)
 		  (let loop ((value unspecific))
-		    (skip-blanks port)
-		    (set-cdr! where
-			      (let ((line (input-port/line port)))
-				(and line (+ line 1))))
+		    (set-cdr! where #f)	;no line for a mistake in reading
 		    (let ((sexp (read port)))
 		      (if (eof-object? sexp)
 			  value
-			  (loop (repl-eval sexp environment)))))))))))))
+			  (begin
+			    (set-cdr! where
+				      (let ((line (datum-line port)))
+					(and line (+ line 1))))
+			    (loop (repl-eval sexp environment))))))))))))))
 
 ;;; The source file being loaded and the line where its form being
-;;; evaluated starts, (pathname . line) (line #f if unknown), or #f: for
+;;; evaluated starts, (name . line) (line #f if unknown), or #f: for
 ;;; error messages.
 (define (current-load-location)
   (param:load-location))
 
 (define-deferred param:load-location
   (make-unsettable-parameter #f))
-
-;;; Past spaces and ; comments, so that the next form's line is known.
-(define (skip-blanks port)
-  (let ((char (peek-char port)))
-    (cond ((eof-object? char) unspecific)
-	  ((char-whitespace? char)
-	   (read-char port)
-	   (skip-blanks port))
-	  ((char=? char #\;)
-	   (let skip-line ()
-	     (let ((char (read-char port)))
-	       (if (not (or (eof-object? char) (char=? char #\newline)))
-		   (skip-line))))
-	   (skip-blanks port)))))
 
 (define (wrap-loader pathname loader)
   (lambda (environment purify?)

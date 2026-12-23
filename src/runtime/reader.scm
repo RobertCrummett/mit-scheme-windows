@@ -101,6 +101,7 @@ USA.
 
 (define (dispatch db ctx)
   (let* ((position ((db-get-position db)))
+	 (line (and (top-level-ctx? ctx) ((db-input-line db))))
 	 (char (%read-char db)))
     (if (eof-object? char)
 	char
@@ -108,8 +109,16 @@ USA.
 	  (cond ((eq? object continue-reading) (dispatch db ctx))
 		((eq? object restart-reading) object)
 		(else
+		 (if line
+		     (set-port-property! (db-port db) 'datum-line line))
 		 (record-object-position! position object db)
 		 object))))))
+
+;;; The line (from 0) where the datum READ last returned from PORT
+;;; starts, past any comments before it; #f if unknown.  For load's error
+;;; messages, "file.scm:12: ...".
+(define (datum-line port)
+  (port-property port 'datum-line #f))
 
 ;; Causes the dispatch to be re-run.
 ;; Used to discard things like whitespace and comments.

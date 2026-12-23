@@ -67,6 +67,7 @@ USA.
 ;;; Before the banner (runtime/savres.scm): --help and --version print
 ;;; and exit, and so does a mistake in the options, with one line.
 (define (check-command-line)
+  (set! *command-line-arguments* '())	;for --args
   (let ((unused (unused-command-line)))
     (set! checked-command-line unused)
     (if (not (script-command-line? unused))
@@ -166,25 +167,49 @@ USA.
   ((ucode-primitive set-batch-mode! 1) #t)
   (exit code))
 
-;;; mit-scheme FILE ARG ...: load FILE, then exit.  An error ends it with
-;;; one line, "FILE:LINE: message".  (To debug, mit-scheme --load FILE.)
+;;; mit-scheme FILE ARG ...: load FILE, then exit.  An error or an abort
+;;; (as when the stack overflows) ends it with one line, "FILE:LINE:
+;;; message", and status 1.  (To debug, mit-scheme --load FILE.)
 (define (run-script filename)
   (run-in-nearest-repl
    (lambda (repl)
-     (parameterize ((param:running-script? #t)
-		    (param:suppress-loading-message? #t))
-       (load filename (repl/environment repl)))
+     (let ((abort
+	    (call-with-current-continuation
+	      (lambda (k)
+		(parameterize ((param:script-abort k)
+			       (param:suppress-loading-message? #t))
+		  (load filename (repl/environment repl)))
+		#f))))
+       (if abort
+	   (begin
+	     (set-interrupt-enables! interrupt-mask/all)
+	     (write-one-line (car abort)
+			     (lambda (port) (write-string (cdr abort) port)))
+	     (exit-quietly 1))))
      (exit))))
 
-(define-deferred param:running-script?
+;;; While a script runs, where an abort goes: a procedure of
+;;; (location . message).
+(define-deferred param:script-abort
   (make-unsettable-parameter #f))
+
+;;; Called by a REPL's abort restart (rep.scm), before it acts: in a
+;;; script, leave the load, with the message, to exit.  (The REPL would go
+;;; on reading the console.)
+(define (exit-if-script-aborts message)
+  (let ((abort (param:script-abort)))
+    (if abort
+	(abort
+	 (cons (let ((where (current-load-location)))
+		 (and where (cons (car where) (cdr where))))
+	       (if (string? message) message "Abort!"))))))
 
 ;;; An error that no handler took (scmutils' default handlers have had
 ;;; their turn), where there is no REPL to show it to: in a script, exit 1;
 ;;; in batch mode (--quiet) with input that isn't typed, as from a pipe,
 ;;; exit 14.  Either way, one line.  Called by standard-error-handler.
 (define (exit-if-batch-error condition)
-  (cond ((param:running-script?)
+  (cond ((param:script-abort)
 	 (report-error condition)
 	 (exit-quietly 1))
 	((and (nearest-cmdl/batch-mode?)
@@ -198,50 +223,58 @@ USA.
    (string-append (program-name) ": out of memory; try a larger --heap.")
    'gc-out-of-space))
 
-;;; One line for an error, to the console's error port: "FILE:LINE: message"
-;;; while a source file loads, or else "mit-scheme: message".
+;;; One line for an error: "FILE:LINE: message" while a source file loads,
+;;; or else "mit-scheme: message".
 (define (report-error condition)
-  (let ((console (console-i/o-port)))	;its output first, ended
+  (let ((where (current-load-location)))
+    (write-one-line
+     where
+     (lambda (port)
+       (if (and (not where)
+		(eq? condition-type:file-operation-error
+		     (condition/type condition)))
+	   ;; mit-scheme: can't find nosuch.scm: file does not exist.
+	   (let ((filename (access-condition condition 'filename))
+		 (reason (access-condition condition 'reason)))
+	     (write-string "can't " port)
+	     (write-string (access-condition condition 'verb) port)
+	     (write-string " " port)
+	     (write-string (if (string? filename)
+			       filename	;as written
+			       (->namestring (enough-pathname filename)))
+			   port)
+	     (write-string ": " port)
+	     (write-string (if (string? reason)
+			       reason
+			       (string-append "no such "
+					      (access-condition condition
+								'noun)))
+			   port)
+	     (write-string "." port))
+	   (write-condition-report condition port))
+       (write-string (condition-hint condition) port)))))
+
+;;; To the console's error port, after the console's output: "FILE:LINE: "
+;;; for WHERE, (file . line) from current-load-location, or else
+;;; "mit-scheme: ", then what WRITE-MESSAGE writes, and a newline.
+(define (write-one-line where write-message)
+  (let ((console (console-i/o-port)))
     (let ((column (output-port/column console)))
       (if (and column (> column 0))
 	  (newline console)))
     (flush-output console))
-  (let ((port (console-error-port))
-	(where (current-load-location)))
+  (let ((port (console-error-port)))
     (fresh-line port)
     (if where
 	(begin
-	  (write-string (->namestring (enough-pathname (car where))) port)
+	  (write-string (car where) port)
 	  (if (cdr where)
 	      (begin
 		(write-string ":" port)
-		(write (cdr where) port)))
-	  (write-string ": " port)
-	  (write-condition-report condition port))
-	(begin
-	  (write-string (program-name) port)
-	  (write-string ": " port)
-	  (if (eq? condition-type:file-operation-error
-		   (condition/type condition))
-	      ;; mit-scheme: can't find nosuch.scm: file does not exist.
-	      (let ((reason (access-condition condition 'reason)))
-		(write-string "can't " port)
-		(write-string (access-condition condition 'verb) port)
-		(write-string " " port)
-		(write-string (->namestring
-			       (enough-pathname
-				(access-condition condition 'filename)))
-			      port)
-		(write-string ": " port)
-		(write-string (if (string? reason)
-				  reason
-				  (string-append "no such "
-						 (access-condition condition
-								   'noun)))
-			      port)
-		(write-string "." port))
-	      (write-condition-report condition port))))
-    (write-string (condition-hint condition) port)
+		(write (cdr where) port))))
+	(write-string (program-name) port))
+    (write-string ": " port)
+    (write-message port)
     (newline port)
     (flush-output port)))
 

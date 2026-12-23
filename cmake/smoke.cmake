@@ -52,7 +52,14 @@ function(message_check program arguments input code expected)
 endfunction()
 
 file(WRITE "${WORK}/notaband.com" "This is not a band.\n")
-file(COPY "${SOURCE}/error.scm" "${SOURCE}/unbound.scm" DESTINATION "${WORK}")
+foreach(file error unbound lines deep attributes)
+  file(COPY "${SOURCE}/${file}.scm" DESTINATION "${WORK}")
+endforeach()
+# A script's name as given: drive, capitals and spaces kept.
+file(MAKE_DIRECTORY "${WORK}/Sub Dir")
+file(COPY_FILE "${SOURCE}/error.scm" "${WORK}/Sub Dir/Error Case.scm")
+file(TO_NATIVE_PATH "${WORK}/Sub Dir/Error Case.scm" typed)
+string(REGEX REPLACE "([][+.*()^$?|\\])" "\\\\\\1" typed-regex "${typed}")
 set(car-error "The object 1, passed as the first argument to car, is not the correct type\\.")
 
 # The command line
@@ -86,6 +93,13 @@ message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
 message_check(mit-scheme "nosuch.scm" - 1
   "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
 message_check(mit-scheme "error.scm" - 1 "error\\.scm:5: ${car-error}\n")
+message_check(mit-scheme "\"${typed}\"" - 1 "${typed-regex}:5: ${car-error}\n")
+message_check(mit-scheme "lines.scm" - 1 "lines\\.scm:9: ${car-error}\n")
+message_check(mit-scheme "attributes.scm" - 0 "#t")
+message_check(mit-scheme "deep.scm" - 1
+  "deep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
+message_check(mit-scheme "--quiet --args a b --eval \"(begin (display (command-line-arguments)) (exit))\"" "(exit 7)\n" 0
+  "\\(a b\\)")
 message_check(mechanics "unbound.scm" - 1
   "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
 message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14

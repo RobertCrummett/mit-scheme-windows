@@ -3664,7 +3664,8 @@ USA.
   (export (runtime garbage-collector)
 	  out-of-memory-exit)
   (export (runtime rep)
-	  did-you-mean)
+	  did-you-mean
+	  exit-if-script-aborts)
   (export (runtime save/restore)
 	  check-command-line))
 
@@ -4004,6 +4005,8 @@ USA.
 	  define-bracketed-reader-method)
   (export (runtime input-port)
 	  read-top-level)
+  (export (runtime load)
+	  datum-line)
   (export (runtime swank)
 	  get-param:reader-fold-case?)
   (export (runtime printer)

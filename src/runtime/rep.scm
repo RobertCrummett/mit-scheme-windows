@@ -190,6 +190,7 @@ USA.
 			(number->string (cmdl/level cmdl))
 			".")
 	 (lambda (#!optional message)
+	   (exit-if-script-aborts message)
 	   (continuation
 	    (cmdl-message/append
 	     (cmdl-message/active
