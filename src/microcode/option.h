@@ -40,8 +40,7 @@ extern bool option_emacs_subprocess;
 extern bool option_force_interactive;
 extern bool option_disable_core_dump;
 extern bool option_batch_mode;
-extern bool option_show_help;
-extern bool option_show_version;
+extern const char * program_name (void);
 #ifdef __APPLE__
   extern bool option_macosx_application;
 #endif

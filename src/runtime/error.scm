@@ -611,6 +611,7 @@ USA.
 	(fluid-let ((standard-error-hook #!default))
 	  (parameterize ((param:standard-error-hook #f))
 	    (hook condition)))))
+  (exit-if-batch-error condition)
   (repl/start (push-repl 'inherit condition '() "error>")))
 
 (define (standard-warning-handler condition)

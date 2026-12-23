@@ -130,14 +130,16 @@ USA.
 	 ((ucode-primitive string-length 1) gc-boot-death-message))
 	((ucode-primitive exit-with-value 1) #x14))
       (abort->nearest
-       (cmdl-message/append
-	(cmdl-message/strings "Aborting!: out of memory")
-	;; Clean up whatever possible to avoid a reoccurrence.
-	(cmdl-message/active
-	 (if (nearest-cmdl/batch-mode?)
-	     (lambda (port)
-	       (newline port)
-	       (exit 'gc-out-of-space))
+       (if (nearest-cmdl/batch-mode?)
+	   ;; No REPL to go back to: one line, and exit.
+	   (cmdl-message/active
+	    (lambda (port)
+	      port
+	      (out-of-memory-exit)))
+	   (cmdl-message/append
+	    (cmdl-message/strings "Aborting!: out of memory")
+	    ;; Clean up whatever possible to avoid a reoccurrence.
+	    (cmdl-message/active
 	     (lambda (port)
 	       port
 	       (with-gc-notification! #t gc-clean))))))))

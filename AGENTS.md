@@ -3,7 +3,7 @@
 Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
 
     build.cmd [msvc|mingw]            everything, into build\<toolchain>
-    build.cmd msvc smoke              both programs on tests\smoke\smoke.scm (seconds)
+    build.cmd msvc smoke              both programs on tests\smoke, and every error message (seconds)
     build.cmd msvc check              MIT's tests (1 min); TEST=runtime/test-string for one
     build.cmd msvc bench              timings (1 min; its plot on a private desktop)
     build.cmd msvc package            the zip
@@ -63,6 +63,14 @@ Things that are not obvious:
   compiler cannot see; a MinGW build with `-flto -Werror=lto-type-mismatch`
   finds them.
 - **The C stack is 1 MB**: C must not recurse down a list.
+- **Messages.** A mistake on the command line or at startup is one line
+  on stderr, `mit-scheme: what is wrong`, with a non-zero exit and no
+  banner or goodbye: the microcode's are in option.c, the runtime's in
+  command-line.scm, which checks the options before the banner (printed
+  by identify-world in savres.scm; the C code prints none). A script's
+  error is `file:line: message` (load.scm notes each form's line), and
+  so is an error with --quiet and piped input. Scheme shows no message
+  boxes. `smoke` checks each message: change the two together.
 
 Running things without disturbing the machine's user:
 

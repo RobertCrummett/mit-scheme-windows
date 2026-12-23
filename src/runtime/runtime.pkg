@@ -3599,6 +3599,8 @@ USA.
 (define-package (runtime load)
   (files "load")
   (parent (runtime))
+  (export (runtime command-line)
+	  current-load-location)
   (export deprecated ()
 	  load/loading?
 	  load/suppress-loading-message?)
@@ -3653,9 +3655,18 @@ USA.
 	  argument-command-line-parser
 	  command-line			;(scheme process-context)
 	  command-line-arguments
+	  help
 	  scheme-program-name
 	  set-command-line-parser!
-	  simple-command-line-parser))
+	  simple-command-line-parser)
+  (export (runtime error-handler)
+	  exit-if-batch-error)
+  (export (runtime garbage-collector)
+	  out-of-memory-exit)
+  (export (runtime rep)
+	  did-you-mean)
+  (export (runtime save/restore)
+	  check-command-line))
 
 (define-package (runtime microcode-errors)
   (files "microcode-errors")
@@ -4205,6 +4216,8 @@ USA.
 	  test-for-io-on-channel
 	  test-for-io-on-descriptor
 	  with-channel-blocking)
+  (export (runtime command-line)
+	  tty-input-channel)
   (export (runtime console-i/o-port)
 	  tty-input-channel
 	  tty-output-channel
@@ -4519,6 +4532,8 @@ USA.
 	  disk-restore
 	  disk-save
 	  identify-world)
+  (export (runtime command-line)
+	  subsystem-summary)
   (export (runtime gc-daemons)
 	  *within-restore-window?*)
   (export (runtime user-interface)

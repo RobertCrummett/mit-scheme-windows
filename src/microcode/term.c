@@ -182,10 +182,12 @@ termination_normal (const int value)
   termination_suffix (TERM_HALT, value, false);
 }
 
+/* At startup, after a message of what is wrong (option.c).  */
+
 void
 termination_init_error (void)
 {
-  termination_prefix (TERM_EXIT);
+  outf_flush_fatal ();
   termination_suffix (TERM_EXIT, 1, true);
 }
 
@@ -229,14 +231,7 @@ void
 termination_gc_out_of_space (void)
 {
   termination_prefix (TERM_GC_OUT_OF_SPACE);
-  outf_fatal ("You are out of space at the end of a garbage collection!\n");
-  outf_fatal
-    ("Free = %#" PRIxPTR "; heap_alloc_limit = %#" PRIxPTR "; heap_end = %#" PRIxPTR "\n",
-     ((uintptr_t) Free),
-     ((uintptr_t) heap_alloc_limit),
-     ((uintptr_t) heap_end));
-  outf_fatal ("# words needed = %" PRIuPTR "; # words available = %" PRIuPTR "\n",
-	      gc_space_needed, HEAP_AVAILABLE);
+  outf_fatal ("%s: out of memory; try a larger --heap.\n", (program_name ()));
   termination_suffix_trace (TERM_GC_OUT_OF_SPACE);
 }
 

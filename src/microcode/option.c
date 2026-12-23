@@ -107,8 +107,6 @@ bool option_emacs_subprocess;
 bool option_force_interactive;
 bool option_disable_core_dump;
 bool option_batch_mode;
-bool option_show_version;
-bool option_show_help;
 #ifdef __APPLE__
   bool option_macosx_application;
 #endif
@@ -143,92 +141,6 @@ uintptr_t option_stack_size;
 #  define DEFAULT_STD_BAND "all.com"
 #endif
 
-void
-print_help (void)
-{
-  outf_fatal ("Usage: mit-scheme --OPTION ARG ... --OPTION ARG ...\n\
-\n\
-This machine accepts the following command-line options.  The options\n\
-may appear in any order, but they must all appear before any options\n\
-for the band.\n\
-\n\
---library PATH\n\
-  Sets the library search path to PATH.  This is a colon-separated\n\
-  list of directories that is searched to find various library files,\n\
-  such as bands.  If this option is not given, the value of the\n\
-  environment variable MITSCHEME_LIBRARY_PATH is used; if that isn't\n\
-  defined, \"%s\" is used.\n\
-\n\
---band FILENAME\n\
-  Specifies the initial band to be loaded.  Searches for FILENAME in\n\
-  the working directory and the library directories.  If this option\n\
-  is not given, the environment variable MITSCHEME_BAND is used, or\n\
-  if that is not defined, \"%s\".\n\
-  If this option is not given, the working directory is not searched.\n\
-\n\
---fasl FILENAME\n\
-  Specifies that a cold load should be performed, using FILENAME as\n\
-  the initial file to be loaded.  If this option isn't given, a normal\n\
-  load is performed instead.  This option may not be used together\n\
-  with the \"--band\" option.\n\
-\n\
---heap BLOCKS\n\
-  Specifies the size of the heap in 1024-word blocks.  Overrides any\n\
-  default.\n\
-\n\
---constant BLOCKS\n\
-  Specifies the size of constant space in 1024-word blocks.  Overrides\n\
-  any default.\n\
-\n\
---stack BLOCKS\n\
-  Specifies the size of the stack in 1024-word blocks.  Overrides any\n\
-  default.\n\
-\n\
---option-summary\n\
-  Causes Scheme to write option values to standard error.\n\
-\n\
---help\n\
-  Causes Scheme to report the available command line options.\n\
-\n\
---version\n\
-  Causes Scheme to report versions and copyrights, then exit.\n\
-\n\
---batch-mode, --quiet, --silent\n\
-  Suppresses the startup report of versions and copyrights, and the\n\
-  valediction.\n\
-\n\
---emacs\n\
-  Specifies that Scheme is running as a subprocess of GNU Emacs.\n\
-  This option is automatically supplied by GNU Emacs, and should not\n\
-  be given under other circumstances.\n\
-\n\
---interactive\n\
-  If this option isn't specified, and Scheme's standard I/O is not a\n\
-  terminal, Scheme will detach itself from its controlling terminal.\n\
-  This will prevent it from getting signals sent to the process group\n\
-  of that terminal.  If this option is specified, Scheme will not\n\
-  detach itself from the controlling terminal.\n\
-\n\
---nocore\n\
-  Specifies that Scheme should not generate a core dump under any\n\
-  circumstances.\n\
-"
-#ifdef __APPLE__
-"\n\
---macosx-application\n\
-  Specifies that Scheme is running as a Mac OS X application.\n\
-  This option is automatically supplied when the application is\n\
-  launched from an icon, and should not be given under other\n\
-  circumstances.\n\
-"
-#endif /* __APPLE__ */
-"\n\
---prepend-library DIRNAME\n\
-  Adds DIRNAME to the front of the library search path.  This option\n\
-  takes one value and can be specified once.\n",
-              DEFAULT_LIBRARY_PATH, DEFAULT_STD_BAND);
-}
-
 #ifndef DEFAULT_HEAP_SIZE
 #  if SIZEOF_UINTPTR_T == 8
 #    define DEFAULT_HEAP_SIZE 16384
@@ -236,6 +148,37 @@ for the band.\n\
 #    define DEFAULT_HEAP_SIZE 3072
 #  endif
 #endif
+
+/* The least --heap (in blocks) with which the REPL starts and can
+   recover from running out of memory.  */
+#define MINIMUM_HEAP_SIZE 100
+
+static int string_compare_ci (const char *, const char *);
+
+/* The program's name for messages: "mit-scheme" or "mechanics", not the
+   whole path of the .exe.  */
+
+const char *
+program_name (void)
+{
+  static char name [64];
+  const char * start = scheme_program_name;
+  const char * scan;
+  size_t n;
+  if (start == 0)
+    return ("mit-scheme");
+  for (scan = start; ((*scan) != '\0'); scan += 1)
+    if (((*scan) == '/') || ((*scan) == '\\') || ((*scan) == ':'))
+      start = (scan + 1);
+  n = (strlen (start));
+  if ((n > 4) && ((string_compare_ci ((start + n - 4), ".exe")) == 0))
+    n -= 4;
+  if ((n == 0) || (n >= (sizeof (name))))
+    return ("mit-scheme");
+  memcpy (name, start, n);
+  (name[n]) = '\0';
+  return (name);
+}
 
 #ifndef HEAP_SIZE_VARIABLE
 #  define HEAP_SIZE_VARIABLE "MITSCHEME_HEAP_SIZE"
@@ -448,8 +391,8 @@ parse_options (int argc, const char ** argv)
 		  }
 		else
 		  {
-		    outf_fatal ("%s: option --%s requires an argument.\n",
-				scheme_program_name, option);
+		    outf_fatal ("%s: --%s needs a value (see %s --help).\n",
+				(program_name ()), option, (program_name ()));
 		    termination_init_error ();
 		  }
 	      }
@@ -468,11 +411,6 @@ parse_options (int argc, const char ** argv)
 	}
     }
   obstack_free ((&scratch_obstack), descriptors);
-  /* Pass --version and --help through to the band, sort of. */
-  if (strncmp ("--version", scan_argv[-1], 9) == 0)
-    scan_argv--;
-  if (strncmp ("--help", scan_argv[-1], 6) == 0)
-    scan_argv--;
 
   option_saved_argc = argc;
   option_saved_argv = argv;
@@ -489,7 +427,6 @@ parse_standard_options (int argc, const char ** argv)
   option_argument ("emacs", false, (&option_emacs_subprocess));
   option_argument ("fasl", true, (&option_fasl_file));
   option_argument ("heap", true, (&option_raw_heap));
-  option_argument ("help", false, (&option_show_help));
   option_argument ("interactive", false, (&option_force_interactive));
   option_argument ("library", true, (&option_raw_library));
 #ifdef __APPLE__
@@ -501,7 +438,6 @@ parse_standard_options (int argc, const char ** argv)
   option_argument ("quiet", false, (&option_batch_mode));
   option_argument ("silent", false, (&option_batch_mode));
   option_argument ("stack", true, (&option_raw_stack));
-  option_argument ("version", false, (&option_show_version));
 
   /* These are deprecated: */
   option_argument ("compiler", false, 0);
@@ -538,8 +474,8 @@ standard_numeric_option (const char * option,
       uintptr_t n = (strtoumax (optval, (&end), 0));;
       if ((end == optval) || ((*end) != '\0'))
 	{
-	  outf_fatal ("%s: illegal argument for option --%s: %s\n",
-		      scheme_program_name, option, optval);
+	  outf_fatal ("%s: --%s %s: not a number.\n",
+		      (program_name ()), option, optval);
 	  termination_init_error ();
 	}
       return (n);
@@ -553,9 +489,8 @@ standard_numeric_option (const char * option,
 	  uintptr_t n = (strtoumax (t, (&end), 0));;
 	  if ((end == t) || ((*end) != '\0'))
 	    {
-	      outf_fatal
-		("%s: illegal value for environment variable %s: %s\n",
-		 scheme_program_name, variable, t);
+	      outf_fatal ("%s: %s=%s: not a number.\n",
+			  (program_name ()), variable, t);
 	      termination_init_error ();
 	    }
 	  return (n);
@@ -737,23 +672,14 @@ search_path_for_file (const char * option,
     return (filename);
   else
     {
-      const char ** scan_path = option_library_path;
-      outf_fatal ("%s: can't find a readable %s",
-		  scheme_program_name,
-		  (default_p ? "default" : "file"));
-      if (option != 0)
-	outf_fatal (" for option --%s", option);
-      outf_fatal (".\n");
-      outf_fatal ("\tsearched for file %s in these directories:\n", filename);
-      if (!default_p)
-	outf_fatal ("\t.\n");
-      while (1)
-	{
-	  const char * element = (*scan_path++);
-	  if (element == 0)
-	    break;
-	  outf_fatal ("\t%s\n", element);
-	}
+      if (option == 0)
+	outf_fatal ("%s: can't find %s.\n", (program_name ()), filename);
+      else if (default_p)
+	outf_fatal ("%s: can't find %s, the default for --%s.\n",
+		    (program_name ()), filename, option);
+      else
+	outf_fatal ("%s: --%s %s: no such file.\n",
+		    (program_name ()), option, filename);
       termination_init_error ();
       /*NOTREACHED*/
       return (0);
@@ -775,8 +701,8 @@ standard_filename_option (const char * option,
 	{
 	  if (fail_p)
 	    {
-	      outf_fatal ("%s: can't read file %s for option --%s.\n",
-			  scheme_program_name, optval, option);
+	      outf_fatal ("%s: --%s %s: can't read the file.\n",
+			  (program_name ()), option, optval);
 	      termination_init_error ();
 	    }
 	  return (string_copy (optval));
@@ -791,8 +717,8 @@ standard_filename_option (const char * option,
       {
 	if ((! (FILE_READABLE (filename))) && fail_p)
 	  {
-	    outf_fatal ("%s: can't read default file %s for option --%s.\n",
-			scheme_program_name, filename, option);
+	    outf_fatal ("%s: can't read %s, the default for --%s.\n",
+			(program_name ()), filename, option);
 	    termination_init_error ();
 	  }
 	return (string_copy (filename));
@@ -805,14 +731,16 @@ standard_filename_option (const char * option,
 static void
 conflicting_options (const char * option1, const char * option2)
 {
-  outf_fatal ("%s: can't specify both options --%s and --%s.\n",
-	      scheme_program_name, option1, option2);
+  outf_fatal ("%s: --%s and --%s can't be used together.\n",
+	      (program_name ()), option1, option2);
   termination_init_error ();
 }
 
 #define SCHEME_WORDS_TO_BLOCKS(n) (((n) + 1023) / 1024)
 
-static int
+/* The sizes of the band in FILENAME, or a reason it won't load.  */
+
+static const char *
 read_band_sizes (const char * filename,
 		 uintptr_t * constant_size,
 		 uintptr_t * heap_size)
@@ -822,20 +750,19 @@ read_band_sizes (const char * filename,
   bool ok;
 
   if (!open_fasl_input_file (filename, (&handle)))
-    return (0);
+    return ("can't open the file");
   ok = (read_fasl_header ((&h), handle));
   if (! ((close_fasl_input_file (handle)) && ok))
-    return (0);
-  if ((check_fasl_version (&h)) != FASL_FILE_FINE)
-    return (0);
-  if ((check_fasl_cc_version ((&h),
-			      COMPILER_INTERFACE_VERSION,
-			      COMPILER_PROCESSOR_TYPE))
-      != FASL_FILE_FINE)
-    return (0);
+    return ("not a band (a .com file made by disk-save)");
+  if (((check_fasl_version (&h)) != FASL_FILE_FINE)
+      || ((check_fasl_cc_version ((&h),
+				  COMPILER_INTERFACE_VERSION,
+				  COMPILER_PROCESSOR_TYPE))
+	  != FASL_FILE_FINE))
+    return ("a band for another version of MIT/GNU Scheme");
   (*constant_size) = (SCHEME_WORDS_TO_BLOCKS (FASLHDR_CONSTANT_SIZE (&h)));
   (*heap_size) = (SCHEME_WORDS_TO_BLOCKS (FASLHDR_HEAP_SIZE (&h)));
-  return (1);
+  return (0);
 }
 
 static void
@@ -952,8 +879,8 @@ read_command_line_options (int argc, const char ** argv)
       if (!FILE_READABLE (option_fasl_file))
 	{
 	  /* Kludge; FILE_READABLE doesn't work right for this case.  */
-	  outf_fatal ("%s: can't read option file: --fasl %s\n",
-		   scheme_program_name, option_fasl_file);
+	  outf_fatal ("%s: --fasl %s: can't read the file.\n",
+		      (program_name ()), option_fasl_file);
 	  termination_init_error ();
 	}
 #endif
@@ -984,16 +911,38 @@ read_command_line_options (int argc, const char ** argv)
 				     true));
     }
   if (option_band_file != 0)
-    band_sizes_valid
-      = (read_band_sizes (option_band_file,
-			  (&band_constant_size),
-			  (&band_heap_size)));
+    {
+      const char * problem
+	= (read_band_sizes (option_band_file,
+			    (&band_constant_size),
+			    (&band_heap_size)));
+      if (problem != 0)
+	{
+	  outf_fatal ("%s: %s: %s.\n",
+		      (program_name ()), option_band_file, problem);
+	  termination_init_error ();
+	}
+      band_sizes_valid = true;
+    }
 
+  /* --heap is the room beyond the band's own objects.  With too little,
+     the REPL can't start: it runs out of memory over and over.  */
   option_heap_size
     = (standard_numeric_option ("heap",
 				option_raw_heap,
 				HEAP_SIZE_VARIABLE,
 				DEFAULT_HEAP_SIZE));
+  if (band_sizes_valid && (option_heap_size < MINIMUM_HEAP_SIZE))
+    {
+      if (option_raw_heap != 0)
+	outf_fatal ("%s: --heap %s is too small; use at least %d, or leave it out.\n",
+		    (program_name ()), option_raw_heap, MINIMUM_HEAP_SIZE);
+      else
+	outf_fatal ("%s: %s=%s is too small; use at least %d.\n",
+		    (program_name ()), HEAP_SIZE_VARIABLE,
+		    (getenv (HEAP_SIZE_VARIABLE)), MINIMUM_HEAP_SIZE);
+      termination_init_error ();
+    }
   if (band_sizes_valid)
     option_heap_size += band_heap_size;
   else if ((option_fasl_file != 0)
@@ -1011,16 +960,6 @@ read_command_line_options (int argc, const char ** argv)
 				option_raw_stack,
 				STACK_SIZE_VARIABLE,
 				DEFAULT_STACK_SIZE));
-  if (option_show_version)
-    {
-      outf_console ("%s\n", PACKAGE_STRING);
-      outf_flush_console ();
-    }
-  if (option_show_help)
-    {
-      option_batch_mode = true;
-      print_help ();
-    }
   if (option_summary)
     describe_options ();
 }

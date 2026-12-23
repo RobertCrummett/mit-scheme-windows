@@ -1,5 +1,6 @@
 # The smoke target: tests/smoke/smoke.scm run as a script by both
-# programs, in a scratch folder (a few seconds).
+# programs, then the messages for mistakes, in a scratch folder (a few
+# seconds).
 #   cmake -D BIN=<bin> -D SOURCE=<tests/smoke> -D WORK=<dir> -P smoke.cmake
 
 cmake_minimum_required(VERSION 3.21)
@@ -24,3 +25,72 @@ foreach(run "mit-scheme;plain" "mechanics;mechanics")
   endif()
   message("${program}: ${n} checks passed")
 endforeach()
+
+# Mistakes: each gives the program's exit code and all its output (a
+# regular expression; output to the console's error port included).
+#   message(<program> "<arguments>" <stdin text or -> <exit code> <output>)
+set(checked 0)
+function(message_check program arguments input code expected)
+  separate_arguments(arguments WINDOWS_COMMAND "${arguments}")
+  set(input_file)
+  if(NOT input STREQUAL "-")
+    file(WRITE "${WORK}/input.scm" "${input}")
+    set(input_file INPUT_FILE "${WORK}/input.scm")
+  endif()
+  execute_process(
+    COMMAND "${BIN}/${program}.exe" ${arguments}
+    WORKING_DIRECTORY "${WORK}"
+    ${input_file}
+    OUTPUT_VARIABLE output ERROR_VARIABLE output
+    RESULT_VARIABLE result)
+  string(REPLACE "\r\n" "\n" output "${output}")
+  if(NOT result STREQUAL "${code}" OR NOT output MATCHES "^${expected}$")
+    message(FATAL_ERROR "${program} ${arguments}: exit ${result} (wanted ${code}), and the output\n${output}\ndoesn't match\n${expected}")
+  endif()
+  math(EXPR n "${checked} + 1")
+  set(checked ${n} PARENT_SCOPE)
+endfunction()
+
+file(WRITE "${WORK}/notaband.com" "This is not a band.\n")
+file(COPY "${SOURCE}/error.scm" "${SOURCE}/unbound.scm" DESTINATION "${WORK}")
+set(car-error "The object 1, passed as the first argument to car, is not the correct type\\.")
+
+# The command line
+message_check(mit-scheme "--no-init" - 1
+  "mit-scheme: unknown option --no-init; did you mean --no-init-file\\? \\(see mit-scheme --help\\)\n")
+message_check(mechanics "--hepa 100" - 1
+  "mechanics: unknown option --hepa; did you mean --heap\\? \\(see mechanics --help\\)\n")
+message_check(mit-scheme "--load error.scm --heap 100" - 1
+  "mit-scheme: --heap must come before --load \\(see mit-scheme --help\\)\n")
+message_check(mit-scheme "--no-init-file error.scm" - 1
+  "mit-scheme: unexpected argument error.scm \\(a file to run comes first; see mit-scheme --help\\)\n")
+message_check(mit-scheme "--help" - 0
+  "Usage: mit-scheme \\[OPTION \\.\\.\\.\\] \\[FILE \\[ARG \\.\\.\\.\\]\\]\n.*\nIn the REPL, \\(help\\) shows ways to explore: [^\n]*\n")
+message_check(mechanics "--help" - 0 "Usage: mechanics .*\n")
+message_check(mechanics "--version" - 0
+  "MIT/GNU Scheme 12\\.1\n  Release 12\\.1 [^\n]* \\|\\| ScmUtils\n")
+# Startup
+message_check(mit-scheme "--band nosuch.com" - 1
+  "mit-scheme: --band nosuch.com: no such file\\.\n")
+message_check(mit-scheme "--band notaband.com" - 1
+  "mit-scheme: notaband.com: not a band \\(a \\.com file made by disk-save\\)\\.\n")
+message_check(mit-scheme "--heap 10" - 1
+  "mit-scheme: --heap 10 is too small; use at least 100, or leave it out\\.\n")
+message_check(mit-scheme "--heap lots" - 1 "mit-scheme: --heap lots: not a number\\.\n")
+message_check(mit-scheme "--heap" - 1
+  "mit-scheme: --heap needs a value \\(see mit-scheme --help\\)\\.\n")
+message_check(mechanics "--heap 100 --quiet" "(display (length (iota 1000)))\n" 0 "1000")
+message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
+  "mit-scheme: out of memory; try a larger --heap\\.\n")
+# Scripts, and batch mode
+message_check(mit-scheme "nosuch.scm" - 1
+  "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
+message_check(mit-scheme "error.scm" - 1 "error\\.scm:5: ${car-error}\n")
+message_check(mechanics "unbound.scm" - 1
+  "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
+message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14
+  "before\nmit-scheme: ${car-error}\n")
+# The REPL
+message_check(mit-scheme "--no-init-file" "(fold-lft + 0 '(1 2))\n(help)\n" 14
+  ".*\n;Unbound variable: fold-lft\n;Did you mean fold-left\\?\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 3 options\\.\n.*\n\\(pp x\\) .*\nEnd of input stream reached\\.\n[^\n]+\n")
+message("messages: ${checked} checks passed")

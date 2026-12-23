@@ -547,6 +547,12 @@ USA.
 			      (param:printer-list-breadth-limit 100)
 			      (param:printer-string-length-limit 500))
 		 (condition/report-string condition)))))
+     ;; ";Did you mean fop?" after ";Unbound variable: foo"
+     (and (not message)
+	  condition
+	  (let ((hint (did-you-mean condition)))
+	    (and hint
+		 (cmdl-message/strings hint))))
      (and condition
 	  repl:allow-restart-notifications?
 	  (condition-restarts-message condition))
@@ -658,16 +664,20 @@ USA.
 	      rest))
 	'())))
 
+;;; One line: (restart) lists the ways on, as MIT's message did.
 (define (condition-restarts-message condition)
   (cmdl-message/active
    (lambda (port)
-     (fresh-line port)
-     (write-string ";To continue, call RESTART with an option number:" port)
-     (write-restarts (filter-restarts (condition/restarts condition)) port
-       (lambda (index port)
-	 (write-string "; (RESTART " port)
-	 (write index port)
-	 (write-string ") =>" port))))))
+     (let ((n (length (filter-restarts (condition/restarts condition)))))
+       (fresh-line port)
+       (write-string ";Use (restart 1) to return to level 1" port)
+       (if (> n 1)
+	   (begin
+	     (write-string ", or (restart) to choose from " port)
+	     (write n port)
+	     (write-string " options" port)))
+       (write-string "." port)
+       (newline port)))))
 
 (define (make-repl-state prompt environment condition)
   (%make-repl-state prompt

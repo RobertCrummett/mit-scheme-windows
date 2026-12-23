@@ -32,8 +32,8 @@
 ;;; NO_COLOR turns colours off.
 ;;;
 ;;; Errors: by default an error prints its report and the same prompt comes
-;;; back, as in Python; (error-levels #t) keeps MIT's "2 error>" levels.  An
-;;; unbound name gets a "Did you mean" of names a typing slip away.  An
+;;; back, as in Python; (error-levels #t) keeps MIT's "2 error>" levels.  (An
+;;; unbound name's "Did you mean" is the runtime's, in its message.)  An
 ;;; evaluation that takes a while says how long it took (show-time).
 ;;;
 ;;; History is kept in the file named by MITSCHEME_REPL_HISTORY (default
@@ -798,9 +798,7 @@
 	 (cmdl-message/active
 	  (lambda (port)
 	    (if (and (eq? port the-console-port) (style-code 'error))
-		(write-style port #f))
-	    (if (eq? port the-console-port)
-		(suggest-names port condition)))))
+		(write-style port #f)))))
 	(saved-repl-message repl message))))
 
 (define (editor-error-decision repl condition)
@@ -855,85 +853,6 @@
      (restore-hook! 'make-repl-message colored-repl-message saved-repl-message)
      (restore-hook! 'hook/repl-eval timed-repl-eval saved-repl-eval)
      (restore-hook! 'hook/error-decision editor-error-decision #f))))
-
-;;;; Did you mean
-
-;;; After "Unbound variable: foo", the names bound where foo was looked up
-;;; that are a few typing slips from it (a letter left out, added or
-;;; changed, or two swapped), nearest first.
-
-(define (suggest-names port condition)
-  (if (eq? (condition/type condition) condition-type:unbound-variable)
-      (let ((names (quietly
-		    (lambda ()
-		      (similar-names (access-condition condition 'location)
-				     (access-condition condition 'environment))))))
-	(if (pair? names)
-	    (begin
-	      (fresh-line port)
-	      (if (style-code 'hint) (write-style port 'hint))
-	      (write-string ";Did you mean " port)
-	      (write-string (names-text names) port)
-	      (write-string "?" port)
-	      (if (style-code 'hint) (write-style port #f)))))))
-
-(define (names-text names)		;"a", "a or b", "a, b or c"
-  (cond ((null? (cdr names)) (car names))
-	((null? (cddr names)) (string-append (car names) " or " (cadr names)))
-	(else (string-append (car names) ", " (names-text (cdr names))))))
-
-(define (similar-names name env)
-  (let* ((s (symbol->string name))
-	 (n (string-length s))
-	 ;; Every short name is a slip from a name of one or two letters.
-	 (limit (cond ((< n 3) 0) ((< n 6) 1) (else (min 3 (quotient n 3))))))
-    (define (add-near found candidate)	;(distance . name) ...
-      (let ((c (symbol->string candidate)))
-	(if (and (<= (abs (- (string-length c) n)) limit)
-		 (not (string=? c s)))
-	    (let ((d (typing-distance s c limit)))
-	      (if d (cons (cons d c) found) found))
-	    found)))
-    (define (nearer? a b)
-      (or (< (car a) (car b))
-	  (and (= (car a) (car b)) (string<? (cdr a) (cdr b)))))
-    (if (= limit 0)
-	'()
-	;; A name bound in more than one frame comes once.
-	(let ((names (dedupe (map cdr (sort (fold-left add-near '() (bound-names env))
-					    nearer?)))))
-	  (list-head names (min 3 (length names)))))))
-
-;; The number of slips between A and B, or #f if more than LIMIT (the
-;; optimal string alignment distance, a row at a time, given up as soon
-;; as a whole row is over the limit).
-(define (typing-distance a b limit)
-  (let ((n (string-length a))
-	(m (string-length b)))
-    (let loop ((i 1)
-	       (prev2 #f)
-	       (prev (make-initialized-vector (+ m 1) (lambda (j) j))))
-      (if (> i n)
-	  (let ((d (vector-ref prev m)))
-	    (and (<= d limit) d))
-	  (let ((row (make-vector (+ m 1)))
-		(ai (string-ref a (- i 1))))
-	    (vector-set! row 0 i)
-	    (let columns ((j 1) (best i))
-	      (if (> j m)
-		  (and (<= best limit) (loop (+ i 1) prev row))
-		  (let* ((bj (string-ref b (- j 1)))
-			 (d (min (+ 1 (vector-ref prev j))
-				 (+ 1 (vector-ref row (- j 1)))
-				 (+ (if (char=? ai bj) 0 1)
-				    (vector-ref prev (- j 1)))))
-			 (d (if (and prev2 (> j 1)
-				     (char=? ai (string-ref b (- j 2)))
-				     (char=? (string-ref a (- i 2)) bj))
-				(min d (+ 1 (vector-ref prev2 (- j 2))))
-				d)))
-		    (vector-set! row j d)
-		    (columns (+ j 1) (min best d))))))))))
 
 ;;;; Keys
 

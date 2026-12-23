@@ -11,7 +11,9 @@ anywhere and run one of the two programs:
   mit-scheme.exe   plain MIT/GNU Scheme.
 
 Both run in a console window (double-click them, or start them from
-Windows Terminal, cmd or PowerShell).  Leave with (exit).
+Windows Terminal, cmd or PowerShell).  Leave with (exit).  (help) lists
+ways to look around: (pp x), (pa f), (apropos "name") and, in
+mechanics.exe, (source 'name).
 
 
 Trying it out
@@ -109,20 +111,24 @@ Scripts and the command line
 
 A script prints only what it writes, and exits with the code it gives
 to (exit n), 0 at its end, or 1 after an error, which it reports on the
-error output.  A first line like "#!/usr/bin/env mit-scheme" is ignored.
+error output as one line, "file.scm:12: message".  (To look into the
+error, load the file instead: mechanics.exe --load file.scm.)  A first
+line like "#!/usr/bin/env mit-scheme" is ignored.
 The options for memory and the library come before the file:
 
   mechanics.exe --heap 200000 file.scm    more memory, in blocks of
                                           1024 words
 
 The other options are for the REPL, without a file.  An option Scheme
-does not know is an error (exit code 1).
+does not know is an error (exit code 1), which names the nearest one.
 
   mit-scheme.exe --help          the options
+  mit-scheme.exe --version       the version
   mechanics.exe --load file.scm  load a file, then the REPL
   mit-scheme.exe --eval "(display 42)"
   mit-scheme.exe --quiet < in    no banner, prompts or values: for input
-                                 from a pipe or a file
+                                 from a pipe or a file; an error ends it,
+                                 with one line (exit code 14)
 
 Scheme's library (its bands, debugging information, and scmutils'
 sources) is built into mit-scheme.exe; mechanics.exe uses the one in

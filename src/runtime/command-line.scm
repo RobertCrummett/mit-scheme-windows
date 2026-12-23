@@ -48,83 +48,387 @@ USA.
   *command-line-arguments*)
 
 (define (process-command-line)
-  (let ((after-parsing-actions '()))
+  (set! *command-line-arguments* '())
+  (let ((unused (unused-command-line)))
+    ;; Gone before any option acts, so that a band it saves has none.
+    (set! checked-command-line #f)
+    (if (script-command-line? unused)
+	(begin
+	  (set! *command-line-arguments* (cdr unused))
+	  (run-script (car unused)))
+	(parameterize ((param:load-init-file? #t))
+	  (for-each (lambda (action) (action))
+		    (parse-command-line unused))
+	  (if (and (param:load-init-file?)
+		   (not (nearest-cmdl/batch-mode?)))
+	      (load-init-file))))))
+(add-event-receiver! event:after-restart process-command-line)
 
-    (define (process-keyword command-line)
-      (if (pair? command-line)
-	  (let* ((keyword (car command-line))
-		 (parser (and (option-keyword? keyword)
-			      (find-keyword-parser keyword))))
-	    (if (not parser)
-		(command-line-error keyword))
-	    (receive (next tail-action) (parser command-line)
-	      (if tail-action
-		  (set! after-parsing-actions
-			(cons tail-action after-parsing-actions)))
-	      (process-keyword next)))))
+;;; Before the banner (runtime/savres.scm): --help and --version print
+;;; and exit, and so does a mistake in the options, with one line.
+(define (check-command-line)
+  (let ((unused (unused-command-line)))
+    (set! checked-command-line unused)
+    (if (not (script-command-line? unused))
+	(begin
+	  (parse-command-line unused)
+	  (set! *command-line-arguments* '())))))
 
-    (set! *command-line-arguments* '())
-    (let ((unused
-	   (map string-from-primitive
-		(vector->list
-		 (or ((ucode-primitive get-unused-command-line 0)) '#())))))
-      (if (and (pair? unused) (not (option-keyword? (car unused))))
-	  (begin
-	    (set! *command-line-arguments* (cdr unused))
-	    (run-script (car unused)))
-	  (parameterize ((param:load-init-file? #t))
-	    (process-keyword unused)
-	    (for-each (lambda (act) (act))
-		      (reverse after-parsing-actions))
-	    (if (and (param:load-init-file?)
-		     (not (nearest-cmdl/batch-mode?)))
-		(load-init-file)))))))
+;;; What the microcode left: its own options come first.  The primitive
+;;; gives them once, so check-command-line keeps them for
+;;; process-command-line.
+(define (unused-command-line)
+  (or checked-command-line
+      (map string-from-primitive
+	   (vector->list
+	    (or ((ucode-primitive get-unused-command-line 0)) '#())))))
 
-;;; An option that neither the microcode nor the runtime knows, or a
-;;; file after the options, is an error, so that a mistyped option does
-;;; not start a REPL that waits for input instead of running a script.
-(define (command-line-error argument)
+(define checked-command-line #f)
+
+;;; mit-scheme FILE ARG ...
+(define (script-command-line? unused)
+  (and (pair? unused)
+       (not (option-keyword? (car unused)))))
+
+;;; The options' actions, in order.  A parser may act at once, as --help
+;;; does.
+(define (parse-command-line whole)
+  (let loop ((command-line whole) (actions '()))
+    (if (pair? command-line)
+	(let* ((keyword (car command-line))
+	       (parser (and (option-keyword? keyword)
+			    (find-keyword-parser keyword))))
+	  (if (not parser)
+	      (command-line-error keyword (car whole)))
+	  (receive (next action) (parser command-line)
+	    (loop next (if action (cons action actions) actions))))
+	(reverse! actions))))
+
+;;; The microcode's options (microcode/option.c).
+(define microcode-options
+  '("band" "batch-mode" "constant" "emacs" "fasl" "heap" "interactive"
+    "library" "nocore" "option-summary" "prepend-library" "quiet" "silent"
+    "stack"))
+
+;;; FIRST is the first option the microcode left.
+(define (command-line-error argument first)
+  (let ((program (program-name)))
+    (exit-with-message
+     (string-append
+      program ": "
+      (cond ((not (option-keyword? argument))
+	     (string-append "unexpected argument " argument
+			    " (a file to run comes first; see "
+			    program " --help)"))
+	    ((member (strip-leading-hyphens argument) microcode-options)
+	     (string-append argument " must come before " first
+			    " (see " program " --help)"))
+	    (else
+	     (let ((option (closest-option argument)))
+	       (string-append "unknown option " argument
+			      (if option
+				  (string-append "; did you mean " option "?")
+				  "")
+			      " (see " program " --help)"))))))))
+
+(define (closest-option argument)
+  (let ((given (strip-leading-hyphens argument))
+	(options
+	 (append microcode-options
+		 (remove string-null? (map car *command-line-parsers*)))))
+    (let ((names
+	   (if (fix:>= (string-length given) 2)
+	       (sort (filter (lambda (option) (string-prefix-ci? given option))
+			     options)
+		     (lambda (a b) (fix:< (string-length a) (string-length b))))
+	       '())))
+      (let ((names (if (pair? names) names (close-names given options))))
+	(and (pair? names)
+	     (string-append "--" (car names)))))))
+
+;;; "mit-scheme" or "mechanics", for messages.
+(define (program-name)
+  (let ((name (pathname-name (scheme-program-name))))
+    (if (and (string? name) (fix:> (string-length name) 0))
+	name
+	"mit-scheme")))
+
+(define (exit-with-message message #!optional code)
   (let ((port (console-error-port)))
     (fresh-line port)
-    (if (option-keyword? argument)
-	(begin
-	  (write-string ";Unknown option: " port)
-	  (write-string argument port)
-	  (newline port)
-	  (write-string
-	   ";(Options for the microcode, such as --heap and --quiet, come first.)"
-	   port))
-	(begin
-	  (write-string ";Unexpected argument: " port)
-	  (write-string argument port)
-	  (newline port)
-	  (write-string ";(A file to run comes before Scheme's other options.)"
-			port)))
+    (write-string message port)
     (newline port)
-    (flush-output port)
-    (exit 1)))
+    (flush-output port))
+  (exit-quietly (if (default-object? code) 1 code)))
 
-;;; mit-scheme FILE ARG ...: run FILE, whose (command-line-arguments)
-;;; are the ARGs, and exit: with code 1 after an error, which goes to
-;;; the console's error output.  The microcode is in batch mode, so
-;;; nothing else is written.  No init file is loaded.
+;;; Exit with no goodbye, as with --quiet.
+(define (exit-quietly code)
+  ((ucode-primitive set-batch-mode! 1) #t)
+  (exit code))
+
+;;; mit-scheme FILE ARG ...: load FILE, then exit.  An error ends it with
+;;; one line, "FILE:LINE: message".  (To debug, mit-scheme --load FILE.)
 (define (run-script filename)
   (run-in-nearest-repl
    (lambda (repl)
      (bind-condition-handler (list condition-type:error)
 	 (lambda (condition)
-	   (let ((port (console-error-port)))
-	     (fresh-line port)
-	     (write-string ";" port)
-	     (write-condition-report condition port)
-	     (newline port)
-	     (flush-output port)
-	     (exit 1)))
+	   (report-error condition)
+	   (exit-quietly 1))
        (lambda ()
 	 (parameterize ((param:suppress-loading-message? #t))
 	   (load filename (repl/environment repl)))))
      (exit))))
-(add-event-receiver! event:after-restart process-command-line)
+
+;;; An error in batch mode (--quiet) with input that isn't typed, as from
+;;; a pipe: one line, and exit 14, rather than a REPL nobody sees.  Called
+;;; by standard-error-handler.
+(define (exit-if-batch-error condition)
+  (if (and (nearest-cmdl/batch-mode?)
+	   (not (channel-type=terminal? (tty-input-channel))))
+      (begin
+	(report-error condition)
+	(exit-quietly 14))))
+
+;;; Out of memory with no REPL to go back to (gc.scm).
+(define (out-of-memory-exit)
+  (exit-with-message
+   (string-append (program-name) ": out of memory; try a larger --heap.")
+   'gc-out-of-space))
+
+;;; One line for an error, to the console's error port: "FILE:LINE: message"
+;;; while a source file loads, or else "mit-scheme: message".
+(define (report-error condition)
+  (let ((console (console-i/o-port)))	;its output first, ended
+    (let ((column (output-port/column console)))
+      (if (and column (> column 0))
+	  (newline console)))
+    (flush-output console))
+  (let ((port (console-error-port))
+	(where (current-load-location)))
+    (fresh-line port)
+    (if where
+	(begin
+	  (write-string (->namestring (enough-pathname (car where))) port)
+	  (if (cdr where)
+	      (begin
+		(write-string ":" port)
+		(write (cdr where) port)))
+	  (write-string ": " port)
+	  (write-condition-report condition port))
+	(begin
+	  (write-string (program-name) port)
+	  (write-string ": " port)
+	  (if (eq? condition-type:file-operation-error
+		   (condition/type condition))
+	      ;; mit-scheme: can't find nosuch.scm: file does not exist.
+	      (let ((reason (access-condition condition 'reason)))
+		(write-string "can't " port)
+		(write-string (access-condition condition 'verb) port)
+		(write-string " " port)
+		(write-string (->namestring
+			       (enough-pathname
+				(access-condition condition 'filename)))
+			      port)
+		(write-string ": " port)
+		(write-string (if (string? reason)
+				  reason
+				  (string-append "no such "
+						 (access-condition condition
+								   'noun)))
+			      port)
+		(write-string "." port))
+	      (write-condition-report condition port))))
+    (write-string (condition-hint condition) port)
+    (newline port)
+    (flush-output port)))
+
+;;;; Hints
+
+;;; For an unbound variable, the bound names a few typing slips from it (a
+;;; letter left out, added or changed, or two swapped), nearest first, at
+;;; most 3; otherwise ().  The REPL shows them after the error (rep.scm),
+;;; and a script's error line ends with them.
+(define (condition-suggestions condition)
+  (if (eq? condition-type:unbound-variable (condition/type condition))
+      (let ((name (access-condition condition 'location))
+	    (environment (access-condition condition 'environment)))
+	(if (and (symbol? name) (environment? environment))
+	    (call-with-current-continuation
+	      (lambda (k)
+		(bind-condition-handler (list condition-type:error)
+		    (lambda (condition)
+		      condition
+		      (k '()))
+		  (lambda ()
+		    (let ((names (close-names (symbol->string name)
+					      (visible-names environment))))
+		      (list-head names (min 3 (length names))))))))
+	    '()))
+      '()))
+
+;;; "Did you mean a or b?", or #f
+(define (did-you-mean condition)
+  (let ((names (condition-suggestions condition)))
+    (and (pair? names)
+	 (string-append "Did you mean " (names-phrase names) "?"))))
+
+;;; " (did you mean a or b?)", or ""
+(define (condition-hint condition)
+  (let ((names (condition-suggestions condition)))
+    (if (pair? names)
+	(string-append " (did you mean " (names-phrase names) "?)")
+	"")))
+
+;;; The names bound in ENVIRONMENT and its ancestors, as strings.
+(define (visible-names environment)
+  (let loop ((environment environment) (names '()))
+    (let ((names
+	   (fold (lambda (name names)
+		   (if (symbol? name)
+		       (cons (symbol->string name) names)
+		       names))
+		 names
+		 (environment-bound-names environment))))
+      (if (environment-has-parent? environment)
+	  (loop (environment-parent environment) names)
+	  names))))
+
+;;; "a", "a or b", "a, b or c"
+(define (names-phrase names)
+  (cond ((null? (cdr names)) (car names))
+	((null? (cddr names)) (string-append (car names) " or " (cadr names)))
+	(else (string-append (car names) ", " (names-phrase (cdr names))))))
+
+;;; The CANDIDATES (strings) nearest to STRING, nearest first: a few
+;;; insertions, deletions, changes or swaps of two characters away,
+;;; ignoring case.
+;;; Every name of one or two letters is a slip from another: none for them.
+(define (close-names string candidates)
+  (let* ((n (string-length string))
+	 (limit (cond ((fix:< n 3) 0)
+		      ((fix:< n 6) 1)
+		      (else (fix:min 3 (fix:quotient n 3))))))
+    (delete-duplicates
+     (map cdr
+	  (sort (filter-map (lambda (candidate)
+			      (and (fix:> limit 0)
+				   (not (string=? candidate string))
+				   (let ((d (edit-distance string candidate
+							   limit)))
+				     (and d (cons d candidate)))))
+			    candidates)
+		(lambda (a b)
+		  (or (fix:< (car a) (car b))
+		      (and (fix:= (car a) (car b))
+			   (string<? (cdr a) (cdr b)))))))
+     string=?)))
+
+;;; The optimal-string-alignment distance between A and B, ignoring case,
+;;; or #f if it is more than LIMIT.
+(define (edit-distance a b limit)
+  (let ((n (string-length a))
+	(m (string-length b)))
+    (and (fix:<= (fix:- (fix:max n m) (fix:min n m)) limit)
+	 (let ((first (make-vector (fix:+ m 1) 0)))
+	   (do ((j 0 (fix:+ j 1)))
+	       ((fix:> j m))
+	     (vector-set! first j j))
+	   ;; ROW is row I, PREVIOUS row I-1 and BEFORE row I-2.
+	   (let loop ((i 1)
+		      (before (make-vector (fix:+ m 1) 0))
+		      (previous first)
+		      (row (make-vector (fix:+ m 1) 0))
+		      (previous-least 0))
+	     (if (fix:> i n)
+		 (let ((d (vector-ref previous m)))
+		   (and (fix:<= d limit) d))
+		 (let ((ai (string-ref a (fix:- i 1))))
+		   (vector-set! row 0 i)
+		   (let row-loop ((j 1) (least i))
+		     (if (fix:<= j m)
+			 (let* ((bj (string-ref b (fix:- j 1)))
+				(d (fix:min
+				    (fix:+ (vector-ref previous (fix:- j 1))
+					   (if (char-ci=? ai bj) 0 1))
+				    (fix:+ (fix:min (vector-ref previous j)
+						    (vector-ref row (fix:- j 1)))
+					   1)))
+				(d (if (and (fix:> i 1)
+					    (fix:> j 1)
+					    (char-ci=? ai (string-ref b (fix:- j 2)))
+					    (char-ci=? (string-ref a (fix:- i 2)) bj))
+				       (fix:min d
+						(fix:+ (vector-ref before (fix:- j 2))
+						       1))
+				       d)))
+			   (vector-set! row j d)
+			   (row-loop (fix:+ j 1) (fix:min least d)))
+			 ;; Later rows are no less than these two.
+			 (and (not (and (fix:> least limit)
+					(fix:> previous-least limit)))
+			      (loop (fix:+ i 1) previous row before least)))))))))))
+
+;;;; Help
+
+;;; (help) in the REPL.
+(define (help)
+  (let ((port (current-output-port)))
+    (fresh-line port)
+    (for-each
+     (lambda (line)
+       (write-string (string-pad-right (car line) 23) port)
+       (write-string (cadr line) port)
+       (newline port))
+     `(("(pp x)" "pretty-print x (a procedure you wrote: its code)")
+       ("(pa f)" "the parameters of procedure f")
+       ("(apropos \"vector\")" "the bound names that contain \"vector\"")
+       ,@(if (environment-bound? (nearest-repl/environment) 'source)
+	     '(("(source 'Lagrangian)" "how scmutils defines Lagrangian"))
+	     '())
+       ("(restart 1)" "after an error, back to level 1; (restart) for more")
+       ("(exit)" ,(string-append "leave; " (program-name)
+				 " --help shows the options"))))))
+
+;;; mit-scheme --help
+(define (show-help)
+  (let ((port (current-output-port))
+	(program (program-name)))
+    (for-each
+     (lambda (line)
+       (write-string line port)
+       (newline port))
+     (list
+      (string-append "Usage: " program " [OPTION ...] [FILE [ARG ...]]")
+      ""
+      "  mit-scheme                the REPL"
+      "  mit-scheme hello.scm a b  run hello.scm; (command-line-arguments) is (\"a\" \"b\")"
+      "  mechanics                 the REPL with scmutils, for SICM"
+      ""
+      "Options:"
+      "  --load FILE ...    load the files, then start the REPL"
+      "  --eval EXPR ...    evaluate the expressions, then start the REPL"
+      "  --no-init-file     don't load scheme.ini from your home folder"
+      "  --quiet            no banner and no goodbye"
+      "  --heap BLOCKS      memory for objects, in blocks of 1024 words (8 KB)"
+      "  --version          the version"
+      "Also: --band FILE, --library DIR, --stack BLOCKS, --args ARG ..., -- ARG ..."
+      "--heap, --quiet, --band, --library and --stack come before the others."
+      ""
+      "In the REPL, (help) shows ways to explore: (pp x), (pa f), (apropos \"name\")."))
+    (flush-output port))
+  (exit-quietly 0))
+
+;;; mit-scheme --version
+(define (show-version)
+  (let ((port (current-output-port)))
+    (write-string "MIT/GNU Scheme " port)
+    (write-string (get-subsystem-version-string "Release") port)
+    (newline port)
+    (write-strings-in-columns (subsystem-summary) port #t 1 "  " " || " "")
+    (fresh-line port)
+    (flush-output port))
+  (exit-quietly 0))
 
 (define (find-keyword-parser keyword)
   (let ((entry (assoc (strip-leading-hyphens keyword) *command-line-parsers*)))
@@ -253,23 +557,6 @@ USA.
 	(append! *command-line-arguments* (cdr command-line)))
   (values '() #f))
 
-(define (show-command-line-options)
-  (let ((port (console-error-port)))
-    (do ((parsers (sort *command-line-parsers*
-			(lambda (a b) (string<? (car a) (car b))))
-		  (cdr parsers)))
-	((null? parsers))
-      (let ((description (cadar parsers)))
-	(if (not (fix:= 0 (string-length description)))
-	    (begin
-	      (newline port)
-	      (write-string description port)
-	      (newline port)))))
-    (newline port)
-    (write-string "Please report bugs to bug-mit-scheme@gnu.org." port)
-    (newline port))
-  (exit))
-
 (add-boot-init!
  (lambda ()
 
@@ -313,9 +600,17 @@ USA.
 			     repl)))))
      "Evaluates the argument expressions as if in the REPL.")
 
-   (simple-command-line-parser "help" show-command-line-options #f)
+   (for-each (lambda (keyword)
+	       (set-command-line-parser! keyword
+		 (lambda (command-line)
+		   (declare (ignore command-line))
+		   (show-help))))
+	     '("help" "h"))
 
-   (simple-command-line-parser "version" (lambda () (exit)) #f)
+   (set-command-line-parser! "version"
+     (lambda (command-line)
+       (declare (ignore command-line))
+       (show-version)))
 
    (set-command-line-parser! "args" collect-args
      (command-line-option-description

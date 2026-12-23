@@ -159,11 +159,40 @@ USA.
 	  (eval-r7rs-source source)
 	  (call-with-input-file pathname
 	    (lambda (port)
-	      (let loop ((value unspecific))
-		(let ((sexp (read port)))
-		  (if (eof-object? sexp)
-		      value
-		      (loop (repl-eval sexp environment)))))))))))
+	      (let ((where (cons pathname 1)))
+		(parameterize ((param:load-location where))
+		  (let loop ((value unspecific))
+		    (skip-blanks port)
+		    (set-cdr! where
+			      (let ((line (input-port/line port)))
+				(and line (+ line 1))))
+		    (let ((sexp (read port)))
+		      (if (eof-object? sexp)
+			  value
+			  (loop (repl-eval sexp environment)))))))))))))
+
+;;; The source file being loaded and the line where its form being
+;;; evaluated starts, (pathname . line) (line #f if unknown), or #f: for
+;;; error messages.
+(define (current-load-location)
+  (param:load-location))
+
+(define-deferred param:load-location
+  (make-unsettable-parameter #f))
+
+;;; Past spaces and ; comments, so that the next form's line is known.
+(define (skip-blanks port)
+  (let ((char (peek-char port)))
+    (cond ((eof-object? char) unspecific)
+	  ((char-whitespace? char)
+	   (read-char port)
+	   (skip-blanks port))
+	  ((char=? char #\;)
+	   (let skip-line ()
+	     (let ((char (read-char port)))
+	       (if (not (or (eof-object? char) (char=? char #\newline)))
+		   (skip-line))))
+	   (skip-blanks port)))))
 
 (define (wrap-loader pathname loader)
   (lambda (environment purify?)

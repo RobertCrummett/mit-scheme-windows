@@ -33,7 +33,7 @@ or, from a Visual Studio developer prompt, `cmake --preset msvc` and
 Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
 there to build offline) and takes about a minute.
 
-    build.cmd msvc smoke      a quick test of both programs
+    build.cmd msvc smoke      a quick test of both programs and their messages
     build.cmd msvc check      MIT Scheme's own tests (about a minute)
     build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
     build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip

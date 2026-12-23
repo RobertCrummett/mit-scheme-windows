@@ -279,11 +279,14 @@ save_picture_as (struct graphics_window * w, HWND hwnd)
   (ofn . nMaxFile) = MAX_PATH;
   (ofn . lpstrDefExt) = L"png";
   (ofn . Flags) = (OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR);
+  /* Any complaint goes to the console: Scheme shows no message boxes.  */
   if ((GetSaveFileNameW (&ofn))
       && (FAILED (save_picture (w, name))))
-    MessageBoxW (hwnd,
-		 L"The picture was not saved.  Use a name ending in .png, .bmp or .jpg.",
-		 L"Save picture", (MB_OK | MB_ICONERROR));
+    {
+      fputs ("\n;The picture was not saved: use a name ending in .png, .bmp or .jpg.\n",
+	     stderr);
+      fflush (stderr);
+    }
 }
 
 static LRESULT CALLBACK

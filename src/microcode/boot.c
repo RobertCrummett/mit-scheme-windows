@@ -129,13 +129,8 @@ start_scheme (void)
 {
   SCHEME_OBJECT expr;
 
-  if (!option_batch_mode && !option_show_version && !option_show_help)
-    {
-      outf_console ("MIT/GNU Scheme running under %s\n", OS_Variant);
-      OS_announcement ();
-      outf_console ("\n");
-      outf_flush_console ();
-    }
+  /* The banner is the runtime's (identify-world in runtime/savres.scm),
+     so that it can check the command line first.  */
   initialize_fixed_objects_vector ();
 
   if (option_fasl_file != 0)
@@ -324,4 +319,13 @@ DEFINE_PRIMITIVE ("BATCH-MODE?", Prim_batch_mode_p, 0, 0, 0)
 {
   PRIMITIVE_HEADER (0);
   PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (option_batch_mode));
+}
+
+DEFINE_PRIMITIVE ("SET-BATCH-MODE!", Prim_set_batch_mode, 1, 1,
+  "(BOOLEAN)\n\
+Whether Scheme is quiet, as with --quiet: no banner and no goodbye.")
+{
+  PRIMITIVE_HEADER (1);
+  option_batch_mode = (OBJECT_TO_BOOLEAN (ARG_REF (1)));
+  PRIMITIVE_RETURN (UNSPECIFIC);
 }

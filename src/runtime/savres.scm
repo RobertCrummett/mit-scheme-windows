@@ -89,6 +89,7 @@ USA.
 		    (set! world-id id)
 		    (abort->top-level
 		     (lambda (cmdl)
+		       (check-command-line)
 		       (if (not (cmdl/batch-mode? cmdl))
 			   (identify-world (cmdl/port cmdl)))
 		       (event-distributor/invoke! event:after-restart))))
@@ -168,6 +169,10 @@ USA.
 	 (if (default-object? port)
 	     (current-output-port)
 	     (guarantee textual-output-port? port 'identify-world))))
+    (write-string "MIT/GNU Scheme running under " port)
+    (write-string microcode-id/operating-system-variant port)
+    (newline port)
+    (newline port)
     (write-mit-scheme-copyright port #!default #!default #t)
     (newline port)
     (write-mit-scheme-license port #!default #t)
