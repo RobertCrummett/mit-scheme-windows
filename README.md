@@ -45,7 +45,9 @@ Visual C++ is the better compiler here: MinGW's math library does not
 raise IEEE floating-point exceptions in some special cases (`log 0`,
 overflow in `exp`), and two tests fail for that reason. MinGW's GCC also
 cannot open files in a folder whose name has letters outside the ANSI
-code page (θ or 中, say; é is fine): the build stops and says so.
+code page (θ or 中, say; é is fine): the build stops and says so. Nor
+can Windows' tools build in a folder whose path is longer than 150
+characters.
 
 ## What is where
 
