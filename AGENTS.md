@@ -3,7 +3,8 @@
 Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
 
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
-    .\build.cmd msvc smoke            both programs on tests\smoke, and every error message (seconds)
+    .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
+    .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 5 s)
     .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
     .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
     .\build.cmd msvc package          the zip
@@ -89,6 +90,12 @@ Running things without disturbing the machine's user:
   desktop of its own: `build\<tc>\ptytest.exe -d NAME SCRIPT PROGRAM ARGS`
   (target `ptytest`; its first comment explains SCRIPT, and `capture`
   saves a window's picture). `smoke` and `check` open no windows.
+- REPL tests: each tests\repl\*.txt is a ptytest script whose comments
+  say what the screen must show (cmake/repl.cmake explains them; `-s`
+  makes ptytest write the screen, colours as `{90}`). Wait for the
+  echo of typed text before a key that depends on it (Ctrl-J typed
+  alone is a new line, in a burst it is Enter). Claude Code's shells set
+  NO_COLOR=1: repl.cmake clears it.
 - Scratch state: the REPL keeps history and settings in
   `%APPDATA%\MIT-Scheme`; point MITSCHEME_REPL_HISTORY,
   MITSCHEME_REPL_SETTINGS and APPDATA at scratch files in tests.

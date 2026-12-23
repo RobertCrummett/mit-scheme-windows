@@ -1,0 +1,64 @@
+# Several forms in one entry give one result, as in a body.  Typed keys
+# wait for the editor to show what came before, so that Ctrl-J (\n,
+# typed alone) starts a new line; sent in one piece, \n acts as Enter.
+wait ]=>
+send (display "hello, world")
+wait world
+sleep 100
+send \n
+sleep 100
+send (newline)
+wait newline
+sleep 100
+send \r
+wait ;Unspecified
+send (define a 1) (+ a 1)\r
+wait ;Value
+send (car '())
+wait car
+sleep 100
+send \n
+sleep 100
+send (display "second-ran")
+wait second-ran
+sleep 100
+send \r
+wait correct type
+send (define-syntax twice (syntax-rules () ((_ e) (begin e e))))
+wait twice
+sleep 100
+send \n
+sleep 100
+send (twice (display "tw"))
+wait "tw"
+sleep 100
+send \r
+wait ;Unspecified
+send (define b 2)\n(+ b 1)\n
+wait ;Value
+wait ;Value
+send (exit)\r
+#> 1 ]=> (display "hello, world")
+#>       (newline)
+#> hello, world
+#> ;Unspecified return value
+#>
+#> 1 ]=> (define a 1) (+ a 1)
+#> ;Value: 2
+#>
+#> 1 ]=> (car '())
+#>       (display "second-ran")
+#> ;The object (), passed as the first argument to car, is not the correct type.
+#>
+#> 1 ]=> (define-syntax twice (syntax-rules () ((_ e) (begin e e))))
+#>       (twice (display "tw"))
+#> twtw
+#> ;Unspecified return value
+#>
+#> 1 ]=> (define b 2)
+#> ;Value: b
+#>
+#> 1 ]=> (+ b 1)
+#> ;Value: 3
+#>
+#> 1 ]=> (exit)

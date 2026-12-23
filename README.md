@@ -35,7 +35,7 @@ there to build offline) and takes a few minutes. Plain CMake works too,
 with any generator and configuration: `cmake -B build` and
 `cmake --build build` put the programs in `build\bin`.
 
-    .\build.cmd msvc smoke      a quick test of both programs and their messages
+    .\build.cmd msvc smoke      a quick test of both programs, their messages and the REPL
     .\build.cmd msvc check      MIT Scheme's own tests (about a minute)
     .\build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
     .\build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip
@@ -59,7 +59,7 @@ characters.
     src/repl/        the REPL's line editor
     src/scmutils/    scmutils 20230902 as MIT released it, and windows.scm
     src/bands/       the Scheme that makes the bands
-    tests/           MIT's tests, smoke/ and bench/
+    tests/           MIT's tests, smoke/, repl/ and bench/
     tools/           the assembler translation and a console test driver
     build\msvc\bin   the programs (build\mingw\bin with MinGW)
 

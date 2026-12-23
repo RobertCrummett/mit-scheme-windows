@@ -1,6 +1,6 @@
 @echo off
 rem build.cmd [msvc or mingw] [target]: build in build\msvc or build\mingw.
-rem Targets: smoke, check (MIT's tests), bench, package (the zip).  Default: msvc, all.
+rem Targets: smoke, repl, check (MIT's tests), bench, package (the zip).  Default: msvc, all.
 setlocal
 rem From any folder: the build is in this one's build folder (pushd, not
 rem cd, for a network folder, \\server\share\...).
@@ -8,7 +8,7 @@ pushd "%~dp0" || exit /b 1
 set "preset=%~1"
 set "target=%~2"
 rem A target alone, as in build.cmd smoke, is for msvc.
-for %%t in (all smoke check bench package) do if /i "%~1"=="%%t" set "preset=msvc" & set "target=%%t"
+for %%t in (all smoke repl check bench package) do if /i "%~1"=="%%t" set "preset=msvc" & set "target=%%t"
 if "%preset%"=="" set preset=msvc
 if /i not "%preset%"=="msvc" if /i not "%preset%"=="mingw" goto unknown
 rem Visual Studio, if it is installed: for msvc its compiler, unless this

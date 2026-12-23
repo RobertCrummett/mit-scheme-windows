@@ -1,0 +1,15 @@
+# A settings file with the style names `time' and `restarts' (kept
+# from before the note style) loads with no error, and both apply.
+#settings (style 'time '(dim))
+#settings (style 'restarts '())
+#settings (show-time 0)
+#settings (error-levels #t)
+wait ]=>
+send (+ 1 2)\r
+wait Took
+send (car '())\r
+wait error>
+send (exit)\r
+#= \n{2};Took 0\.0 s\n
+#= \n;Use \(restart 1\) to return to level 1
+#! settings\.scm:

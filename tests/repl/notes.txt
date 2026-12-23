@@ -1,0 +1,22 @@
+# Scheme's own words are grey notes: the banner, ";No return value.",
+# ";Loading", ";Did you mean", the goodbye.  A program's output is not.
+#program mechanics
+wait ]=>
+send (display "plain-out")\r
+wait plain-out
+send (if #f #f)\r
+wait ;No return
+send (load "l.scm")\r
+wait done
+send (squar 2)\r
+wait square
+send (exit)\r
+#= \n{90}MIT/GNU Scheme running under
+#= \n{90}Copyright
+#= \n{90}Image saved on
+#= \n{90}  Release 12\.1 [^\n]*ScmUtils\n
+#= \nplain-out\n
+#= \n{90};No return value\.\n
+#= \n{90};Loading "l\.scm"\.\.\. done\n
+#= \n{90};Did you mean square\?\n
+#= \n{90}[A-Z.][^{}\n]+$

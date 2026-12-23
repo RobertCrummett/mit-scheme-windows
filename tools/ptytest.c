@@ -2,10 +2,16 @@
    Windows Terminal and WezTerm do), with no window, type into it from
    a script, and write everything it displays to standard output.
 
-     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] SCRIPT COMMAND...
+     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-s] SCRIPT COMMAND...
 
    -d runs the program on a desktop of that name (made if need be), not
    the user's, so that any window it opens stays out of sight.
+
+   -s writes, instead, the text the program left on the screen at the
+   end, as a terminal would show it: the lines scrolled off the top,
+   then the screen, with no trailing spaces or blank lines.  A change
+   of colour or emphasis within a line shows as {SGR parameters}, and
+   back to plain as {}: "{90};Value:{} 3".
 
    SCRIPT has one directive per line:
      send TEXT     type TEXT; escapes: \r \n \t \e \\ \xHH (a byte)
@@ -31,6 +37,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <io.h>
 
 #ifndef PSEUDOCONSOLE_INHERIT_CURSOR
 #  define PSEUDOCONSOLE_INHERIT_CURSOR 1
@@ -43,6 +51,7 @@ static char * output;
 static size_t output_length;
 static size_t output_size;
 static size_t wait_from;	/* output already matched by a wait */
+static int screen_only;		/* -s */
 
 static DWORD WINAPI
 reader (LPVOID arg)
@@ -62,8 +71,11 @@ reader (LPVOID arg)
       output_length += n;
       (output [output_length]) = '\0';
       LeaveCriticalSection (&lock);
-      fwrite (buffer, 1, n, stdout);
-      fflush (stdout);
+      if (!screen_only)
+	{
+	  fwrite (buffer, 1, n, stdout);
+	  fflush (stdout);
+	}
     }
   return (0);
 }
@@ -168,6 +180,375 @@ capture_thread (LPVOID arg)
   return (0);
 }
 
+/* -s: the screen, from what ConPTY sent.  A cell's attributes are its
+   emphasis bits, then its foreground and background colours (0-255, or
+   256 for the default).  */
+
+#define A_BOLD 1
+#define A_DIM 2
+#define A_ITALIC 4
+#define A_UNDERLINE 8
+#define A_REVERSE 16
+#define A_PLAIN ((256u << 8) | (256u << 17))
+#define A_FG(a) (((a) >> 8) & 511u)
+#define A_BG(a) (((a) >> 17) & 511u)
+#define A_SET_FG(a, c) (((a) & ~(511u << 8)) | (((unsigned) (c)) << 8))
+#define A_SET_BG(a, c) (((a) & ~(511u << 17)) | (((unsigned) (c)) << 17))
+
+struct cell { char text [5]; unsigned attr; };
+
+static int s_rows, s_cols;
+static struct cell * s_cells;
+static char * s_back;		/* lines scrolled off the top, rendered */
+static size_t s_back_length, s_back_size;
+
+static void
+append (char ** buffer, size_t * length, size_t * size, const char * text,
+	size_t n)
+{
+  if (((*length) + n + 1) > (*size))
+    {
+      (*size) = (((*length) + n + 1) * 2);
+      (*buffer) = (realloc ((*buffer), (*size)));
+    }
+  memcpy (((*buffer) + (*length)), text, n);
+  (*length) += n;
+  ((*buffer) [*length]) = '\0';
+}
+
+static void
+blank (struct cell * c, int n)
+{
+  while ((n--) > 0)
+    {
+      strcpy ((c -> text), " ");
+      (c -> attr) = A_PLAIN;
+      c += 1;
+    }
+}
+
+static int
+sgr_text (unsigned attr, char * out)
+{
+  static const int bits [] = { A_BOLD, A_DIM, A_ITALIC, A_UNDERLINE, A_REVERSE };
+  static const int codes [] = { 1, 2, 3, 4, 7 };
+  int n = 0;
+  int i;
+  unsigned fg = (A_FG (attr));
+  unsigned bg = (A_BG (attr));
+  (out [n++]) = '{';
+  for (i = 0; (i < 5); i += 1)
+    if (attr & (bits [i]))
+      n += (sprintf ((out + n), "%s%d", ((n > 1) ? ";" : ""), (codes [i])));
+  if (fg < 256)
+    n += ((fg < 8) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (30 + fg)))
+	  : (fg < 16) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (82 + fg)))
+	  : (sprintf ((out + n), "%s38;5;%u", ((n > 1) ? ";" : ""), fg)));
+  if (bg < 256)
+    n += ((bg < 8) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (40 + bg)))
+	  : (bg < 16) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (92 + bg)))
+	  : (sprintf ((out + n), "%s48;5;%u", ((n > 1) ? ";" : ""), bg)));
+  (out [n++]) = '}';
+  return (n);
+}
+
+static void
+render_line (struct cell * line, char ** buffer, size_t * length,
+	     size_t * size)
+{
+  int end = s_cols;
+  int i;
+  unsigned attr = A_PLAIN;
+  char code [64];
+  while ((end > 0) && ((strcmp (((line [end - 1]) . text), " ")) == 0))
+    end -= 1;
+  for (i = 0; (i < end); i += 1)
+    {
+      if (((line [i]) . attr) != attr)
+	{
+	  attr = ((line [i]) . attr);
+	  append (buffer, length, size, code, (sgr_text (attr, code)));
+	}
+      append (buffer, length, size, ((line [i]) . text),
+	      (strlen ((line [i]) . text)));
+    }
+  append (buffer, length, size, "\n", 1);
+}
+
+static void
+scroll_up (void)
+{
+  render_line (s_cells, (&s_back), (&s_back_length), (&s_back_size));
+  memmove (s_cells, (s_cells + s_cols),
+	   ((s_rows - 1) * s_cols * (sizeof (struct cell))));
+  blank ((s_cells + ((s_rows - 1) * s_cols)), s_cols);
+}
+
+static void
+sgr (unsigned * attr, int * p, int np)
+{
+  int i;
+  if (np == 0)
+    {
+      (*attr) = A_PLAIN;
+      return;
+    }
+  for (i = 0; (i < np); i += 1)
+    {
+      int c = (p [i]);
+      if (c == 0) (*attr) = A_PLAIN;
+      else if (c == 1) (*attr) |= A_BOLD;
+      else if (c == 2) (*attr) |= A_DIM;
+      else if (c == 3) (*attr) |= A_ITALIC;
+      else if (c == 4) (*attr) |= A_UNDERLINE;
+      else if (c == 7) (*attr) |= A_REVERSE;
+      else if (c == 22) (*attr) &= ~(A_BOLD | A_DIM);
+      else if (c == 23) (*attr) &= ~A_ITALIC;
+      else if (c == 24) (*attr) &= ~A_UNDERLINE;
+      else if (c == 27) (*attr) &= ~A_REVERSE;
+      else if ((c >= 30) && (c <= 37)) (*attr) = (A_SET_FG ((*attr), (c - 30)));
+      else if (c == 39) (*attr) = (A_SET_FG ((*attr), 256));
+      else if ((c >= 40) && (c <= 47)) (*attr) = (A_SET_BG ((*attr), (c - 40)));
+      else if (c == 49) (*attr) = (A_SET_BG ((*attr), 256));
+      else if ((c >= 90) && (c <= 97)) (*attr) = (A_SET_FG ((*attr), (c - 82)));
+      else if ((c >= 100) && (c <= 107)) (*attr) = (A_SET_BG ((*attr), (c - 92)));
+      else if (((c == 38) || (c == 48)) && ((i + 1) < np))
+	{
+	  int colour = 256;
+	  if (((p [i + 1]) == 5) && ((i + 2) < np))
+	    {
+	      colour = ((p [i + 2]) & 255);
+	      i += 2;
+	    }
+	  else if ((p [i + 1]) == 2)
+	    i += 4;		/* 24-bit colour: taken as the default */
+	  (*attr) = ((c == 38) ? (A_SET_FG ((*attr), colour))
+		     : (A_SET_BG ((*attr), colour)));
+	}
+    }
+}
+
+static void
+write_screen (void)
+{
+  int row = 0;
+  int col = 0;
+  int wrap = 0;			/* at the last column, a character pending */
+  int saved_row = 0;
+  int saved_col = 0;
+  unsigned attr = A_PLAIN;
+  size_t i = 0;
+  char * out = 0;
+  size_t out_length = 0;
+  size_t out_size = 0;
+  int r;
+  int last;
+
+  s_cells = (malloc (s_rows * s_cols * (sizeof (struct cell))));
+  blank (s_cells, (s_rows * s_cols));
+  while (i < output_length)
+    {
+      unsigned char ch = (output [i]);
+      if (ch == 033)
+	{
+	  if (((i + 1) < output_length) && ((output [i + 1]) == '['))
+	    {
+	      int p [16];
+	      int np = 0;
+	      int private_p = 0;
+	      int value = -1;
+	      i += 2;
+	      while ((i < output_length)
+		     && ((((output [i]) >= '0') && ((output [i]) <= '9'))
+			 || ((output [i]) == ';') || ((output [i]) == '?')
+			 || ((output [i]) == '>') || ((output [i]) == '=')))
+		{
+		  char c = (output [i++]);
+		  if ((c >= '0') && (c <= '9'))
+		    value = (((value < 0) ? 0 : (value * 10)) + (c - '0'));
+		  else if (c == ';')
+		    {
+		      if (np < 16) (p [np++]) = ((value < 0) ? 0 : value);
+		      value = -1;
+		    }
+		  else
+		    private_p = 1;
+		}
+	      if ((value >= 0) && (np < 16))
+		(p [np++]) = value;
+	      while ((i < output_length)
+		     && ((output [i]) >= ' ') && ((output [i]) <= '/'))
+		i += 1;		/* intermediate bytes */
+	      if (i >= output_length)
+		break;
+	      {
+		char f = (output [i++]);
+		int n1 = (((np > 0) && ((p [0]) > 0)) ? (p [0]) : 1);
+		if (private_p)
+		  continue;
+		if (f != 'm')
+		  wrap = 0;
+		switch (f)
+		  {
+		  case 'm': sgr ((&attr), p, np); break;
+		  case 'H': case 'f':
+		    row = (n1 - 1);
+		    col = ((((np > 1) && ((p [1]) > 0)) ? (p [1]) : 1) - 1);
+		    break;
+		  case 'A': row -= n1; break;
+		  case 'B': row += n1; break;
+		  case 'C': col += n1; break;
+		  case 'D': col -= n1; break;
+		  case 'E': row += n1; col = 0; break;
+		  case 'F': row -= n1; col = 0; break;
+		  case 'G': col = (n1 - 1); break;
+		  case 'd': row = (n1 - 1); break;
+		  case 's': saved_row = row; saved_col = col; break;
+		  case 'u': row = saved_row; col = saved_col; break;
+		  case 'K':
+		    {
+		      int how = ((np > 0) ? (p [0]) : 0);
+		      struct cell * line = (s_cells + (row * s_cols));
+		      if (how == 0) blank ((line + col), (s_cols - col));
+		      else if (how == 1) blank (line, (col + 1));
+		      else blank (line, s_cols);
+		    }
+		    break;
+		  case 'J':
+		    {
+		      int how = ((np > 0) ? (p [0]) : 0);
+		      int at = ((row * s_cols) + col);
+		      if (how == 0) blank ((s_cells + at), ((s_rows * s_cols) - at));
+		      else if (how == 1) blank (s_cells, (at + 1));
+		      else blank (s_cells, (s_rows * s_cols));
+		    }
+		    break;
+		  case 'X':
+		    blank ((s_cells + (row * s_cols) + col),
+			   ((n1 < (s_cols - col)) ? n1 : (s_cols - col)));
+		    break;
+		  case '@': case 'P':
+		    {
+		      struct cell * line = (s_cells + (row * s_cols));
+		      int n = ((n1 < (s_cols - col)) ? n1 : (s_cols - col));
+		      int rest = (s_cols - col - n);
+		      if (f == '@')
+			{
+			  memmove ((line + col + n), (line + col),
+				   (rest * (sizeof (struct cell))));
+			  blank ((line + col), n);
+			}
+		      else
+			{
+			  memmove ((line + col), (line + col + n),
+				   (rest * (sizeof (struct cell))));
+			  blank ((line + s_cols - n), n);
+			}
+		    }
+		    break;
+		  case 'L': case 'M':
+		    {
+		      int n = ((n1 < (s_rows - row)) ? n1 : (s_rows - row));
+		      int rest = (s_rows - row - n);
+		      struct cell * at = (s_cells + (row * s_cols));
+		      if (f == 'L')
+			{
+			  memmove ((at + (n * s_cols)), at,
+				   (rest * s_cols * (sizeof (struct cell))));
+			  blank (at, (n * s_cols));
+			}
+		      else
+			{
+			  memmove (at, (at + (n * s_cols)),
+				   (rest * s_cols * (sizeof (struct cell))));
+			  blank ((at + (rest * s_cols)), (n * s_cols));
+			}
+		    }
+		    break;
+		  case 'S':
+		    while ((n1--) > 0) scroll_up ();
+		    break;
+		  default: break;
+		  }
+	      }
+	    }
+	  else if (((i + 1) < output_length) && ((output [i + 1]) == ']'))
+	    {
+	      /* A title, to BEL or ST.  */
+	      i += 2;
+	      while ((i < output_length) && ((output [i]) != 007)
+		     && (!(((output [i]) == 033) && ((i + 1) < output_length)
+			   && ((output [i + 1]) == '\\'))))
+		i += 1;
+	      i += (((i < output_length) && ((output [i]) == 033)) ? 2 : 1);
+	    }
+	  else
+	    {
+	      if (((i + 1) < output_length) && ((output [i + 1]) == '7'))
+		{ saved_row = row; saved_col = col; }
+	      else if (((i + 1) < output_length) && ((output [i + 1]) == '8'))
+		{ row = saved_row; col = saved_col; }
+	      i += 2;
+	    }
+	}
+      else if (ch == '\r') { col = 0; wrap = 0; i += 1; }
+      else if (ch == '\n')
+	{
+	  wrap = 0;
+	  if (row == (s_rows - 1)) scroll_up (); else row += 1;
+	  i += 1;
+	}
+      else if (ch == '\b') { if (col > 0) col -= 1; wrap = 0; i += 1; }
+      else if (ch == '\t') { col = (((col / 8) + 1) * 8); i += 1; }
+      else if (ch < ' ') i += 1;
+      else
+	{
+	  /* One character, of as many bytes as UTF-8 says.  */
+	  int n = ((ch < 0x80) ? 1 : (ch < 0xE0) ? 2 : (ch < 0xF0) ? 3 : 4);
+	  struct cell * c;
+	  if (wrap)
+	    {
+	      col = 0;
+	      wrap = 0;
+	      if (row == (s_rows - 1)) scroll_up (); else row += 1;
+	    }
+	  c = (s_cells + (row * s_cols) + col);
+	  if ((i + n) > output_length) n = (output_length - i);
+	  memcpy ((c -> text), (output + i), n);
+	  ((c -> text) [n]) = '\0';
+	  (c -> attr) = attr;
+	  i += n;
+	  if (col == (s_cols - 1)) wrap = 1; else col += 1;
+	}
+      if (row < 0) row = 0;
+      if (row >= s_rows) row = (s_rows - 1);
+      if (col < 0) col = 0;
+      if (col >= s_cols) col = (s_cols - 1);
+    }
+  if (s_back != 0)
+    append ((&out), (&out_length), (&out_size), s_back, s_back_length);
+  last = 0;
+  for (r = 0; (r < s_rows); r += 1)
+    {
+      size_t before = out_length;
+      render_line ((s_cells + (r * s_cols)), (&out), (&out_length), (&out_size));
+      if ((out_length - before) > 1)
+	last = (int) out_length;
+    }
+  /* No blank lines at the end, nor at the start (before the program
+     wrote anything).  */
+  if (out != 0)
+    {
+      size_t start = 0;
+      out_length = ((last > 0) ? ((size_t) last) : (s_back_length));
+      while ((start < out_length) && ((out [start]) == '\n'))
+	start += 1;
+      _setmode ((_fileno (stdout)), _O_BINARY);
+      fwrite ((out + start), 1, (out_length - start), stdout);
+      fflush (stdout);
+    }
+}
+
 static size_t
 unescape (const char * s, char * out)
 {
@@ -240,6 +621,12 @@ main (int argc, char ** argv)
   int i = 1;
   while ((i < argc) && ((argv [i] [0]) == '-') && ((i + 1) < argc))
     {
+      if (strcmp ((argv [i]), "-s") == 0)
+	{
+	  screen_only = 1;
+	  i += 1;
+	  continue;
+	}
       if (strcmp ((argv [i]), "-c") == 0) cols = ((short) (atoi (argv [i + 1])));
       else if (strcmp ((argv [i]), "-r") == 0) rows = ((short) (atoi (argv [i + 1])));
       else if (strcmp ((argv [i]), "-t") == 0) seconds = (atoi (argv [i + 1]));
@@ -249,7 +636,7 @@ main (int argc, char ** argv)
     }
   if ((argc - i) < 2)
     {
-      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] SCRIPT COMMAND...\n");
+      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-s] SCRIPT COMMAND...\n");
       return (2);
     }
   const char * script_name = (argv [i++]);
@@ -435,6 +822,12 @@ main (int argc, char ** argv)
   /* Closing the pseudoconsole ends the output pipe.  */
   ClosePseudoConsole (console);
   WaitForSingleObject (reader_thread, 5000);
+  if (screen_only)
+    {
+      s_rows = rows;
+      s_cols = cols;
+      write_screen ();
+    }
   fprintf (stderr, "\nptytest: exit code %lu\n", exit_code);
   return ((int) exit_code);
 }

@@ -4,8 +4,9 @@
 #   cmake --build --preset msvc
 #
 # makes build\msvc\bin\mit-scheme.exe and mechanics.exe.  Targets besides
-# the default: smoke (a quick test), check (MIT's test suite), bench
-# (timings), package (the zip to publish).
+# the default: smoke (a quick test, with repl), repl (the line editor,
+# typed at), check (MIT's test suite, with repl), bench (timings),
+# package (the zip to publish).
 #
 # The steps, each in build\<toolchain>:
 #   microcode.exe   the C program (src/microcode/);
@@ -237,6 +238,23 @@ set_target_properties(mit-scheme PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BIN_
 
 # ---- Tests ----
 
+# Drives the programs in a pseudoconsole, optionally on a desktop of its
+# own, so that graphics windows open where no one sees them.
+add_executable(ptytest tools/ptytest.c)
+target_link_libraries(ptytest PRIVATE gdi32 user32)
+set_target_properties(ptytest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# The REPL's line editor, typed at in a pseudoconsole (tests/repl/).
+set(REPL_TEST ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D PTYTEST=$<TARGET_FILE:ptytest>
+  -D SOURCE=${PROJECT_SOURCE_DIR}/tests/repl -D WORK=${CMAKE_BINARY_DIR}/repl
+  -P ${PROJECT_SOURCE_DIR}/cmake/repl.cmake)
+add_custom_target(repl
+  COMMAND ${REPL_TEST}
+  DEPENDS mit-scheme mechanics ptytest
+  COMMENT "Typing at the REPL"
+  USES_TERMINAL
+  VERBATIM)
+
 # test-process and test-syncproc run /bin/sh and cat, and wait for Unix
 # signals.  MinGW's libm raises no floating-point exception flags for
 # its special cases (log 0, exp of a huge number, ...).
@@ -244,29 +262,26 @@ set(EXPECTED_FAILURES runtime/test-process runtime/test-syncproc)
 if(NOT MSVC)
   list(APPEND EXPECTED_FAILURES microcode/test-flonum-except runtime/test-floenv)
 endif()
+
 add_custom_target(check
   COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:mit-scheme> -D LIBRARY=${LIB_DIR}
     -D SOURCE=${PROJECT_SOURCE_DIR}/tests -D WORK=${CMAKE_BINARY_DIR}/tests
     -D LOG=${LOG_DIR}/check.log "-D EXPECTED_FAILURES=${EXPECTED_FAILURES}"
     -P ${PROJECT_SOURCE_DIR}/cmake/run-tests.cmake
-  DEPENDS mit-scheme
-  COMMENT "Running MIT's tests (about a minute)"
+  COMMAND ${REPL_TEST}
+  DEPENDS mit-scheme mechanics ptytest
+  COMMENT "Running MIT's tests (about a minute), then the REPL's"
   USES_TERMINAL
   VERBATIM)
 
 add_custom_target(smoke
   COMMAND ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D SOURCE=${PROJECT_SOURCE_DIR}/tests/smoke
     -D WORK=${CMAKE_BINARY_DIR}/smoke -P ${PROJECT_SOURCE_DIR}/cmake/smoke.cmake
-  DEPENDS mit-scheme mechanics
-  COMMENT "Running tests/smoke/smoke.scm with both programs"
+  COMMAND ${REPL_TEST}
+  DEPENDS mit-scheme mechanics ptytest
+  COMMENT "Running tests/smoke/smoke.scm with both programs, then typing at the REPL"
   USES_TERMINAL
   VERBATIM)
-
-# Drives the programs in a pseudoconsole, optionally on a desktop of its
-# own, so that graphics windows open where no one sees them.
-add_executable(ptytest tools/ptytest.c)
-target_link_libraries(ptytest PRIVATE gdi32 user32)
-set_target_properties(ptytest PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # Timings: start-up, scmutils, and a plot of many points, which is drawn
 # on a desktop of its own.  Writes build\<toolchain>\bench\bench.txt.

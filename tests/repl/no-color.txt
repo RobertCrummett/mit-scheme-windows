@@ -1,0 +1,10 @@
+# NO_COLOR: no colour anywhere.
+#env NO_COLOR=1
+wait ]=>
+send (display "x")\r
+wait ;Unspecified
+send (squar 2)\r
+wait square
+send (exit)\r
+#= \n;Did you mean square\?\n
+#! {

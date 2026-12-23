@@ -1,0 +1,25 @@
+# Ctrl-G at the prompt drops what was typed; Up brings back the last
+# input.
+wait ]=>
+send (string-append "up" "arrow")\r
+wait ;Value
+send (car
+wait car
+sleep 100
+send \x07
+wait Quit!
+sleep 200
+send \e[A
+wait "arrow"
+sleep 100
+send \r
+wait ;Value
+send (exit)\r
+#> 1 ]=> (string-append "up" "arrow")
+#> ;Value: "uparrow"
+#>
+#> 1 ]=> (car
+#> ;Quit!
+#>
+#> 1 ]=> (string-append "up" "arrow")
+#> ;Value: "uparrow"
