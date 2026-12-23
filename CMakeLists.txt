@@ -101,9 +101,11 @@ add_custom_command(
     -D RELEASE=${RELEASE} -D SOURCE=${PROJECT_SOURCE_DIR} -D LIBRARY=${LIB_DIR}
     -D LOG_DIR=${LOG_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/make-library.cmake
   COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/library.stamp"
-  # Built by the microcode, they depend on it only through its table of
-  # primitives: changing its C code does not make them again.
-  DEPENDS ${PRIMITIVE_TABLE} ${RUNTIME_SOURCES} cmake/make-library.cmake
+  # Every step after this one starts from nothing (lib\scmutils and repl
+  # are deleted first), so a rebuild makes what a clean build makes.
+  # The library and bands depend on the microcode that makes them: on
+  # the format of what it saves, and on how its primitives behave.
+  DEPENDS microcode ${RUNTIME_SOURCES} cmake/make-library.cmake
     cmake/make-library.scm cmake/run-scheme.cmake
   COMMENT "Making the Scheme library (MIT's release compiles the runtime files)"
   VERBATIM)

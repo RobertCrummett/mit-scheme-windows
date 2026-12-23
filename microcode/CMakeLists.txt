@@ -49,15 +49,12 @@ endif()
 string(REPLACE ";" "\n" FINDPRIM_SOURCES "${SOURCES}")
 file(CONFIGURE OUTPUT "${GENERATED}/findprim-sources.txt"
   CONTENT "${FINDPRIM_SOURCES}\n")
-# Replaced only when it changes, since the bands depend on it.
 add_custom_command(
   OUTPUT "${GENERATED}/usrdef.c"
-  COMMAND findprim -o "${GENERATED}/usrdef.c.new" -l "${GENERATED}/findprim-sources.txt"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GENERATED}/usrdef.c.new" "${GENERATED}/usrdef.c"
+  COMMAND findprim -o "${GENERATED}/usrdef.c" -l "${GENERATED}/findprim-sources.txt"
   DEPENDS findprim ${SOURCES} "${GENERATED}/findprim-sources.txt"
   COMMENT "Making the table of primitives"
   VERBATIM)
-set(PRIMITIVE_TABLE "${GENERATED}/usrdef.c" PARENT_SCOPE)
 
 # The interface between C and compiled Scheme code, made from
 # cmpauxmd/x86-64.m4 by tools/gen-cmpauxmd.sh (GNU as) and
