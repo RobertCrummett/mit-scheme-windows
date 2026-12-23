@@ -1,10 +1,13 @@
 # Scheme's own words are grey notes: the banner, ";No return value.",
 # ";Loading", ";Did you mean", the goodbye.  A program's output is not.
+# ";No return value." starts on a fresh line, not after an empty one.
 #program mechanics
 wait ]=>
 send (display "plain-out")\r
 wait plain-out
 send (if #f #f)\r
+wait ;No return
+send (values)\r
 wait ;No return
 send (load "l.scm")\r
 wait done
@@ -20,3 +23,12 @@ send (exit)\r
 #= \n{90};Loading "l\.scm"\.\.\. done\n
 #= \n{90};Did you mean square\?\n
 #= \n{90}[A-Z.][^{}\n]+$
+#> 1 ]=> (display "plain-out")
+#> plain-out
+#> ;No return value.
+#>
+#> 1 ]=> (if #f #f)
+#> ;No return value.
+#>
+#> 1 ]=> (values)
+#> ;No return value.

@@ -198,7 +198,12 @@ USA.
 		;; Inform the port that the default directory has changed.
 		(port/set-default-directory port
 					    (working-directory-pathname))))
-	     (if (default-object? message) "Abort!" message))))
+	     (let ((message (if (default-object? message) "Abort!" message)))
+	       ;; ";Quit!", ";Up!", ";Aborting!: maximum recursion depth
+	       ;; exceeded": Scheme's own words.
+	       (if (string? message)
+		   (cmdl-message/note message)
+		   message)))))
 	 values
        (lambda ()
 	 (restart/put! (first-bound-restart) cmdl-abort-restart-tag cmdl)
@@ -295,6 +300,17 @@ USA.
 		    (write-string ";" port)
 		    (write-string string port))
 		  strings)))))
+
+;; ";STRING", as a note: in grey at the line editor.
+(define ((cmdl-message/note string) cmdl)
+  (let ((port (cmdl/port cmdl)))
+    (with-output-port-terminal-mode port 'cooked
+      (lambda ()
+	(fresh-line port)
+	(with-note-style port
+	  (lambda ()
+	    (write-string ";" port)
+	    (write-string string port)))))))
 
 (define ((cmdl-message/active actor) cmdl)
   (let ((port (cmdl/port cmdl)))

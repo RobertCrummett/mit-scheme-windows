@@ -4435,6 +4435,7 @@ USA.
 	  cmdl-interrupt/breakpoint
 	  cmdl-message/active
 	  cmdl-message/append
+	  cmdl-message/note
 	  cmdl-message/null
 	  cmdl-message/strings
 	  cmdl/base

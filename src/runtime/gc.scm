@@ -137,7 +137,7 @@ USA.
 	      port
 	      (out-of-memory-exit)))
 	   (cmdl-message/append
-	    (cmdl-message/strings "Aborting!: out of memory")
+	    (cmdl-message/note "Aborting!: out of memory")
 	    ;; Clean up whatever possible to avoid a reoccurrence.
 	    (cmdl-message/active
 	     (lambda (port)

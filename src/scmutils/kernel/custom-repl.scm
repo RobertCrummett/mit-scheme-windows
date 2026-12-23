@@ -13,7 +13,8 @@ procedures are looked up when used, so that Edwin need not be loaded,
 a value can be shown laid out as mathematics
 (scmutils/math-display?), and ";No return value." and the comment
 brackets around a value are notes (with-note-style), grey at the line
-editor.
+editor; ";No return value." starts on a fresh line, not after an empty
+one.
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -83,7 +84,7 @@ USA.
     (define (doit object)
       (cond ((unsimplifiable? object)
              (if (undefined-value? object)
-                 (begin (newline port)
+                 (begin (fresh-line port)
                         (note ";No return value.")
                         (maybe-message object))
                  (print-unsimplifiable object)))
@@ -99,7 +100,7 @@ USA.
                 ,@(pp-description object))))
             (else (print-unsimplifiable object))))
     (if (null? objects)
-        (begin ;; (newline port)
+        (begin (fresh-line port)
                (note ";No return value.")
                (maybe-message ""))
         (for-each doit objects))))

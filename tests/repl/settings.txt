@@ -1,5 +1,6 @@
 # A settings file with the style names `time' and `restarts' (kept
 # from before the note style) loads with no error, and both apply.
+# With error levels, (restart 1) says ";Abort!" and Ctrl-U ";Up!".
 #settings (style 'time '(dim))
 #settings (style 'restarts '())
 #settings (show-time 0)
@@ -9,7 +10,18 @@ send (+ 1 2)\r
 wait Took
 send (car '())\r
 wait error>
+send (restart 1)\r
+wait Abort!
+wait ]=>
+send (car '())\r
+wait error>
+sleep 200
+send \x15
+wait Up!
+wait ]=>
 send (exit)\r
 #= \n{2};Took 0\.0 s\n
 #= \n;Use \(restart 1\) to return to level 1
 #! settings\.scm:
+#= \n{90};Abort!\n
+#= \n{90};Up!\n

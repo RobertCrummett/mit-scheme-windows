@@ -1,5 +1,5 @@
 # Ctrl-G at the prompt drops what was typed; Up brings back the last
-# input.
+# input.  ";Quit!" and the other aborts' words are notes.
 wait ]=>
 send (string-append "up" "arrow")\r
 wait ;Value
@@ -14,6 +14,10 @@ wait "arrow"
 sleep 100
 send \r
 wait ;Value
+send (define (deep n) (+ 1 (deep n)))\r
+wait ;Value
+send (deep 1)\r
+wait exceeded
 send (exit)\r
 #> 1 ]=> (string-append "up" "arrow")
 #> ;Value: "uparrow"
@@ -23,3 +27,11 @@ send (exit)\r
 #>
 #> 1 ]=> (string-append "up" "arrow")
 #> ;Value: "uparrow"
+#>
+#> 1 ]=> (define (deep n) (+ 1 (deep n)))
+#> ;Value: deep
+#>
+#> 1 ]=> (deep 1)
+#> ;Aborting!: maximum recursion depth exceeded
+#= \n{90};Quit!\n
+#= \n{90};Aborting!: maximum recursion depth exceeded\n
