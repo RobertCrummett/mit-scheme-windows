@@ -41,7 +41,9 @@ there to build offline) and takes about a minute.
 Both builds link statically: the programs need only Windows' own DLLs.
 Visual C++ is the better compiler here: MinGW's math library does not
 raise IEEE floating-point exceptions in some special cases (`log 0`,
-overflow in `exp`), and two tests fail for that reason.
+overflow in `exp`), and two tests fail for that reason. MinGW's GCC also
+cannot open files in a folder whose name has letters outside the ANSI
+code page (θ or 中, say; é is fine), so build with it elsewhere.
 
 ## What is where
 
