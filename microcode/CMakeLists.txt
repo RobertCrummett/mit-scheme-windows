@@ -1,25 +1,11 @@
-# Build the MIT/GNU Scheme microcode (mit-scheme.exe) natively for 64-bit
-# Windows, with MinGW-w64 GCC or Microsoft Visual C.  No Cygwin, no MSYS,
-# no autoconf: config.h in this directory replaces configure.
-#
-#   cmake -S windows/microcode -B build/mingw -G Ninja -DCMAKE_C_COMPILER=gcc \
-#         -DCMAKE_BUILD_TYPE=RelWithDebInfo
-#   cmake --build build/mingw
-#
-# (windows\tools\build-microcode.ps1 runs these.)
+# The microcode: MIT Scheme's C program.  config.h replaces upstream's
+# configure.  Its objects make three programs:
+#   microcode.exe       the bare program, which the build runs;
+#   bin/mechanics.exe   the same, named so that it starts scmutils (with
+#                       the bands in mit-scheme.exe beside it);
+#   bin/mit-scheme.exe  the same with the bands built in (../CMakeLists.txt).
 
-cmake_minimum_required(VERSION 3.20)
-project(mit-scheme-microcode C)
-
-set(MC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/microcode")
-set(GEN "${CMAKE_CURRENT_BINARY_DIR}/generated")
-file(MAKE_DIRECTORY "${GEN}")
-
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "64-bit Windows (x86-64) only")
-endif()
-
-# ---- Sources (from src/microcode/makegen/files-*.scm) ----
+set(GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 set(CORE
   artutl avltree bkpt bignum bigprm bitstr boot bytevector chacha12
@@ -29,118 +15,93 @@ set(CORE
   option osscheme ostty outf prchacha prentropy prim primutl prkeccak
   prmd5 ptrvec purify purutl regex rgxprim step storage string syntax
   sysprim term transact utabmd utils vector wind)
-# Native-code (LIAR/x86-64) support.
-set(COMPILER cmpint comutl)
-# OS-independent primitives; pruxsock is generic despite its name.
-# (No prospty: Windows has no pseudo-terminals.)
-set(OS_PRIM
-  prosenv prosfile prosfs prosio prosproc prosterm prostty
-  pruxsock)
-# Not built: nttterm (the TERMCAP- primitives, used only by Edwin's
-# terminal screen) and the GNU termcap it needs, which wants a Unix
-# termcap database.
-# The Windows operating-system layer (takes the place of files-unix).
-set(NT
-  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntio ntproc ntsig
-  ntsock nttop nttrap nttty prntenv prntfs prntio)
+set(COMPILED_CODE cmpint comutl cmpintmd/x86-64)
+# OS-independent primitives (pruxsock is generic despite its name).
+set(OS_PRIMITIVES
+  prosenv prosfile prosfs prosio prosproc prosterm prostty pruxsock)
+set(WINDOWS
+  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntio
+  ntproc ntsig ntsock nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)
-foreach(f IN LISTS CORE COMPILER OS_PRIM NT)
-  list(APPEND SOURCES "${MC}/${f}.c")
-endforeach()
-list(APPEND SOURCES "${MC}/cmpintmd/x86-64.c")
-
-# ---- Generated files ----
-
-# configure links these to the machine-specific versions.
-file(WRITE "${GEN}/cmpintmd.h.tmp" "#include \"cmpintmd/x86-64.h\"\n")
-file(WRITE "${GEN}/cmpintmd-config.h.tmp" "#include \"cmpintmd/x86-64-config.h\"\n")
-foreach(h cmpintmd.h cmpintmd-config.h)
-  configure_file("${GEN}/${h}.tmp" "${GEN}/${h}" COPYONLY)
+foreach(f IN LISTS CORE COMPILED_CODE OS_PRIMITIVES WINDOWS)
+  list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${f}.c")
 endforeach()
 
-# findprim scans the sources for DEFINE_PRIMITIVE and writes the table,
-# sorted by name (the microcode looks primitives up by binary search).
-# It reads the list of sources from a file, one per line: on its command
-# line they could pass cmd's 8191-character limit in a deep folder, and
-# a cut command line left the table unsorted, with no error.  The
-# manifest (findprim.rc) lets it open names outside the code page.
-enable_language(RC)
-add_executable(findprim "${MC}/findprim.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/findprim.rc")
-# The include folders are for C only: windres (MinGW) cuts -I folders
-# at spaces, and the resource scripts need none.
-set(INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}" "${GEN}" "${MC}")
-target_include_directories(findprim PRIVATE
-  "$<$<COMPILE_LANGUAGE:C>:${INCLUDES}>")
+file(CONFIGURE OUTPUT "${GENERATED}/cmpintmd.h"
+  CONTENT "#include \"cmpintmd/x86-64.h\"\n")
+file(CONFIGURE OUTPUT "${GENERATED}/cmpintmd-config.h"
+  CONTENT "#include \"cmpintmd/x86-64-config.h\"\n")
+
+# For C only: windres cuts include folders at spaces.
+set(C_INCLUDES
+  "$<$<COMPILE_LANGUAGE:C>:${CMAKE_CURRENT_SOURCE_DIR};${GENERATED}>")
+
+# The table of primitives, sorted by name (the microcode looks them up
+# by binary search).  findprim reads the list of sources from a file: on
+# its command line they can pass cmd's 8191-character limit.
+add_executable(findprim findprim.c findprim.rc)
+target_include_directories(findprim PRIVATE ${C_INCLUDES})
 target_compile_definitions(findprim PRIVATE HAVE_CONFIG_H MIT_SCHEME)
 if(MSVC)
   target_link_options(findprim PRIVATE /MANIFEST:NO)
 endif()
-
 string(REPLACE ";" "\n" FINDPRIM_SOURCES "${SOURCES}")
-file(WRITE "${GEN}/findprim-sources.txt.tmp" "${FINDPRIM_SOURCES}\n")
-configure_file("${GEN}/findprim-sources.txt.tmp"
-  "${GEN}/findprim-sources.txt" COPYONLY)
-
+file(CONFIGURE OUTPUT "${GENERATED}/findprim-sources.txt"
+  CONTENT "${FINDPRIM_SOURCES}\n")
 add_custom_command(
-  OUTPUT "${GEN}/usrdef.c"
-  COMMAND findprim -o "${GEN}/usrdef.c" -l "${GEN}/findprim-sources.txt"
-  DEPENDS findprim ${SOURCES} "${GEN}/findprim-sources.txt"
-  COMMENT "Generating usrdef.c (primitive table)"
+  OUTPUT "${GENERATED}/usrdef.c"
+  COMMAND findprim -o "${GENERATED}/usrdef.c" -l "${GENERATED}/findprim-sources.txt"
+  DEPENDS findprim ${SOURCES} "${GENERATED}/findprim-sources.txt"
+  COMMENT "Making the table of primitives"
   VERBATIM)
 
-# The assembly interface between C and compiled Scheme code.
+# The interface between C and compiled Scheme code, made from
+# cmpauxmd/x86-64.m4 by tools/gen-cmpauxmd.sh (GNU as) and
+# tools/gas-to-masm.py (MASM).
 if(MSVC)
   enable_language(ASM_MASM)
-  set(CMPAUXMD "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd-x86-64.asm")
+  set(CMPAUXMD cmpauxmd/x86-64.asm)
 else()
   enable_language(ASM)
-  set(CMPAUXMD "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd-x86-64.s")
+  set(CMPAUXMD cmpauxmd/x86-64.s)
 endif()
 
-# ---- The microcode ----
-
-# The manifest (true Windows version, UTF-8 "ANSI" code page) and version
-# information.
-set(RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
-set_property(SOURCE "${RESOURCES}" "${CMAKE_CURRENT_SOURCE_DIR}/findprim.rc"
-  APPEND PROPERTY OBJECT_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.manifest")
-
-# MSVC: the C runtime linked in (/MT), so that the program needs no
-# Visual C++ redistributable, only DLLs that come with Windows, as with
-# MinGW's -static.
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
-
-add_executable(mit-scheme ${SOURCES} "${GEN}/usrdef.c" "${CMPAUXMD}"
-  "${RESOURCES}")
+add_library(microcode-objects OBJECT
+  ${SOURCES} "${GENERATED}/usrdef.c" ${CMPAUXMD})
+target_include_directories(microcode-objects PRIVATE ${C_INCLUDES})
+target_compile_definitions(microcode-objects PRIVATE HAVE_CONFIG_H MIT_SCHEME)
 if(MSVC)
-  # The manifest comes from mit-scheme.rc, not from the linker.
-  # Not marked compatible with CET shadow stacks: compiled Scheme code
-  # returns to addresses it pushed itself, not ones a call pushed, which
-  # a shadow stack would stop (where the processor and Windows enforce
-  # them for programs so marked).  GNU ld does not mark programs.
-  target_link_options(mit-scheme PRIVATE /MANIFEST:NO /CETCOMPAT:NO)
-endif()
-target_include_directories(mit-scheme PRIVATE
-  "$<$<COMPILE_LANGUAGE:C>:${INCLUDES}>")
-target_compile_definitions(mit-scheme PRIVATE HAVE_CONFIG_H MIT_SCHEME)
-if(NOT MSVC)
-  # A 64-bit off_t (see config.h), in every file whatever it includes first.
-  target_compile_definitions(mit-scheme PRIVATE _FILE_OFFSET_BITS=64)
-endif()
-target_link_libraries(mit-scheme PRIVATE
-  ws2_32 user32 gdi32 bcrypt ole32 comdlg32 windowscodecs)
-
-if(MSVC)
-  target_compile_options(mit-scheme PRIVATE
+  target_compile_options(microcode-objects PRIVATE
     $<$<COMPILE_LANGUAGE:C>:/std:c11 /W3 /fp:strict>)
 else()
-  # As upstream's configure: IEEE semantics for floating point.
-  target_compile_options(mit-scheme PRIVATE
+  # IEEE floating point, as upstream's configure asks; a 64-bit off_t
+  # (config.h) in every file, whatever it includes first.
+  target_compile_definitions(microcode-objects PRIVATE _FILE_OFFSET_BITS=64)
+  target_compile_options(microcode-objects PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-frounding-math -fno-builtin-floor -Wall
       -Wno-unused -Werror=incompatible-pointer-types
       -Werror=int-conversion -Werror=implicit-function-declaration>)
-  target_link_options(mit-scheme PRIVATE -static)
 endif()
+
+# A program of the microcode's objects and RESOURCE_SCRIPT, which holds
+# at least the manifest and the version information (mit-scheme.rc).
+function(add_microcode_program target resource_script)
+  add_executable(${target} $<TARGET_OBJECTS:microcode-objects> ${resource_script})
+  set_property(SOURCE ${resource_script} APPEND PROPERTY OBJECT_DEPENDS
+    "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.manifest")
+  target_link_libraries(${target} PRIVATE
+    ws2_32 user32 gdi32 bcrypt ole32 comdlg32 windowscodecs)
+  if(MSVC)
+    # The manifest is in the resources.  Not CET-compatible: compiled
+    # Scheme code returns to addresses it pushed itself, which a shadow
+    # stack would stop.
+    target_link_options(${target} PRIVATE /MANIFEST:NO /CETCOMPAT:NO)
+  else()
+    target_link_options(${target} PRIVATE -static)
+  endif()
+endfunction()
+
+add_microcode_program(microcode "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
+add_microcode_program(mechanics "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
+set_target_properties(mechanics PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN_DIR}")

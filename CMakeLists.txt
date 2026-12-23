@@ -1,0 +1,172 @@
+# MIT/GNU Scheme and scmutils for 64-bit Windows.
+#
+#   cmake --preset msvc      (or mingw)
+#   cmake --build --preset msvc
+#
+# makes build\msvc\bin\mit-scheme.exe and mechanics.exe.  Targets besides
+# the default: smoke (a quick test), check (MIT's test suite), package
+# (the zip to publish).
+#
+# The steps, each in build\<toolchain>:
+#   microcode.exe   the C program (microcode/);
+#   bootstrap/      MIT's x86-64 release, downloaded once: its compiled
+#                   Scheme code, and a Unix band that compiles this
+#                   repository's runtime files for Windows;
+#   lib/            the Scheme library: the release's code with this
+#                   repository's runtime (cmake/make-library.cmake);
+#   lib/*.com       the bands: runtime.com, then all.com (with the
+#                   compiler and the REPL line editor), then
+#                   mechanics.com (with scmutils);
+#   bin/            mit-scheme.exe: the microcode with the bands and the
+#                   debugging information built in; mechanics.exe.
+# Logs are in build\<toolchain>\logs.
+
+cmake_minimum_required(VERSION 3.21)
+project(mit-scheme VERSION 12.1 LANGUAGES C RC)
+
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "This builds for 64-bit Windows only.")
+endif()
+
+# No DLLs but Windows' own: MSVC's C runtime linked in (MinGW: -static).
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+
+set(BIN_DIR "${CMAKE_BINARY_DIR}/bin")
+set(LIB_DIR "${CMAKE_BINARY_DIR}/lib")
+set(LOG_DIR "${CMAKE_BINARY_DIR}/logs")
+file(MAKE_DIRECTORY "${LOG_DIR}")
+
+add_subdirectory(microcode)
+
+# ---- Stage 0: MIT's release ----
+
+set(RELEASE_FILE mit-scheme-12.1-x86-64.tar.gz)
+set(RELEASE_URL https://ftp.gnu.org/gnu/mit-scheme/stable.pkg/12.1/${RELEASE_FILE})
+set(RELEASE_SHA256 8cfbb21b0e753ab8874084522e4acfec7cadf83e516098e4ab788368b748ae0c)
+# Shared by the toolchains' build folders.  To build offline, put the
+# file there first.
+set(DOWNLOADS "${PROJECT_SOURCE_DIR}/build/downloads")
+set(BOOTSTRAP "${CMAKE_BINARY_DIR}/bootstrap")
+set(RELEASE "${BOOTSTRAP}/mit-scheme-12.1/src")
+
+if(NOT EXISTS "${DOWNLOADS}/${RELEASE_FILE}")
+  message(STATUS "Downloading ${RELEASE_URL}")
+  file(DOWNLOAD "${RELEASE_URL}" "${DOWNLOADS}/${RELEASE_FILE}.part"
+    EXPECTED_HASH SHA256=${RELEASE_SHA256} STATUS status)
+  list(GET status 0 code)
+  if(NOT code EQUAL 0)
+    file(REMOVE "${DOWNLOADS}/${RELEASE_FILE}.part")
+    message(FATAL_ERROR "Could not download ${RELEASE_URL}: ${status}\n"
+      "To build without the internet, put that file in ${DOWNLOADS}.")
+  endif()
+  file(RENAME "${DOWNLOADS}/${RELEASE_FILE}.part" "${DOWNLOADS}/${RELEASE_FILE}")
+endif()
+if(NOT EXISTS "${BOOTSTRAP}/unpacked")
+  file(SHA256 "${DOWNLOADS}/${RELEASE_FILE}" hash)
+  if(NOT hash STREQUAL RELEASE_SHA256)
+    message(FATAL_ERROR "${DOWNLOADS}/${RELEASE_FILE} is not MIT's file; delete it to download it again.")
+  endif()
+  message(STATUS "Unpacking ${RELEASE_FILE}")
+  file(REMOVE_RECURSE "${BOOTSTRAP}")
+  set(parts lib/all.com etc/optiondb.scm runtime sf cref star-parser compiler
+    sos xml ssp ffi libraries)
+  list(TRANSFORM parts PREPEND "mit-scheme-12.1/src/")
+  # Windows cannot make the tarball's symbolic links without privileges,
+  # so CMake skips them (quietly here); the compiler's are made as copies.
+  file(MAKE_DIRECTORY "${BOOTSTRAP}")
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -E tar xzf "${DOWNLOADS}/${RELEASE_FILE}" ${parts}
+    WORKING_DIRECTORY "${BOOTSTRAP}" OUTPUT_QUIET ERROR_QUIET)
+  if(NOT EXISTS "${RELEASE}/lib/all.com" OR NOT EXISTS "${RELEASE}/runtime/make.com")
+    message(FATAL_ERROR "Could not unpack ${DOWNLOADS}/${RELEASE_FILE}")
+  endif()
+  file(COPY "${RELEASE}/compiler/machines/x86-64/"
+    DESTINATION "${RELEASE}/compiler/machine")
+  foreach(f compiler.sf compiler.cbf compiler.pkg make.bin make.com)
+    file(COPY "${RELEASE}/compiler/machine/${f}" DESTINATION "${RELEASE}/compiler")
+  endforeach()
+  file(TOUCH "${BOOTSTRAP}/unpacked")
+endif()
+
+# ---- The library and the bands ----
+
+# A step in Scheme: ${RUN_SCHEME} -D ... -P ${SCHEME_STEP}
+set(RUN_SCHEME ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR})
+set(SCHEME_STEP ${PROJECT_SOURCE_DIR}/cmake/run-scheme.cmake)
+
+file(GLOB RUNTIME_SOURCES CONFIGURE_DEPENDS runtime/*.scm runtime/*.pkg)
+add_custom_command(
+  OUTPUT "${LIB_DIR}/library.stamp"
+  COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode>
+    -D RELEASE=${RELEASE} -D SOURCE=${PROJECT_SOURCE_DIR} -D LIBRARY=${LIB_DIR}
+    -D LOG_DIR=${LOG_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/make-library.cmake
+  COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/library.stamp"
+  DEPENDS microcode ${RUNTIME_SOURCES} cmake/make-library.cmake
+    cmake/make-library.scm cmake/run-scheme.cmake
+  COMMENT "Making the Scheme library (MIT's release compiles the runtime files)"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${LIB_DIR}/runtime.com"
+  COMMAND ${RUN_SCHEME} -D FASL=make.com -D DIRECTORY=${LIB_DIR}/runtime
+    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/runtime-band.scm
+    -D LOG=${LOG_DIR}/runtime-band.log -P ${SCHEME_STEP}
+  DEPENDS "${LIB_DIR}/library.stamp" cmake/runtime-band.scm
+  COMMENT "Making runtime.com (the cold load of the runtime)"
+  VERBATIM)
+
+file(GLOB REPL_SOURCES CONFIGURE_DEPENDS repl/*.scm)
+add_custom_command(
+  OUTPUT "${LIB_DIR}/all.com"
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_BINARY_DIR}/repl"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/repl"
+    "${CMAKE_BINARY_DIR}/repl"
+  COMMAND ${RUN_SCHEME} -D BAND=runtime.com -D DIRECTORY=${LIB_DIR}
+    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/all-band.scm -D LOG=${LOG_DIR}/all-band.log -P ${SCHEME_STEP}
+  DEPENDS "${LIB_DIR}/runtime.com" ${REPL_SOURCES} cmake/all-band.scm
+  COMMENT "Making all.com (with the compiler and the line editor)"
+  VERBATIM)
+
+file(GLOB_RECURSE SCMUTILS_SOURCES CONFIGURE_DEPENDS scmutils/*)
+add_custom_command(
+  OUTPUT "${LIB_DIR}/scmutils.stamp"
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "${LIB_DIR}/scmutils"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/scmutils"
+    "${LIB_DIR}/scmutils"
+  COMMAND ${RUN_SCHEME} -D BAND=all.com -D BATCH=1 -D DIRECTORY=${LIB_DIR}/scmutils
+    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/scmutils-compile.scm
+    -D LOG=${LOG_DIR}/scmutils-compile.log -P ${SCHEME_STEP}
+  COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/scmutils.stamp"
+  DEPENDS "${LIB_DIR}/all.com" ${SCMUTILS_SOURCES} cmake/scmutils-compile.scm
+  COMMENT "Compiling scmutils"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${LIB_DIR}/mechanics.com"
+  COMMAND ${RUN_SCHEME} -D BAND=all.com -D BATCH=1 -D DIRECTORY=${LIB_DIR}/scmutils
+    -D INPUT=${PROJECT_SOURCE_DIR}/cmake/mechanics-band.scm
+    -D LOG=${LOG_DIR}/mechanics-band.log -P ${SCHEME_STEP}
+  DEPENDS "${LIB_DIR}/scmutils.stamp" cmake/mechanics-band.scm
+  COMMENT "Making mechanics.com (with scmutils)"
+  VERBATIM)
+
+add_custom_target(bands DEPENDS "${LIB_DIR}/all.com" "${LIB_DIR}/mechanics.com")
+
+# ---- Tests ----
+
+# test-process and test-syncproc run /bin/sh and cat, and wait for Unix
+# signals.  MinGW's libm raises no floating-point exception flags for
+# its special cases (log 0, exp of a huge number, ...).
+set(EXPECTED_FAILURES runtime/test-process runtime/test-syncproc)
+if(NOT MSVC)
+  list(APPEND EXPECTED_FAILURES microcode/test-flonum-except runtime/test-floenv)
+endif()
+add_custom_target(check
+  COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR}
+    -D SOURCE=${PROJECT_SOURCE_DIR}/tests -D WORK=${CMAKE_BINARY_DIR}/tests
+    -D LOG=${LOG_DIR}/check.log "-D EXPECTED_FAILURES=${EXPECTED_FAILURES}"
+    -P ${PROJECT_SOURCE_DIR}/cmake/run-tests.cmake
+  DEPENDS bands
+  COMMENT "Running MIT's tests (about a minute)"
+  USES_TERMINAL
+  VERBATIM)

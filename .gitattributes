@@ -1,7 +1,6 @@
-# Text files are checked out with LF line endings on every system,
-# whatever core.autocrlf says (Git for Windows' installer sets it to
-# true), as upstream has them and as the shell scripts need on Linux and
-# WSL.
+# Text files are checked out with LF line endings, whatever
+# core.autocrlf says (Git for Windows' installer sets it to true), as
+# upstream has them.
 * text=auto eol=lf
 
 # cmd.exe misreads labels in batch files that have bare LF.
@@ -9,4 +8,4 @@
 *.bat text eol=crlf
 
 # Read by people in Notepad, in the package.
-windows/dist/*.txt text eol=crlf
+cmake/package-README.txt text eol=crlf

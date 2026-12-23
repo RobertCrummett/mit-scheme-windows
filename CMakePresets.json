@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "msvc",
+      "displayName": "Visual Studio's C compiler",
+      "description": "Run from a Developer PowerShell or Command Prompt for Visual Studio (x64), or open the folder in Visual Studio.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/msvc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "mingw",
+      "displayName": "MinGW-w64 GCC",
+      "description": "Needs gcc, cmake and ninja on PATH (Strawberry Perl, MSYS2's mingw64 or w64devkit have them).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/mingw",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "gcc"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "msvc", "configurePreset": "msvc" },
+    { "name": "mingw", "configurePreset": "mingw" }
+  ]
+}

@@ -50,7 +50,9 @@ USA.
     (define finish-cross-compilation:scode
       (let ((env
              (extend-top-level-environment (->environment '(runtime)))))
-	(load "../src/compiler/base/crsend" env)
+	(load (merge-pathnames "compiler/base/crsend"
+			       (system-library-directory-pathname))
+	      env)
 	(eval 'finish-cross-compilation:scode env)))
     (let* ((code '(lambda (x) (flo:+ (flo:* 2. x) 1.)))
 	   (scode (syntax&integrate code '((usual-integrations)) test-env))
