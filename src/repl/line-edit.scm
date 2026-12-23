@@ -21,7 +21,9 @@
 ;;;
 ;;; Line breaks inside pasted or sent text (vim-slime sends LF) act like
 ;;; Enter, so sent code runs form by form; a line break typed on its own
-;;; with Ctrl-J or Ctrl-Enter only starts a new line.
+;;; with Ctrl-J or Ctrl-Enter only starts a new line.  Several forms in one
+;;; entry run in turn, as in a body, and only the last one's value is
+;;; printed; an error stops the rest.
 ;;;
 ;;; Colours: the prompt and the input are coloured as they are typed, and
 ;;; so are values and error messages (see "Colouring" below); the REPL's
@@ -46,7 +48,9 @@
 
 (define history '())			;newest first
 (define history-file #f)
-(define pending-port #f)		;rest of the last submitted text
+(define pending-forms '())		;the rest of the entry being run
+(define pending-repl #f)		;the REPL it was entered at
+(define pending-ready? #f)		;#t: the form before them returned
 (define base-port-type #f)
 (define editor-port-type #f)
 
@@ -123,7 +127,7 @@
 	(if (eq? (textual-port-type the-console-port) editor-port-type)
 	    (set-textual-port-type! the-console-port base-port-type))
 	(set! editor-port-type #f)
-	(set! pending-port #f))))
+	(set! pending-forms '()))))
 
 (environment-define system-global-environment 'line-editor
   (lambda (on?)
@@ -160,17 +164,20 @@
 	     prompt)))
     (refresh-settings! port)
     (set! current-style #f)		;in case a report was cut short
-    (or (next-pending-datum port prompt)
+    (or (next-pending-datum)
 	(let ((text (edit-line/safe port prompt)))
 	  (cond ((eof-object? text) text)
 		((string? text)
-		 (let ((p (open-input-string text)))
-		   (let ((datum (read p)))
-		     (trace "op-return" datum)
-		     (set! pending-port p)
-		     (if (eof-object? datum)
-			 (editor/prompt-for-command-expression port prompt level)
-			 datum))))
+		 (let ((forms (read-forms text)))
+		   (trace "op-return" forms)
+		   (set! held-start #f)
+		   (if (pair? forms)
+		       (begin
+			 (set! pending-forms (cdr forms))
+			 (set! pending-repl (nearest-cmdl))
+			 (set! pending-ready? #f)
+			 (car forms))
+		       (editor/prompt-for-command-expression port prompt level))))
 		(else
 		 ;; The editor failed and turned itself off: read plainly.
 		 (fresh-line port)
@@ -180,22 +187,33 @@
 		 (with-input-port-terminal-mode port 'cooked
 		   (lambda () (read port)))))))))
 
-;; Several expressions submitted at once run one per prompt, as when they
-;; are typed on one line without the editor.
-(define (next-pending-datum port prompt)
-  (and pending-port
-       (let ((p pending-port))
-	 (set! pending-port #f)
-	 (let ((datum (read p)))
-	   (and (not (eof-object? datum))
-		(begin
-		  (set! pending-port p)
-		  (fresh-line port)
-		  (newline port)
-		  (write-string prompt port)
-		  (fresh-line port)
-		  (flush-output port)
-		  datum))))))
+;; Several forms entered at once run one at a time, so that a definition
+;; or a (load ...) is in force for the forms after it (a (begin ...) of
+;; them would syntax them all first), but as one entry: no prompt between
+;; them, and only the last one's value is printed (see colored-repl-write).
+;; The next form runs only if the one before it returned to this REPL; an
+;; error, ^G or a restart drops the rest.
+(define (next-pending-datum)
+  (and (pair? pending-forms)
+       (eq? (nearest-cmdl) pending-repl) ;not a nested REPL's prompt
+       (if pending-ready?
+	   (let ((datum (car pending-forms)))
+	     (trace "op-return" datum)
+	     (set! pending-forms (cdr pending-forms))
+	     (set! pending-ready? #f)
+	     datum)
+	   (begin
+	     (set! pending-forms '())
+	     #f))))
+
+;; All the data in TEXT; a reader error in any of them runs none.
+(define (read-forms text)
+  (let ((port (open-input-string text)))
+    (let loop ((forms '()))
+      (let ((datum (read port)))
+	(if (eof-object? datum)
+	    (reverse! forms)
+	    (loop (cons datum forms)))))))
 
 ;; Returns the text to evaluate, an eof object, or #f if the editor failed.
 (define (edit-line/safe port prompt)
@@ -734,6 +752,7 @@
 (define saved-restarts-message #f)
 (define saved-repl-eval #f)
 (define last-eval-start #f)		;when the evaluation being printed began
+(define held-start #f)			;when the entry being run began
 
 (define (timed-repl-eval s-expression environment repl)
   (let ((start (real-time-clock)))
@@ -747,27 +766,38 @@
 
 (define (colored-repl-write vals s-expression repl)
   (let ((port (cmdl/port repl))
-	(start last-eval-start))
+	(start (or held-start last-eval-start)))
     (set! last-eval-start #f)
-    (cond ((and screen-cleared?
-		(eq? port the-console-port)
-		(or (null? vals)
-		    (and (null? (cdr vals)) (undefined-value? (car vals)))))
-	   (set! prompt-at-top? #t))
-	  ((and (eq? port the-console-port) (style-code 'value))
-	   (dynamic-wind (lambda () (write-style port 'value))
-			 (lambda () (write-values vals s-expression repl))
-			 (lambda () (write-style port #f))))
-	  (else
-	   (write-values vals s-expression repl)))
-    (let ((elapsed (and start (- (real-time-clock) start))))
-      (if (and elapsed show-time-ms (>= elapsed show-time-ms)
-	       (eq? port the-console-port))
-	  (begin
-	    (fresh-line port)
-	    (if (style-code 'time) (write-style port 'time))
-	    (write-string (string-append ";Took " (duration-text elapsed)) port)
-	    (if (style-code 'time) (write-style port #f)))))))
+    (set! held-start #f)
+    (if (and (pair? pending-forms) (eq? repl pending-repl))
+	;; Not the last form of the entry: no value, and the time goes on.
+	(begin
+	  (set! held-start start)
+	  (set! pending-ready? #t))
+	(begin
+	  (cond ((and screen-cleared?
+		      (eq? port the-console-port)
+		      (or (null? vals)
+			  (and (null? (cdr vals))
+			       (undefined-value? (car vals)))))
+		 (set! prompt-at-top? #t))
+		((and (eq? port the-console-port) (style-code 'value))
+		 (dynamic-wind (lambda () (write-style port 'value))
+			       (lambda () (write-values vals s-expression repl))
+			       (lambda () (write-style port #f))))
+		(else
+		 (write-values vals s-expression repl)))
+	  (write-time start port)))))
+
+(define (write-time start port)		;";Took 2.5 s", if it took a while
+  (let ((elapsed (and start (- (real-time-clock) start))))
+    (if (and elapsed show-time-ms (>= elapsed show-time-ms)
+	     (eq? port the-console-port))
+	(begin
+	  (fresh-line port)
+	  (if (style-code 'time) (write-style port 'time))
+	  (write-string (string-append ";Took " (duration-text elapsed)) port)
+	  (if (style-code 'time) (write-style port #f))))))
 
 ;; Values at the console, with float-digits significant digits if set.
 (define (write-values vals s-expression repl)

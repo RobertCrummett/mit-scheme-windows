@@ -67,6 +67,8 @@ In a console, the REPL has a line editor:
                    (Ctrl-U: up one level)
   Ctrl-D           on an empty line, exits
 
+Several expressions entered at once run in turn and print only the
+last one's value, as in a body; an error stops the rest.
 Input, values and errors are coloured, and Scheme's own words
 (";Value:", ";No return value.", ";Loading ... done") are grey
 (NO_COLOR=1 turns colours off).
