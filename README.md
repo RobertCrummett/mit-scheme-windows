@@ -31,7 +31,9 @@ or, from a Visual Studio developer prompt, `cmake --preset msvc` and
 `cmake --build --preset msvc`. The programs are in `build\msvc\bin`
 (`build\mingw\bin`). The first build downloads MIT's x86-64 release of
 Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
-there to build offline) and takes about a minute.
+there to build offline) and takes about a minute. Plain CMake works too,
+with any generator and configuration: `cmake -B build` and
+`cmake --build build` put the programs in `build\bin`.
 
     .\build.cmd msvc smoke      a quick test of both programs and their messages
     .\build.cmd msvc check      MIT Scheme's own tests (about a minute)

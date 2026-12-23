@@ -1,5 +1,5 @@
 ; The x86-64 assembly interface for MASM (ml64), translated
-; from cmpauxmd/x86-64.s by tools/gas-to-masm.py:
+; from cmpauxmd.s by tools/gas-to-masm.py:
 ; do not edit.  See src/microcode/cmpauxmd/x86-64.m4.
 ; From x86-64.m4 with SHA-256 c48b0c242191aaad58ec615015ddf050306be6878870eb5a64cee2caa7e6511e (tools/gen-cmpauxmd.sh): do not edit.
 

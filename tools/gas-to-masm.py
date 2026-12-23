@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Translate the x86-64 assembly interface from GNU as to MASM (ml64).
 
-    python gas-to-masm.py x86-64.s x86-64.asm
+    python gas-to-masm.py cmpauxmd.s cmpauxmd.asm
 
 The input is what src/microcode/cmpauxmd/x86-64.m4 expands to for 64-bit
 Windows (gen-cmpauxmd.sh); the output lets the Microsoft toolchain build
@@ -231,7 +231,7 @@ def translate(lines):
         sys.exit('jumps to labels not in the file: '
                  + ' '.join(sorted(undefined_jumps)))
     head = ['; The x86-64 assembly interface for MASM (ml64), translated',
-            '; from cmpauxmd/x86-64.s by tools/gas-to-masm.py:',
+            '; from cmpauxmd.s by tools/gas-to-masm.py:',
             '; do not edit.  See src/microcode/cmpauxmd/x86-64.m4.'] + made + [
             '',
             'option casemap:none',

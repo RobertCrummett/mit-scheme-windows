@@ -58,31 +58,32 @@ add_custom_command(
   COMMENT "Making the table of primitives"
   VERBATIM)
 
-# The interface between C and compiled Scheme code, made from
-# cmpauxmd/x86-64.m4 by tools/gen-cmpauxmd.sh (GNU as) and
-# tools/gas-to-masm.py (MASM).
+# The interface between C and compiled Scheme code, cmpauxmd.s (GNU as)
+# and cmpauxmd.asm (MASM), made from cmpauxmd/x86-64.m4 by
+# tools/gen-cmpauxmd.sh and tools/gas-to-masm.py.  (Beside the C files,
+# as upstream's build puts cmpauxmd.s: in cmpauxmd/, the MASM object
+# would be named for its folder, which Visual Studio's MASM rule does
+# not make.)
 if(MSVC)
-  enable_language(ASM_MASM)
-  set(CMPAUXMD cmpauxmd/x86-64.asm)
+  set(CMPAUXMD cmpauxmd.asm)
 else()
-  enable_language(ASM)
-  set(CMPAUXMD cmpauxmd/x86-64.s)
+  set(CMPAUXMD cmpauxmd.s)
 endif()
 # Both are committed, so that a build needs neither m4 nor Python.  Each
 # names the x86-64.m4 it comes from by its SHA-256: after a change to
 # x86-64.m4 the build stops until they are made again.
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd/x86-64.m4" M4_SHA256)
-foreach(made x86-64.s x86-64.asm)
-  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd/${made}" head LIMIT 512)
+foreach(made cmpauxmd.s cmpauxmd.asm)
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${made}" head LIMIT 512)
   string(FIND "${head}" "SHA-256 ${M4_SHA256}" at)
   if(at EQUAL -1)
-    message(FATAL_ERROR "src/microcode/cmpauxmd/${made} is not made from "
-      "the x86-64.m4 beside it: run tools/gen-cmpauxmd.sh, then "
+    message(FATAL_ERROR "src/microcode/${made} is not made from "
+      "cmpauxmd/x86-64.m4: run tools/gen-cmpauxmd.sh, then "
       "tools/gas-to-masm.py, and check with tools/check-masm.ps1.")
   endif()
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  cmpauxmd/x86-64.m4 cmpauxmd/x86-64.s cmpauxmd/x86-64.asm)
+  cmpauxmd/x86-64.m4 cmpauxmd.s cmpauxmd.asm)
 
 add_library(microcode-objects OBJECT
   ${SOURCES} "${GENERATED}/usrdef.c" ${CMPAUXMD})
@@ -103,7 +104,7 @@ if(MSVC)
       # POSIX names (open, read), C functions Microsoft calls unsafe
       # (strcpy, sprintf), and GetVersionEx: used as they are meant to be.
       /wd4996>
-    # The assembler: no banner, and no "Assembling: x86-64.asm".
+    # The assembler: no banner, and no "Assembling: cmpauxmd.asm".
     $<$<COMPILE_LANGUAGE:ASM_MASM>:/nologo /quiet>)
 else()
   # IEEE floating point, as upstream's configure asks; a 64-bit off_t
@@ -137,4 +138,4 @@ endfunction()
 
 add_microcode_program(microcode)
 add_microcode_program(mechanics)
-set_target_properties(mechanics PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN_DIR}")
+set_target_properties(mechanics PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BIN_DIR}>")

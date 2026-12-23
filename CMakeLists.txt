@@ -28,9 +28,30 @@ if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "This builds for 64-bit Windows only.")
 endif()
 
+if(MSVC)
+  enable_language(ASM_MASM)
+else()
+  enable_language(ASM)
+endif()
+
+# One program, whatever the configuration asked for: Visual Studio builds
+# Debug unless told otherwise, and Ninja with no CMAKE_BUILD_TYPE builds
+# unoptimised.  Every configuration has the Release flags.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+foreach(config DEBUG RELWITHDEBINFO MINSIZEREL)
+  foreach(lang C RC ASM ASM_MASM)
+    set(CMAKE_${lang}_FLAGS_${config} "${CMAKE_${lang}_FLAGS_RELEASE}")
+  endforeach()
+  set(CMAKE_EXE_LINKER_FLAGS_${config} "${CMAKE_EXE_LINKER_FLAGS_RELEASE}")
+endforeach()
+
 # No DLLs but Windows' own: MSVC's C runtime linked in (MinGW: -static).
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 
+# The programs, in bin with any generator (a generator expression stops
+# Visual Studio's from adding bin\Debug or bin\Release).
 set(BIN_DIR "${CMAKE_BINARY_DIR}/bin")
 set(LIB_DIR "${CMAKE_BINARY_DIR}/lib")
 set(LOG_DIR "${CMAKE_BINARY_DIR}/logs")
@@ -174,7 +195,7 @@ add_custom_command(
   VERBATIM)
 add_microcode_program(mit-scheme)
 target_sources(mit-scheme PRIVATE "${CMAKE_BINARY_DIR}/library.rc")
-set_target_properties(mit-scheme PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN_DIR}")
+set_target_properties(mit-scheme PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BIN_DIR}>")
 
 # ---- Tests ----
 
