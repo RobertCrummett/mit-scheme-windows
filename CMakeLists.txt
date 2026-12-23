@@ -50,7 +50,7 @@ set(BOOTSTRAP "${CMAKE_BINARY_DIR}/bootstrap")
 set(RELEASE "${BOOTSTRAP}/mit-scheme-12.1/src")
 
 if(NOT EXISTS "${DOWNLOADS}/${RELEASE_FILE}")
-  message(STATUS "Downloading ${RELEASE_URL}")
+  message(NOTICE "Downloading ${RELEASE_URL}")
   file(DOWNLOAD "${RELEASE_URL}" "${DOWNLOADS}/${RELEASE_FILE}.part"
     EXPECTED_HASH SHA256=${RELEASE_SHA256} STATUS status)
   list(GET status 0 code)
@@ -66,7 +66,7 @@ if(NOT EXISTS "${BOOTSTRAP}/unpacked")
   if(NOT hash STREQUAL RELEASE_SHA256)
     message(FATAL_ERROR "${DOWNLOADS}/${RELEASE_FILE} is not MIT's file; delete it to download it again.")
   endif()
-  message(STATUS "Unpacking ${RELEASE_FILE}")
+  message(NOTICE "Unpacking ${RELEASE_FILE}")
   file(REMOVE_RECURSE "${BOOTSTRAP}")
   set(parts lib/all.com etc/optiondb.scm runtime sf cref star-parser compiler
     sos libraries)
