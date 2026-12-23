@@ -16,7 +16,7 @@ foreach(run "mit-scheme;plain" "mechanics;mechanics")
   execute_process(
     COMMAND "${BIN}/${program}.exe" "${SOURCE}/smoke.scm" ${argument}
     WORKING_DIRECTORY "${WORK}"
-    OUTPUT_VARIABLE output ERROR_VARIABLE output
+    OUTPUT_VARIABLE output ERROR_VARIABLE output ENCODING UTF-8
     RESULT_VARIABLE result)
   string(REGEX MATCHALL "ok [^\n]*" passed "${output}")
   list(LENGTH passed n)
@@ -42,6 +42,7 @@ function(message_check program arguments input code expected)
     WORKING_DIRECTORY "${WORK}"
     ${input_file}
     OUTPUT_VARIABLE output ERROR_VARIABLE output
+    ENCODING UTF-8	# as the programs write it, whatever the console's code page
     RESULT_VARIABLE result)
   string(REPLACE "\r\n" "\n" output "${output}")
   if(NOT result STREQUAL "${code}" OR NOT output MATCHES "^${expected}$")
