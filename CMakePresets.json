@@ -9,7 +9,8 @@
       "binaryDir": "${sourceDir}/build/msvc",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_COMPILER": "cl"
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_MESSAGE_LOG_LEVEL": "NOTICE"
       }
     },
     {
@@ -20,7 +21,8 @@
       "binaryDir": "${sourceDir}/build/mingw",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_COMPILER": "gcc"
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_MESSAGE_LOG_LEVEL": "NOTICE"
       }
     }
   ],

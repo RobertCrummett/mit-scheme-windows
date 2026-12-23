@@ -23,6 +23,9 @@ call "%vs%\VC\Auxiliary\Build\vcvars64.bat" >nul
 set "tools=%vs%\Common7\IDE\CommonExtensions\Microsoft\CMake"
 if exist "%tools%\Ninja\ninja.exe" set "PATH=%tools%\CMake\bin;%tools%\Ninja;%PATH%"
 :build
-rem CMake's own progress notes (compiler detection and the like) are left
-rem out: only notices, warnings and errors are shown.
-cmake --preset %preset% --log-level=NOTICE && cmake --build --preset %preset% %target%
+rem Configure until it has succeeded once; then Ninja configures again by
+rem itself when a CMake file changes.
+if not exist "build\%preset%\build.ninja" (
+  cmake --preset %preset% || exit /b 1
+)
+cmake --build --preset %preset% %target%
