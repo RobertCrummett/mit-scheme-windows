@@ -161,10 +161,15 @@ def instruction(mnemonic, operands, symbols, labels_used):
 
 
 def translate(lines):
+    # The first line names the x86-64.m4 the input comes from, by its
+    # SHA-256 (gen-cmpauxmd.sh); the build checks both files' copies.
+    made = []
+    if lines and lines[0].startswith('#'):
+        made = ['; ' + lines[0][1:].strip()]
     out = []
     publics, symbols, labels_used, defined = [], set(), set(), set()
     section = None
-    for number_, raw in enumerate(lines, 1):
+    for number_, raw in enumerate(lines[len(made):], 1 + len(made)):
         line = raw.rstrip('\n')
         code, _, comment = line.partition('#')
         comment = comment.strip()
@@ -227,7 +232,7 @@ def translate(lines):
                  + ' '.join(sorted(undefined_jumps)))
     head = ['; The x86-64 assembly interface for MASM (ml64), translated',
             '; from cmpauxmd/x86-64.s by tools/gas-to-masm.py:',
-            '; do not edit.  See src/microcode/cmpauxmd/x86-64.m4.',
+            '; do not edit.  See src/microcode/cmpauxmd/x86-64.m4.'] + made + [
             '',
             'option casemap:none',
             '']

@@ -43,6 +43,8 @@ set(C_INCLUDES
 add_executable(findprim findprim.c findprim.rc)
 target_include_directories(findprim PRIVATE ${C_INCLUDES})
 target_compile_definitions(findprim PRIVATE HAVE_CONFIG_H MIT_SCHEME)
+set_property(SOURCE findprim.rc APPEND PROPERTY
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.manifest")
 if(MSVC)
   target_link_options(findprim PRIVATE /MANIFEST:NO)
 endif()
@@ -66,6 +68,21 @@ else()
   enable_language(ASM)
   set(CMPAUXMD cmpauxmd/x86-64.s)
 endif()
+# Both are committed, so that a build needs neither m4 nor Python.  Each
+# names the x86-64.m4 it comes from by its SHA-256: after a change to
+# x86-64.m4 the build stops until they are made again.
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd/x86-64.m4" M4_SHA256)
+foreach(made x86-64.s x86-64.asm)
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cmpauxmd/${made}" head LIMIT 512)
+  string(FIND "${head}" "SHA-256 ${M4_SHA256}" at)
+  if(at EQUAL -1)
+    message(FATAL_ERROR "src/microcode/cmpauxmd/${made} is not made from "
+      "the x86-64.m4 beside it: run tools/gen-cmpauxmd.sh, then "
+      "tools/gas-to-masm.py, and check with tools/check-masm.ps1.")
+  endif()
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  cmpauxmd/x86-64.m4 cmpauxmd/x86-64.s cmpauxmd/x86-64.asm)
 
 add_library(microcode-objects OBJECT
   ${SOURCES} "${GENERATED}/usrdef.c" ${CMPAUXMD})
