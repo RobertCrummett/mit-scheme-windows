@@ -329,3 +329,18 @@ Whether Scheme is quiet, as with --quiet: no banner and no goodbye.")
   option_batch_mode = (OBJECT_TO_BOOLEAN (ARG_REF (1)));
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
+
+DEFINE_PRIMITIVE ("SET-FAREWELL-STYLE!", Prim_set_farewell_style, 1, 1,
+  "(STRING)\n\
+The escape sequence that the goodbye at exit is written in; \"\" for none.")
+{
+  extern char farewell_style [16];
+  PRIMITIVE_HEADER (1);
+  {
+    const char * style = (STRING_ARG (1));
+    if ((strlen (style)) >= (sizeof farewell_style))
+      error_bad_range_arg (1);
+    strcpy (farewell_style, style);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}

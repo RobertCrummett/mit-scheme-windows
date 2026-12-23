@@ -27,12 +27,13 @@
 ;;;
 ;;; Colours: the prompt and the input are coloured as they are typed, and
 ;;; so are values and error messages (see "Colouring" below); the REPL's
-;;; own words (";Value:", ";Loading ... done") are grey notes.  Colours and
-;;; a few other settings come from repl-settings.scm in the user's folder
-;;; for MIT Scheme, %APPDATA%\MIT-Scheme on Windows and ~/.mit-scheme
-;;; elsewhere (or the file named by MITSCHEME_REPL_SETTINGS), which is
-;;; Scheme and is read again at the next prompt whenever it changes.
-;;; NO_COLOR turns colours off.
+;;; own words (the banner, ";Value:", ";Loading ... done", the goodbye) are
+;;; grey notes.  Colours and a few other settings come from
+;;; repl-settings.scm in the user's folder for MIT Scheme,
+;;; %APPDATA%\MIT-Scheme on Windows and ~/.mit-scheme elsewhere (or the
+;;; file named by MITSCHEME_REPL_SETTINGS), which is Scheme and is read
+;;; again at the next prompt whenever it changes.  NO_COLOR turns colours
+;;; off.
 ;;;
 ;;; Errors: by default an error prints its report and the same prompt comes
 ;;; back, as in Python; (error-levels #t) keeps MIT's "2 error>" levels.  (An
@@ -124,6 +125,8 @@
   (if editor-port-type
       (begin
 	(uninstall-output-colors!)
+	(set-farewell-style! #f)
+	(set! settings-read-from #f)	;all applied again if it comes back
 	(if (eq? (textual-port-type the-console-port) editor-port-type)
 	    (set-textual-port-type! the-console-port base-port-type))
 	(set! editor-port-type #f)
@@ -464,7 +467,14 @@
   (set! error-levels? (get 'error-levels))
   (set! show-time-ms (let ((s (get 'show-time))) (and s (* 1000 s))))
   (set! float-digits (get 'float-digits))
-  (set-math-display! (get 'math-display)))
+  (set-math-display! (get 'math-display))
+  (set-farewell-style! (style-code 'note)))
+
+;; The goodbye at exit ("Moriturus te salutat."), which the microcode
+;; writes, is a note too; CODE #f: plain.
+(define (set-farewell-style! code)
+  ((make-primitive-procedure 'set-farewell-style! 1)
+   (string-for-primitive (or code ""))))
 
 ;; The switch is in scmutils' REPL printer (its kernel/custom-repl.scm, as
 ;; changed for Windows), when scmutils is loaded.

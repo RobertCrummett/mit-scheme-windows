@@ -39,6 +39,10 @@ extern void get_band_parameters (uintptr_t *, uintptr_t *);
 static void edwin_auto_save (void);
 static void delete_temp_files (void);
 
+/* The escape sequence the goodbye at exit is written in (the REPL's
+   note style), or "": set by SET-FAREWELL-STYLE! (boot.c).  */
+char farewell_style [16];
+
 #define BYTES_TO_BLOCKS(n) (((n) + 1023) / 1024)
 #define MIN_HEAP_DELTA	50
 
@@ -99,20 +103,23 @@ static void
 termination_prefix (int code)
 {
   attempt_termination_backout (code);
-  OS_restore_external_state ();
   /* TERM_HALT is not an error condition and thus its termination
-     message should be considered normal output.  */
-  if (code == TERM_HALT)
+     message should be considered normal output.  It is written while
+     the console still reads escape sequences, before its modes are
+     restored.  */
+  if ((code == TERM_HALT) && (!option_batch_mode))
     {
-      if (!option_batch_mode)
-	{
-	  /* Pick a message "randomly" */
-	  uintptr_t i = (((uintptr_t) Free) >> 3) % MAX_HALT_MESSAGE;
-	  outf_console ("\n%s\n", (term_halt_messages[i]));
-	  outf_flush_console ();
-	}
+      /* Pick a message "randomly" */
+      uintptr_t i = (((uintptr_t) Free) >> 3) % MAX_HALT_MESSAGE;
+      if (farewell_style[0] != '\0')
+	outf_console ("\n%s%s\033[0m\n", farewell_style,
+		      (term_halt_messages[i]));
+      else
+	outf_console ("\n%s\n", (term_halt_messages[i]));
+      outf_flush_console ();
     }
-  else
+  OS_restore_external_state ();
+  if (code != TERM_HALT)
     {
 #ifdef USING_MESSAGE_BOX_FOR_FATAL_OUTPUT
       outf_fatal ("Reason for termination:");

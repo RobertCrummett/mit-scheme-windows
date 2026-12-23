@@ -69,9 +69,9 @@ In a console, the REPL has a line editor:
 
 Several expressions entered at once run in turn and print only the
 last one's value, as in a body; an error stops the rest.
-Input, values and errors are coloured, and Scheme's own words
-(";Value:", ";No return value.", ";Loading ... done") are grey
-(NO_COLOR=1 turns colours off).
+Input, values and errors are coloured, and Scheme's own words (the
+banner, ";Value:", ";No return value.", ";Loading ... done", the
+goodbye) are grey (NO_COLOR=1 turns colours off).
 After an error the same prompt comes back, as in Python; for MIT
 Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
 in the settings file below.  A misspelt name gets a suggestion
