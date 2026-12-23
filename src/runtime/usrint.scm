@@ -326,28 +326,42 @@ USA.
 
 	  (define (write-one val)
 	    (fresh-line port)
-	    (write-string ";Value" port)
-	    (let ((hash-number (repl-get-hash-number val)))
-	      (if hash-number
-		  (begin
-		    (write-string " " port)
-		    (write hash-number port))))
-	    (write-string ": " port)
+	    (with-note-style port
+	      (lambda ()
+		(write-string ";Value" port)
+		(let ((hash-number (repl-get-hash-number val)))
+		  (if hash-number
+		      (begin
+			(write-string " " port)
+			(write hash-number port))))
+		(write-string ":" port)))
+	    (write-string " " port)
 	    (write val port))
+
+	  (define (note string)
+	    (fresh-line port)
+	    (with-note-style port (lambda () (write-string string port))))
 
 	  (case (length vals)
 	    ((0)
-	     (fresh-line port)
-	     (write-string ";No values" port))
+	     (note ";No values"))
 	    ((1)
 	     (if (and write-result:undefined-value-is-special?
 		      (undefined-value? (car vals)))
-		 (begin
-		   (fresh-line port)
-		   (write-string ";Unspecified return value" port))
+		 (note ";Unspecified return value")
 		 (write-one (car vals))))
 	    (else
 	     (for-each write-one vals)))))))
+
+;;; Windows port: the REPL's own words (";Value:", ";No values", ";Loading
+;;; ... done", ";Did you mean ...?") are written by THUNK inside this, so
+;;; that a port can show them in a style of their own (the line editor's
+;;; note style, grey).  Elsewhere they are plain text.
+(define (with-note-style port thunk)
+  (let ((operation (textual-port-operation port 'note-style)))
+    (if operation
+	(operation port thunk)
+	(thunk))))
 
 (define write-result:undefined-value-is-special? true)
 
@@ -390,17 +404,21 @@ USA.
       (if (or (default-object? thunk) (not thunk))
 	  (let ((port (notification-output-port)))
 	    (fresh-line port)
-	    (write-notification-prefix port)
-	    (message (wrap-notification-port port)))
+	    (with-note-style port
+	      (lambda ()
+		(write-notification-prefix port)
+		(message (wrap-notification-port port)))))
 	  (let ((done? #f)
 		(n))
 	    (dynamic-wind
 	     (lambda ()
 	       (let ((port (notification-output-port)))
 		 (fresh-line port)
-		 (write-notification-prefix port)
-		 (message (wrap-notification-port port))
-		 (write-string "..." port)
+		 (with-note-style port
+		   (lambda ()
+		     (write-notification-prefix port)
+		     (message (wrap-notification-port port))
+		     (write-string "..." port)))
 		 (set! n (output-port/bytes-written port))
 		 unspecific))
 	     (lambda ()
@@ -415,12 +433,15 @@ USA.
 		 (if (if n
 			 (> (output-port/bytes-written port) n)
 			 (output-port/line-start? port))
-		     (begin
-		       (fresh-line port)
-		       (write-notification-prefix port)
-		       (write-string "..." port)))
+		     (fresh-line port))
+		 (with-note-style port
+		   (lambda ()
+		     (if (output-port/line-start? port)
+			 (begin
+			   (write-notification-prefix port)
+			   (write-string "..." port)))
+		     (write-string (if done? " done" " aborted") port)))
 		 (set! n)
-		 (write-string (if done? " done" " aborted") port)
 		 (newline port))))))))
 
 (define-deferred param:hide-notifications?

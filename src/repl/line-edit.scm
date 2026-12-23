@@ -24,7 +24,8 @@
 ;;; with Ctrl-J or Ctrl-Enter only starts a new line.
 ;;;
 ;;; Colours: the prompt and the input are coloured as they are typed, and
-;;; so are values and error messages (see "Colouring" below).  Colours and
+;;; so are values and error messages (see "Colouring" below); the REPL's
+;;; own words (";Value:", ";Loading ... done") are grey notes.  Colours and
 ;;; a few other settings come from repl-settings.scm in the user's folder
 ;;; for MIT Scheme, %APPDATA%\MIT-Scheme on Windows and ~/.mit-scheme
 ;;; elsewhere (or the file named by MITSCHEME_REPL_SETTINGS), which is
@@ -105,7 +106,8 @@
 		(make-textual-port-type
 		 `((prompt-for-command-expression
 		    ,editor/prompt-for-command-expression)
-		   (clear ,editor/clear))
+		   (clear ,editor/clear)
+		   (note-style ,editor/note-style))
 		 base-port-type))
 	  (refresh-settings! port)
 	  (load-history!)
@@ -157,6 +159,7 @@
 	     (string-append (number->string level) " " (cdr prompt))
 	     prompt)))
     (refresh-settings! port)
+    (set! current-style #f)		;in case a report was cut short
     (or (next-pending-datum port prompt)
 	(let ((text (edit-line/safe port prompt)))
 	  (cond ((eof-object? text) text)
@@ -361,13 +364,15 @@
     (string green)
     (number yellow)
     (quoted cyan)
-    (comment dim)
+    (comment bright-black)
     (paren-match reverse)
-    (hint dim)
+    (hint bright-black)
     (value)
     (error bold red)
-    (restarts)
-    (time dim)))
+    (note bright-black)			;";Value:", ";Loading ... done"
+    (restarts bright-black)		;";Use (restart 1) to return ..."
+    (time bright-black)))		;";Took 2.5 s"
+;; (Grey is bright-black: Windows' console shows no dim.)
 
 (define color-names '(black red green yellow blue magenta cyan white))
 
@@ -699,10 +704,30 @@
 (define set-port-previous!
   (environment-lookup (->environment '(runtime port)) 'set-textual-port-previous!))
 
+(define current-style #f)		;the style write-style last chose
+
 (define (write-style port name)		;NAME's style from here on; #f: plain
+  (set! current-style name)
+  (write-escape port (or (and name (style-code name)) sgr-reset)))
+
+(define (write-escape port escape)
   (let ((previous (port-previous port)))
-    (write-string (or (and name (style-code name)) sgr-reset) port)
+    (write-string escape port)
     (set-port-previous! port previous)))
+
+;; The console port's note-style operation (with-note-style, in the
+;; runtime): what THUNK writes is in the note style, and then the style
+;; before it comes back (the value's, say, after ";Value:").
+(define (editor/note-style port thunk)
+  (let ((note (style-code 'note)))
+    (if note
+	(let ((outer current-style))
+	  (dynamic-wind
+	   (lambda () (write-escape port note))
+	   thunk
+	   (lambda ()
+	     (write-escape port (or (and outer (style-code outer)) sgr-reset)))))
+	(thunk))))
 
 (define saved-repl-write #f)
 (define saved-repl-message #f)

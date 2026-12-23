@@ -5540,6 +5540,7 @@ USA.
 	  prompt-for-expression
 	  prompt-for-string
 	  call-with-pass-phrase
+	  with-note-style
 	  with-notification)
   (export (runtime rep)
 	  port/set-default-environment

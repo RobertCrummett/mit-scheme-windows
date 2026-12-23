@@ -10,8 +10,10 @@ This file is part of MIT scmutils.
 
 Changed for the native Windows build of MIT/GNU Scheme: the Edwin
 procedures are looked up when used, so that Edwin need not be loaded,
-and a value can be shown laid out as mathematics
-(scmutils/math-display?).
+a value can be shown laid out as mathematics
+(scmutils/math-display?), and ";No return value." and the comment
+brackets around a value are notes (with-note-style), grey at the line
+editor.
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -57,25 +59,32 @@ USA.
 	 (edwin? (edwin-port? port)))
     (define (maybe-message val)
       (if edwin? (edwin/transcript-write val #f)))
+    (define (note string)
+      (with-note-style port (lambda () (display string port))))
     (define (simplifiable object)
       (prepare-for-printing object simplify)
       (let ((val (*last-expression-printed*)))
 	(if ((disjunction symbol? number?) val)
 	    (print-unsimplifiable val)
-	    (begin (display "#|\n" port)
+	    (begin (note "#|")
+		   (newline port)
 		   (scmutils/show-value val port)
-		   (display "|#\n" port)
+		   (note "|#")
+		   (newline port)
 		   (maybe-message val)))))
     (define (print-unsimplifiable object)
-      (display "#| " port)
+      (note "#|")
+      (display " " port)
       (write object port)
-      (display " |#\n" port)
+      (display " " port)
+      (note "|#")
+      (newline port)
       (maybe-message object))
     (define (doit object)
       (cond ((unsimplifiable? object)
              (if (undefined-value? object)
                  (begin (newline port)
-                        (display ";No return value." port)
+                        (note ";No return value.")
                         (maybe-message object))
                  (print-unsimplifiable object)))
             ((or (symbol? object)
@@ -91,7 +100,7 @@ USA.
             (else (print-unsimplifiable object))))
     (if (null? objects)
         (begin ;; (newline port)
-               (display ";No return value." port)
+               (note ";No return value.")
                (maybe-message ""))
         (for-each doit objects))))
 

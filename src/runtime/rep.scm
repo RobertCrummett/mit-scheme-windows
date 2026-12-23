@@ -553,7 +553,13 @@ USA.
 	  condition
 	  (let ((hint (did-you-mean condition)))
 	    (and hint
-		 (cmdl-message/strings hint))))
+		 (cmdl-message/active
+		  (lambda (port)
+		    (fresh-line port)
+		    (with-note-style port
+		      (lambda ()
+			(write-string ";" port)
+			(write-string hint port))))))))
      (and condition
 	  repl:allow-restart-notifications?
 	  (condition-restarts-message condition))

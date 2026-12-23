@@ -67,7 +67,9 @@ In a console, the REPL has a line editor:
                    (Ctrl-U: up one level)
   Ctrl-D           on an empty line, exits
 
-Input, values and errors are coloured (NO_COLOR=1 turns colours off).
+Input, values and errors are coloured, and Scheme's own words
+(";Value:", ";No return value.", ";Loading ... done") are grey
+(NO_COLOR=1 turns colours off).
 After an error the same prompt comes back, as in Python; for MIT
 Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
 in the settings file below.  A misspelt name gets a suggestion
@@ -81,6 +83,7 @@ which is read again whenever it changes; for example:
   (error-levels #t)
   (float-digits 6)     ; values like 3.14159 instead of 3.141592653589793
   (math-display #t)    ; in mechanics, values laid out as mathematics
+  (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
 
 (line-editor #f) turns the editor off for the session, and setting the
 environment variable MITSCHEME_PLAIN_REPL=1 leaves it off altogether.
