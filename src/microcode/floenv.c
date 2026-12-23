@@ -106,7 +106,8 @@ int fedisableexcept(unsigned int excepts)
 #  endif // __APPLE__
 #endif // NEED_FEEXCEPT_WORKAROUND
 
-#ifndef __GNUC__
+/* MSVC lacks the pragma; /fp:strict (CMakeLists.txt) does the same.  */
+#if !defined(__GNUC__) && !defined(_MSC_VER)
 #  pragma STDC FENV_ACCESS ON
 #endif
 

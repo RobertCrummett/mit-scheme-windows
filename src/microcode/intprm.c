@@ -239,6 +239,7 @@ DEFINE_PRIMITIVE ("INTEGER-SHIFT-RIGHT", Prim_integer_shift_right, 2, 2, 0)
       }
     else
       error_wrong_type_arg (2);
+    PRIMITIVE_RETURN (UNSPECIFIC); /* not reached: the error doesn't return */
   }
 }
 

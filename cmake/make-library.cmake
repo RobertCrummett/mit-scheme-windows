@@ -50,9 +50,7 @@ foreach(path IN LISTS sources)
   file(COPY "${path}" DESTINATION "${LIBRARY}/runtime")
 endforeach()
 file(COPY "${SOURCE}/src/runtime/runtime.pkg" DESTINATION "${LIBRARY}/runtime")
-list(JOIN changed " " list)
-message(STATUS "Runtime files to compile: ${list}")
-
+list(JOIN changed " " changed_list)	# for the log
 list(TRANSFORM changed PREPEND "\"")
 list(TRANSFORM changed APPEND "\"")
 list(JOIN changed " " RUNTIME_FILES)
@@ -71,6 +69,7 @@ set(DIRECTORY "${LIBRARY}")
 set(INPUT "${LIBRARY}/make-library.scm")
 set(LOG "${LOG_DIR}/make-library.log")
 include("${CMAKE_CURRENT_LIST_DIR}/run-scheme.cmake")
+file(APPEND "${LOG}" "\nRuntime files compiled: ${changed_list}\n")
 
 foreach(dir runtime ${subsystems})
   file(GLOB pkd "${LIBRARY}/${dir}/*-w32.pkd")

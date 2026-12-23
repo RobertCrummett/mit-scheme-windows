@@ -89,16 +89,31 @@ add_library(microcode-objects OBJECT
 target_include_directories(microcode-objects PRIVATE ${C_INCLUDES})
 target_compile_definitions(microcode-objects PRIVATE HAVE_CONFIG_H MIT_SCHEME)
 if(MSVC)
+  # Warnings about upstream's style, which is correct as written, are off
+  # (GCC's -Wall has none of them):
   target_compile_options(microcode-objects PRIVATE
-    $<$<COMPILE_LANGUAGE:C>:/std:c11 /W3 /fp:strict>)
+    $<$<COMPILE_LANGUAGE:C>:/std:c11 /W3 /fp:strict
+      # 64-bit values (intptr_t, size_t) stored in int or long that hold
+      # them: argument numbers, characters, lengths checked before.
+      /wd4244 /wd4267
+      # Comparisons of signed with unsigned values, all non-negative.
+      /wd4018
+      # Unsigned negation, modular on purpose (stack offsets).
+      /wd4146
+      # POSIX names (open, read), C functions Microsoft calls unsafe
+      # (strcpy, sprintf), and GetVersionEx: used as they are meant to be.
+      /wd4996>
+    # The assembler: no banner, and no "Assembling: x86-64.asm".
+    $<$<COMPILE_LANGUAGE:ASM_MASM>:/nologo /quiet>)
 else()
   # IEEE floating point, as upstream's configure asks; a 64-bit off_t
-  # (config.h) in every file, whatever it includes first.
+  # (config.h) in every file, whatever it includes first.  The errors
+  # are GCC 14's defaults, for older versions.
   target_compile_definitions(microcode-objects PRIVATE _FILE_OFFSET_BITS=64)
   target_compile_options(microcode-objects PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-frounding-math -fno-builtin-floor -Wall
-      -Wno-unused -Werror=incompatible-pointer-types
-      -Werror=int-conversion -Werror=implicit-function-declaration>)
+      -Werror=incompatible-pointer-types -Werror=int-conversion
+      -Werror=implicit-function-declaration>)
 endif()
 
 # A program of the microcode's objects, with the manifest and the

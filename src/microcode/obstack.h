@@ -400,9 +400,9 @@ int obstack_chunk_size (struct obstack *obstack);
 #define obstack_free(h,obj)						\
 ( (h)->temp = (char *)(obj) - (char *) (h)->chunk,			\
   (((h)->temp >= 0 && (h)->temp < (h)->chunk_limit - (char *) (h)->chunk)\
-   ? (int) ((h)->next_free = (h)->object_base				\
-	    = (h)->temp + (char *) (h)->chunk)				\
-   : (((obstack_free) ((h), (h)->temp + (char *) (h)->chunk), 0), 0)))
+   ? (void) ((h)->next_free = (h)->object_base				\
+	     = (h)->temp + (char *) (h)->chunk)				\
+   : (void) ((obstack_free) ((h), (h)->temp + (char *) (h)->chunk))))
 
 #endif /* not __GNUC__ */
 
