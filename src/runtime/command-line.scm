@@ -171,24 +171,26 @@ USA.
 (define (run-script filename)
   (run-in-nearest-repl
    (lambda (repl)
-     (bind-condition-handler (list condition-type:error)
-	 (lambda (condition)
-	   (report-error condition)
-	   (exit-quietly 1))
-       (lambda ()
-	 (parameterize ((param:suppress-loading-message? #t))
-	   (load filename (repl/environment repl)))))
+     (parameterize ((param:running-script? #t)
+		    (param:suppress-loading-message? #t))
+       (load filename (repl/environment repl)))
      (exit))))
 
-;;; An error in batch mode (--quiet) with input that isn't typed, as from
-;;; a pipe: one line, and exit 14, rather than a REPL nobody sees.  Called
-;;; by standard-error-handler.
+(define-deferred param:running-script?
+  (make-unsettable-parameter #f))
+
+;;; An error that no handler took (scmutils' default handlers have had
+;;; their turn), where there is no REPL to show it to: in a script, exit 1;
+;;; in batch mode (--quiet) with input that isn't typed, as from a pipe,
+;;; exit 14.  Either way, one line.  Called by standard-error-handler.
 (define (exit-if-batch-error condition)
-  (if (and (nearest-cmdl/batch-mode?)
-	   (not (channel-type=terminal? (tty-input-channel))))
-      (begin
-	(report-error condition)
-	(exit-quietly 14))))
+  (cond ((param:running-script?)
+	 (report-error condition)
+	 (exit-quietly 1))
+	((and (nearest-cmdl/batch-mode?)
+	      (not (channel-type=terminal? (tty-input-channel))))
+	 (report-error condition)
+	 (exit-quietly 14))))
 
 ;;; Out of memory with no REPL to go back to (gc.scm).
 (define (out-of-memory-exit)

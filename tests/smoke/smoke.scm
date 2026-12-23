@@ -51,6 +51,13 @@
 			(literal-function 'x))
 		       't))
 		     '(+ (* k (x t)) (* m (((expt D 2) x) t)))))
+      ;; An up of functions applied: scmutils' default handler for an
+      ;; inapplicable object does it, so a script must leave such errors
+      ;; to it.
+      (check "applicable structures"
+	     (equal? (simplify ((up (literal-function 'x) (literal-function 'y))
+				't))
+		     '(up (x t) (y t))))
       (check "source"
 	     (string-search-forward
 	      "(define ((Lagrange-equations"
