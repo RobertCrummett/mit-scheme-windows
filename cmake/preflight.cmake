@@ -87,9 +87,11 @@ else()
   set(compiler "${PREFLIGHT_CC}")
 endif()
 
-# MinGW's tools, and Ninja before 1.13, cannot open files whose paths have
-# characters outside Windows' ANSI code page (for Western languages é is
-# in it, θ and 中 are not).
+# A folder whose name has characters outside Windows' ANSI code page (for
+# Western languages é is in it, θ and 中 are not): MinGW's tools, Ninja
+# before 1.13, NMake and MASM cannot open files there.  Ninja 1.13 with cl
+# can, when the console's code page is UTF-8: cl names the headers a file
+# includes in that code page, and Ninja reads them as UTF-8.
 foreach(path "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
   if(path MATCHES "^[ -~]*$")
     continue()
@@ -98,19 +100,30 @@ foreach(path "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
     COMMAND ${CMAKE_COMMAND} -E env "PREFLIGHT_PATH=${path}"
       powershell -NoProfile -Command "$e = [Text.Encoding]::Default; $e.GetString($e.GetBytes($env:PREFLIGHT_PATH)) -ceq $env:PREFLIGHT_PATH"
     OUTPUT_VARIABLE ansi OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(ansi STREQUAL "False")
-    get_filename_component(name "${compiler}" NAME_WE)
-    if(NOT name STREQUAL "cl")
-      set(PREFLIGHT_ERROR "MinGW's tools cannot open files in ${path}: its name has characters outside Windows' code page.  Build in another folder, or with Visual Studio (.\\build.cmd).")
-      return()
-    endif()
-    if(CMAKE_GENERATOR MATCHES "Ninja")
-      execute_process(COMMAND "${make}" --version
-        OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-      if(version VERSION_LESS 1.13)
-        set(PREFLIGHT_ERROR "Ninja ${version} cannot open files in ${path}: its name has characters outside Windows' code page.  Use Ninja 1.13 or later (.\\build.cmd uses Visual Studio's), or build in another folder.")
-        return()
-      endif()
-    endif()
+  if(NOT ansi STREQUAL "False")
+    continue()
+  endif()
+  file(TO_NATIVE_PATH "${path}" path)
+  set(where "${path}, whose name has characters outside Windows' code page")
+  get_filename_component(name "${compiler}" NAME_WE)
+  if(NOT name STREQUAL "cl")
+    set(PREFLIGHT_ERROR "MinGW's tools cannot open files in ${where}: build in another folder, or with Visual Studio (.\\build.cmd).")
+    return()
+  endif()
+  if(NOT CMAKE_GENERATOR MATCHES "Ninja")
+    set(PREFLIGHT_ERROR "Only Ninja can build in ${where}: use .\\build.cmd, or -G Ninja, or another folder.")
+    return()
+  endif()
+  execute_process(COMMAND "${make}" --version
+    OUTPUT_VARIABLE version OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(version VERSION_LESS 1.13)
+    set(PREFLIGHT_ERROR "Ninja ${version} cannot open files in ${where}: use Ninja 1.13 or later (.\\build.cmd uses Visual Studio's), or another folder.")
+    return()
+  endif()
+  execute_process(COMMAND cmd /d /c chcp
+    OUTPUT_VARIABLE chcp OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(chcp MATCHES "([0-9]+)" AND NOT CMAKE_MATCH_1 STREQUAL "65001")
+    set(PREFLIGHT_ERROR "cl names files in the console's code page, ${CMAKE_MATCH_1}, which cannot spell ${where}: run chcp 65001 first (.\\build.cmd does), or build in another folder.")
+    return()
   endif()
 endforeach()

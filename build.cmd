@@ -40,9 +40,17 @@ rem One build at a time in a folder: the build holds build.lock open, and
 rem Windows lets it go when the build ends, however it ends.
 if not exist "build\%preset%" mkdir "build\%preset%" 2>nul
 if not exist "build\%preset%" goto readonly
+rem cl names the headers a file includes in the console's code page, and
+rem Ninja reads them as UTF-8: so UTF-8 while building (or a second build
+rem fails in a folder named in Greek or Chinese), and the code page back
+rem after.
+set cp=
+for /f "tokens=2 delims=:." %%c in ('chcp') do set /a cp=%%c 2>nul
+chcp 65001 >nul
 set locked=
 2>nul (9>"build\%preset%\build.lock" (set locked=1& call :build 2>&1))
 set code=%errorlevel%
+if defined cp chcp %cp% >nul
 if not defined locked goto busy
 exit /b %code%
 
