@@ -912,6 +912,10 @@ read_command_line_options (int argc, const char ** argv)
   const char * default_library_path = DEFAULT_LIBRARY_PATH;
 
   parse_standard_options (argc, argv);
+  /* mit-scheme FILE ...: a script, run without the REPL's noise
+     (runtime/command-line.scm).  */
+  if ((option_unused_argc > 0) && (((option_unused_argv[0]) [0]) != '-'))
+    option_batch_mode = true;
 
   if (option_library_path != 0)
     free_parsed_path (option_library_path);

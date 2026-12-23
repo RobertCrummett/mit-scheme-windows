@@ -81,14 +81,42 @@ USA.
 	  (warn "Unhandled command line options:" (reverse unused))))
 
     (set! *command-line-arguments* '())
-    (let ((unused (or ((ucode-primitive get-unused-command-line 0)) '#())))
-      (parameterize ((param:load-init-file? #t))
-	(process-keyword (map string-from-primitive (vector->list unused)) '())
-	(for-each (lambda (act) (act))
-		  (reverse after-parsing-actions))
-	(if (and (param:load-init-file?)
-		 (not (nearest-cmdl/batch-mode?)))
-	    (load-init-file))))))
+    (let ((unused
+	   (map string-from-primitive
+		(vector->list
+		 (or ((ucode-primitive get-unused-command-line 0)) '#())))))
+      (if (and (pair? unused) (not (option-keyword? (car unused))))
+	  (begin
+	    (set! *command-line-arguments* (cdr unused))
+	    (run-script (car unused)))
+	  (parameterize ((param:load-init-file? #t))
+	    (process-keyword unused '())
+	    (for-each (lambda (act) (act))
+		      (reverse after-parsing-actions))
+	    (if (and (param:load-init-file?)
+		     (not (nearest-cmdl/batch-mode?)))
+		(load-init-file)))))))
+
+;;; mit-scheme FILE ARG ...: run FILE, whose (command-line-arguments)
+;;; are the ARGs, and exit: with code 1 after an error, which goes to
+;;; the console's error output.  The microcode is in batch mode, so
+;;; nothing else is written.  No init file is loaded.
+(define (run-script filename)
+  (run-in-nearest-repl
+   (lambda (repl)
+     (bind-condition-handler (list condition-type:error)
+	 (lambda (condition)
+	   (let ((port (console-error-port)))
+	     (fresh-line port)
+	     (write-string ";" port)
+	     (write-condition-report condition port)
+	     (newline port)
+	     (flush-output port)
+	     (exit 1)))
+       (lambda ()
+	 (parameterize ((param:suppress-loading-message? #t))
+	   (load filename (repl/environment repl)))))
+     (exit))))
 (add-event-receiver! event:after-restart process-command-line)
 
 (define (find-keyword-parser keyword)
