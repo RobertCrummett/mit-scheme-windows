@@ -37,12 +37,10 @@ if(CMAKE_GENERATOR_PLATFORM)
   endif()
 endif()
 
+# The generator's build program (MSBuild finds its own tools).
+set(compiler)
 if(CMAKE_GENERATOR MATCHES "^Visual Studio")
-  return()			# MSBuild finds its own tools
-endif()
-
-# The generator's build program.
-if(NOT CMAKE_MAKE_PROGRAM)
+elseif(NOT CMAKE_MAKE_PROGRAM)
   if(CMAKE_GENERATOR MATCHES "Ninja")
     set(tool ninja)
   elseif(CMAKE_GENERATOR STREQUAL "NMake Makefiles")
@@ -64,7 +62,9 @@ endif()
 
 # The C compiler CMake will choose: the one asked for, or else the first
 # on PATH (with NMake, cl).
-if(CMAKE_C_COMPILER)
+if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+  set(compiler cl)
+elseif(CMAKE_C_COMPILER)
   set(compiler "${CMAKE_C_COMPILER}")
   find_program(PREFLIGHT_CC "${compiler}" NO_CACHE)
   if(NOT PREFLIGHT_CC)
