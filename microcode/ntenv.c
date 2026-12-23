@@ -28,6 +28,7 @@ USA.
 #include "scheme.h"
 #include "nt.h"
 #include "osenv.h"
+#include <xmmintrin.h>
 
 extern unsigned long file_time_to_unix_time (FILETIME *);
 
@@ -154,19 +155,25 @@ OS_encode_time (struct time_structure * buffer)
 #define FILETIME_TO_MSECS(ft) \
   (((4294967296.0 * (double)  ft.dwHighDateTime) + ft.dwLowDateTime)*100e-6)
 
+/* The process's time in milliseconds.  Its arithmetic is inexact and
+   sets the processor's inexact flag, which is put back as it was:
+   Scheme's thread scheduler reads this clock on a timer interrupt
+   after it has restored the running thread's floating-point flags
+   (record-start-times! in runtime/thread.scm), so a stray flag would
+   appear in whatever that thread was testing (flo:test-exceptions).  */
+
 double
 OS_process_clock (void)
 {
-  /* This must not signal an error in normal use. */
-  /* Return answer in milliseconds, was in 1/100th seconds */
-
-  FILETIME  creation_time, exit_time, kernel_time, user_time;
-  if(GetProcessTimes(GetCurrentProcess(),
-		     &creation_time, &exit_time, &kernel_time, &user_time)) {
-    return  FILETIME_TO_MSECS(user_time) + FILETIME_TO_MSECS(kernel_time);
-  } else {
-    return ((((double) (clock ())) * 1000.0) / ((double) CLOCKS_PER_SEC));
-  }
+  FILETIME creation_time, exit_time, kernel_time, user_time;
+  unsigned int csr = (_mm_getcsr ());
+  double msecs
+    = ((GetProcessTimes ((GetCurrentProcess ()), (&creation_time),
+			 (&exit_time), (&kernel_time), (&user_time)))
+       ? ((FILETIME_TO_MSECS (user_time)) + (FILETIME_TO_MSECS (kernel_time)))
+       : ((((double) (clock ())) * 1000.0) / ((double) CLOCKS_PER_SEC)));
+  _mm_setcsr (csr);
+  return (msecs);
 }
 
 double
