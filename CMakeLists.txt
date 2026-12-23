@@ -71,12 +71,20 @@ if(NOT EXISTS "${BOOTSTRAP}/unpacked")
   set(parts lib/all.com etc/optiondb.scm runtime sf cref star-parser compiler
     sos libraries)
   list(TRANSFORM parts PREPEND "mit-scheme-12.1/src/")
-  # Windows cannot make the tarball's symbolic links without privileges,
-  # so CMake skips them (quietly here); the compiler's are made as copies.
+  # The tarball has symbolic links.  Without Developer Mode, Windows does
+  # not let CMake make them, so it skips them (quietly here); with it, it
+  # makes them, but compiler/machine as a link to a file, not a folder.
+  # So remove any that were made: the compiler's are made as copies below.
   file(MAKE_DIRECTORY "${BOOTSTRAP}")
   execute_process(
     COMMAND ${CMAKE_COMMAND} -E tar xzf "${DOWNLOADS}/${RELEASE_FILE}" ${parts}
     WORKING_DIRECTORY "${BOOTSTRAP}" OUTPUT_QUIET ERROR_QUIET)
+  file(GLOB_RECURSE unpacked LIST_DIRECTORIES true "${BOOTSTRAP}/*")
+  foreach(path IN LISTS unpacked)
+    if(IS_SYMLINK "${path}")
+      file(REMOVE "${path}")
+    endif()
+  endforeach()
   if(NOT EXISTS "${RELEASE}/lib/all.com" OR NOT EXISTS "${RELEASE}/runtime/make.com")
     message(FATAL_ERROR "Could not unpack ${DOWNLOADS}/${RELEASE_FILE}")
   endif()
