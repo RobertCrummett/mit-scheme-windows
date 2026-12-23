@@ -22,14 +22,17 @@ foreach(dir sos)
   list(APPEND files ${option})
 endforeach()
 
+# The resource compilers read names in the ANSI code page, so the
+# script names the files relative to its own folder, where the build
+# runs them: a build folder named C:\Users\θ would not reach them.
 get_filename_component(dir "${OUTPUT}" DIRECTORY)
-set(index "${dir}/library-files.txt")
+file(RELATIVE_PATH library "${dir}" "${LIBRARY}")
 list(JOIN files "\n" list)
-file(WRITE "${index}" "${list}\n")
-set(rc "LIBRARY RCDATA \"${index}\"\n")
+file(WRITE "${dir}/library-files.txt" "${list}\n")
+set(rc "LIBRARY RCDATA \"library-files.txt\"\n")
 set(id 0)
 foreach(file IN LISTS files)
   math(EXPR id "${id} + 1")
-  string(APPEND rc "${id} RCDATA \"${LIBRARY}/${file}\"\n")
+  string(APPEND rc "${id} RCDATA \"${library}/${file}\"\n")
 endforeach()
 file(WRITE "${OUTPUT}" "${rc}")
