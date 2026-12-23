@@ -241,15 +241,18 @@ USA.
 
 (define (generic-io/read-char port)
   (let ((ib (port-input-buffer port)))
-    (let ((char (input-buffer-peeked ib)))
-      (if char
-	  (begin
-	    (set-input-buffer-peeked! ib #f)
-	    char)
-	  (let ((char ((input-buffer-normalizer ib) ib)))
-	    (if (eq? char #\newline)
-		(set-input-buffer-line! ib (fix:+ (input-buffer-line ib) 1)))
-	    char)))))
+    (let ((char
+	   (let ((peeked (input-buffer-peeked ib)))
+	     (if peeked
+		 (begin
+		   (set-input-buffer-peeked! ib #f)
+		   peeked)
+		 ((input-buffer-normalizer ib) ib)))))
+      ;; A newline counts when it is read, peeked at first or not (and
+      ;; unread-char takes it back).
+      (if (eq? char #\newline)
+	  (set-input-buffer-line! ib (fix:+ (input-buffer-line ib) 1)))
+      char)))
 
 (define (generic-io/unread-char port char)
   (let ((ib (port-input-buffer port)))
