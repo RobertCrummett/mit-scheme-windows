@@ -2,6 +2,8 @@
 rem build.cmd [msvc or mingw] [target]: build in build\msvc or build\mingw.
 rem Targets: smoke, check (MIT's tests), bench, package (the zip).  Default: msvc, all.
 setlocal
+rem From any folder: the build is in this one's build folder.
+cd /d "%~dp0"
 set preset=%~1
 if "%preset%"=="" set preset=msvc
 set target=

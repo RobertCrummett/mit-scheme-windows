@@ -24,8 +24,8 @@ Visual Studio (Community or Build Tools, with *Desktop development with
 C++*), or MinGW-w64 GCC with CMake and Ninja on `PATH` (Strawberry Perl has
 all three). Then:
 
-    build.cmd              (Visual Studio)
-    build.cmd mingw        (MinGW-w64 GCC)
+    .\build.cmd              (Visual Studio)
+    .\build.cmd mingw        (MinGW-w64 GCC)
 
 or, from a Visual Studio developer prompt, `cmake --preset msvc` and
 `cmake --build --preset msvc`. The programs are in `build\msvc\bin`
@@ -33,10 +33,10 @@ or, from a Visual Studio developer prompt, `cmake --preset msvc` and
 Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
 there to build offline) and takes about a minute.
 
-    build.cmd msvc smoke      a quick test of both programs and their messages
-    build.cmd msvc check      MIT Scheme's own tests (about a minute)
-    build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
-    build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip
+    .\build.cmd msvc smoke      a quick test of both programs and their messages
+    .\build.cmd msvc check      MIT Scheme's own tests (about a minute)
+    .\build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
+    .\build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip
 
 Both builds link statically: the programs need only Windows' own DLLs.
 Visual C++ is the better compiler here: MinGW's math library does not
