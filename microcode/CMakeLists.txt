@@ -20,7 +20,7 @@ set(COMPILED_CODE cmpint comutl cmpintmd/x86-64)
 set(OS_PRIMITIVES
   prosenv prosfile prosfs prosio prosproc prosterm prostty pruxsock)
 set(WINDOWS
-  intext ntconsole ntentropy ntenv ntfile ntfs ntgraph ntio
+  intext ntconsole ntembed ntentropy ntenv ntfile ntfs ntgraph ntio
   ntproc ntsig ntsock nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)
@@ -49,12 +49,15 @@ endif()
 string(REPLACE ";" "\n" FINDPRIM_SOURCES "${SOURCES}")
 file(CONFIGURE OUTPUT "${GENERATED}/findprim-sources.txt"
   CONTENT "${FINDPRIM_SOURCES}\n")
+# Replaced only when it changes, since the bands depend on it.
 add_custom_command(
   OUTPUT "${GENERATED}/usrdef.c"
-  COMMAND findprim -o "${GENERATED}/usrdef.c" -l "${GENERATED}/findprim-sources.txt"
+  COMMAND findprim -o "${GENERATED}/usrdef.c.new" -l "${GENERATED}/findprim-sources.txt"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GENERATED}/usrdef.c.new" "${GENERATED}/usrdef.c"
   DEPENDS findprim ${SOURCES} "${GENERATED}/findprim-sources.txt"
   COMMENT "Making the table of primitives"
   VERBATIM)
+set(PRIMITIVE_TABLE "${GENERATED}/usrdef.c" PARENT_SCOPE)
 
 # The interface between C and compiled Scheme code, made from
 # cmpauxmd/x86-64.m4 by tools/gen-cmpauxmd.sh (GNU as) and
@@ -84,12 +87,13 @@ else()
       -Werror=int-conversion -Werror=implicit-function-declaration>)
 endif()
 
-# A program of the microcode's objects and RESOURCE_SCRIPT, which holds
-# at least the manifest and the version information (mit-scheme.rc).
-function(add_microcode_program target resource_script)
-  add_executable(${target} $<TARGET_OBJECTS:microcode-objects> ${resource_script})
-  set_property(SOURCE ${resource_script} APPEND PROPERTY OBJECT_DEPENDS
-    "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.manifest")
+# A program of the microcode's objects, with the manifest and the
+# version information (mit-scheme.rc).
+function(add_microcode_program target)
+  set(rc "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.rc")
+  add_executable(${target} $<TARGET_OBJECTS:microcode-objects> ${rc})
+  set_property(SOURCE ${rc} TARGET_DIRECTORY ${target} APPEND PROPERTY
+    OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/microcode/mit-scheme.manifest")
   target_link_libraries(${target} PRIVATE
     ws2_32 user32 gdi32 bcrypt ole32 comdlg32 windowscodecs)
   if(MSVC)
@@ -102,6 +106,6 @@ function(add_microcode_program target resource_script)
   endif()
 endfunction()
 
-add_microcode_program(microcode "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
-add_microcode_program(mechanics "${CMAKE_CURRENT_SOURCE_DIR}/mit-scheme.rc")
+add_microcode_program(microcode)
+add_microcode_program(mechanics)
 set_target_properties(mechanics PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN_DIR}")

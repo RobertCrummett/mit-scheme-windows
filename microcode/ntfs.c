@@ -66,9 +66,12 @@ NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
 {
   static char * nscopy_buffer = 0;
   static size_t nscopy_size = 0;
-  char * nscopy
-    = (copy_to_buffer ((&nscopy_buffer), (&nscopy_size), namestring, 0));
+  char * nscopy;
   HANDLE hfile;
+  enum get_file_info_result embedded;
+  if (NT_embedded_file_info (namestring, info, (&embedded)))
+    return (embedded);
+  nscopy = (copy_to_buffer ((&nscopy_buffer), (&nscopy_size), namestring, 0));
 
   /* A directory's name may end with a separator, except a root's
      ("c:\\").  */

@@ -156,10 +156,11 @@ NT_program_pathname (void)
   return (pathname);
 }
 
-/* Defaults for options (see config.h): the library is next to the
-   program (lib, or ..\lib), and the band and heap size follow the
-   program's name: mechanics.exe runs the scmutils band, with the heap
-   that MIT's own mechanics script asks for.  */
+/* Defaults for options (see config.h): the library is the one built
+   into mit-scheme.exe (ntembed.c), else next to the program (lib, or
+   ..\lib), and the band and heap size follow the program's name:
+   mechanics.exe runs the scmutils band, with the heap that MIT's own
+   mechanics script asks for.  */
 
 const char *
 NT_default_library_path (void)
@@ -169,13 +170,18 @@ NT_default_library_path (void)
     {
       const char * program = (NT_program_pathname ());
       const char * slash = ((program == 0) ? 0 : (strrchr (program, '\\')));
-      int length;
+      const char * embedded = (NT_embedded_library ());
+      size_t length;
       if (slash == 0)
 	return ("lib");
-      length = ((int) (slash - program));
-      library_path = (malloc ((2 * length) + 20));
-      sprintf (library_path, "%.*s\\lib;%.*s\\..\\lib",
-	       length, program, length, program);
+      length = (slash - program);
+      library_path
+	= (malloc ((2 * length) + ((embedded == 0) ? 0 : (strlen (embedded)))
+		   + 20));
+      sprintf (library_path, "%s%s%.*s\\lib;%.*s\\..\\lib",
+	       ((embedded == 0) ? "" : embedded),
+	       ((embedded == 0) ? "" : ";"),
+	       ((int) length), program, ((int) length), program);
     }
   return (library_path);
 }

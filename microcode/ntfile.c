@@ -29,6 +29,7 @@ USA.
 #include "prims.h"
 #include "osfile.h"
 #include "ntio.h"
+#include "ntfs.h"
 
 #define DEFUN_OPEN_FILE(name, args)					\
 Tchannel								\
@@ -43,9 +44,23 @@ name (const char * filename)						\
 // so that we can edit and save out a file while we are still in a
 // error REPL from a buggy source file.
 
-DEFUN_OPEN_FILE (OS_open_input_file,
-  (filename, GENERIC_READ, (FILE_SHARE_READ | FILE_SHARE_WRITE), 0,
-   OPEN_EXISTING, (FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN), 0));
+Tchannel
+OS_open_input_file (const char * filename)
+{
+  HANDLE hFile
+    = (CreateFile (filename, GENERIC_READ, (FILE_SHARE_READ | FILE_SHARE_WRITE),
+		   0, OPEN_EXISTING,
+		   (FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN), 0));
+  if (hFile == INVALID_HANDLE_VALUE)
+    {
+      DWORD code = (GetLastError ());
+      /* Perhaps a file of the program's own library.  */
+      hFile = (NT_embedded_file_handle (filename));
+      if (hFile == INVALID_HANDLE_VALUE)
+	NT_error_api_call (code, apicall_CreateFile);
+    }
+  return (NT_open_handle (hFile));
+}
 
 DEFUN_OPEN_FILE (OS_open_output_file,
   (filename, GENERIC_WRITE, FILE_SHARE_READ, 0,

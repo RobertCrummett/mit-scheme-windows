@@ -192,7 +192,11 @@ typedef enum
   FASL_FILE_BAD_INTERFACE
 } fasl_read_status_t;
 
-typedef FILE * fasl_file_handle_t;
+/* A fasl file being written, or read from a file or from memory.  */
+typedef struct fasl_file * fasl_file_handle_t;
+
+/* A file of the library built into the program (ntembed.c).  */
+extern bool NT_embedded_file (const char *, const void **, size_t *);
 
 extern bool open_fasl_output_file (const char *, fasl_file_handle_t *);
 extern bool close_fasl_output_file (fasl_file_handle_t);

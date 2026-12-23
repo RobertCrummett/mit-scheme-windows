@@ -101,7 +101,9 @@ add_custom_command(
     -D RELEASE=${RELEASE} -D SOURCE=${PROJECT_SOURCE_DIR} -D LIBRARY=${LIB_DIR}
     -D LOG_DIR=${LOG_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/make-library.cmake
   COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/library.stamp"
-  DEPENDS microcode ${RUNTIME_SOURCES} cmake/make-library.cmake
+  # Built by the microcode, they depend on it only through its table of
+  # primitives: changing its C code does not make them again.
+  DEPENDS ${PRIMITIVE_TABLE} ${RUNTIME_SOURCES} cmake/make-library.cmake
     cmake/make-library.scm cmake/run-scheme.cmake
   COMMENT "Making the Scheme library (MIT's release compiles the runtime files)"
   VERBATIM)
@@ -142,7 +144,7 @@ add_custom_command(
   VERBATIM)
 
 add_custom_command(
-  OUTPUT "${LIB_DIR}/mechanics.com"
+  OUTPUT "${LIB_DIR}/mechanics.com" "${LIB_DIR}/scmutils-sources.fasl"
   COMMAND ${RUN_SCHEME} -D BAND=all.com -D BATCH=1 -D DIRECTORY=${LIB_DIR}/scmutils
     -D INPUT=${PROJECT_SOURCE_DIR}/cmake/mechanics-band.scm
     -D LOG=${LOG_DIR}/mechanics-band.log -P ${SCHEME_STEP}
@@ -150,7 +152,19 @@ add_custom_command(
   COMMENT "Making mechanics.com (with scmutils)"
   VERBATIM)
 
-add_custom_target(bands DEPENDS "${LIB_DIR}/all.com" "${LIB_DIR}/mechanics.com")
+# ---- mit-scheme.exe: the microcode with the library built in ----
+
+add_custom_command(
+  OUTPUT "${CMAKE_BINARY_DIR}/library.rc"
+  COMMAND ${CMAKE_COMMAND} -D LIBRARY=${LIB_DIR} -D OUTPUT=${CMAKE_BINARY_DIR}/library.rc
+    -P ${PROJECT_SOURCE_DIR}/cmake/library-rc.cmake
+  DEPENDS "${LIB_DIR}/all.com" "${LIB_DIR}/mechanics.com"
+    "${LIB_DIR}/scmutils-sources.fasl" cmake/library-rc.cmake
+  COMMENT "Listing the files to build into mit-scheme.exe"
+  VERBATIM)
+add_microcode_program(mit-scheme)
+target_sources(mit-scheme PRIVATE "${CMAKE_BINARY_DIR}/library.rc")
+set_target_properties(mit-scheme PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BIN_DIR}")
 
 # ---- Tests ----
 
@@ -162,11 +176,11 @@ if(NOT MSVC)
   list(APPEND EXPECTED_FAILURES microcode/test-flonum-except runtime/test-floenv)
 endif()
 add_custom_target(check
-  COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR}
+  COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:mit-scheme> -D LIBRARY=${LIB_DIR}
     -D SOURCE=${PROJECT_SOURCE_DIR}/tests -D WORK=${CMAKE_BINARY_DIR}/tests
     -D LOG=${LOG_DIR}/check.log "-D EXPECTED_FAILURES=${EXPECTED_FAILURES}"
     -P ${PROJECT_SOURCE_DIR}/cmake/run-tests.cmake
-  DEPENDS bands
+  DEPENDS mit-scheme
   COMMENT "Running MIT's tests (about a minute)"
   USES_TERMINAL
   VERBATIM)

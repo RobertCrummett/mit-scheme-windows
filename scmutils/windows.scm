@@ -20,43 +20,17 @@
   (lambda (window) (graphics-operation window 'discard-events)))
 
 ;;; (source 'name) shows the definitions of NAME in scmutils' sources,
-;;; which the package has in lib\scmutils: each as written, with its file
-;;; and line.  Code commented out with #| ... |# is passed over.  The
-;;; files are read once, at the first use.
+;;; each as written, with its file and line.  Code commented out with
+;;; #| ... |# is passed over.  The build keeps the sources' text in the
+;;; library, in scmutils-sources.fasl (cmake/mechanics-band.scm), read
+;;; at the first use.
 (define source
   (let ((texts #f))			;((file-name . text) ...)
     (define (scmutils-sources)
       (if (not texts)
-	  (let ((root (merge-pathnames "scmutils/" (system-library-directory-pathname))))
-	    (set! texts
-		  (map (lambda (pathname)
-			 (cons (enough-namestring pathname root) (file-text pathname)))
-		       (scheme-files root)))))
+	  (set! texts
+		(fasload (system-library-pathname "scmutils-sources.fasl") #t)))
       texts)
-
-    (define (scheme-files dir)              ;names, sorted, in subfolders too
-      (sort (append-map
-	     (lambda (pathname)
-	       (cond ((member (file-namestring pathname) '("." "..")) '())
-		     ((equal? (pathname-type pathname) "scm")
-		      (list (->namestring pathname)))
-		     ((file-directory? pathname)
-		      (scheme-files (pathname-as-directory pathname)))
-		     (else '())))
-	     (directory-read dir #f))
-	    string<?))
-
-    (define (file-text pathname)            ;read as bytes, decoded at once
-      (let ((bytes (call-with-port (open-binary-input-file pathname)
-		     (lambda (port) (read-bytevector (file-length pathname) port)))))
-	(cond ((not (bytevector? bytes)) "")
-	      ;; Two files of scmutils' server are in Latin-1.
-	      ((call-with-current-continuation
-		(lambda (k)
-		  (bind-condition-handler (list condition-type:error)
-		      (lambda (condition) condition (k #f))
-		    (lambda () (utf8->string bytes))))))
-	      (else (iso8859-1->string bytes)))))
 
     ;; Where a line of TEXT starts "(define NAME", "(define (NAME", "(define
     ;; ((NAME" and so on (or define-integrable), outside #| ... |#: found

@@ -33,6 +33,11 @@ enum get_file_info_result { gfi_ok, gfi_not_found, gfi_not_accessible };
 extern enum get_file_info_result NT_get_file_info
   (const char *, BY_HANDLE_FILE_INFORMATION *, int);
 
+/* ntembed.c */
+extern bool NT_embedded_file_info
+  (const char *, BY_HANDLE_FILE_INFORMATION *, enum get_file_info_result *);
+extern HANDLE NT_embedded_file_handle (const char *);
+
 #define STAT_NOT_FOUND_P(code)						\
   (((code) == ERROR_FILE_NOT_FOUND)					\
    || ((code) == ERROR_PATH_NOT_FOUND)					\

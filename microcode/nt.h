@@ -75,5 +75,6 @@ extern bool NT_trap_debug_p;	/* MITSCHEME_TRAP_DEBUG is set */
 
 extern void NT_empty_message_queue (void);	/* ntsig.c */
 extern const char * NT_program_pathname (void);	/* nttop.c */
+extern const char * NT_embedded_library (void);	/* ntembed.c */
 
 #endif /* SCM_NT_H */

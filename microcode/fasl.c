@@ -29,24 +29,61 @@ USA.
 
 #include "config.h"
 #include "fasl.h"
+#include <stdlib.h>
+#include <string.h>
 
 static void encode_fasl_header (SCHEME_OBJECT *, fasl_header_t *);
 static bool decode_fasl_header (SCHEME_OBJECT *, fasl_header_t *);
 
+struct fasl_file
+{
+  FILE * stream;		/* or 0 for a file in memory: */
+  const char * data;
+  size_t size;
+  size_t position;
+};
+
+static fasl_file_handle_t
+make_fasl_handle (FILE * stream, const void * data, size_t size)
+{
+  fasl_file_handle_t handle = (malloc (sizeof (struct fasl_file)));
+  if (handle != 0)
+    {
+      (handle->stream) = stream;
+      (handle->data) = data;
+      (handle->size) = size;
+      (handle->position) = 0;
+    }
+  return (handle);
+}
+
+static bool
+close_fasl_file (fasl_file_handle_t handle)
+{
+  bool ok = (((handle->stream) == 0) || ((fclose (handle->stream)) == 0));
+  free (handle);
+  return (ok);
+}
+
 bool
 open_fasl_output_file (const char * filename, fasl_file_handle_t * handle_r)
 {
   FILE * s = (fopen (filename, "wb"));
   if (s == 0)
     return (false);
-  (*handle_r) = s;
+  (*handle_r) = (make_fasl_handle (s, 0, 0));
+  if ((*handle_r) == 0)
+    {
+      fclose (s);
+      return (false);
+    }
   return (true);
 }
 
 bool
 close_fasl_output_file (fasl_file_handle_t handle)
 {
-  return ((fclose (handle)) == 0);
+  return (close_fasl_file (handle));
 }
 
 bool
@@ -62,23 +99,38 @@ bool
 write_to_fasl_file (const void * start, size_t n_words,
 		    fasl_file_handle_t handle)
 {
-  return ((fwrite (start, SIZEOF_SCHEME_OBJECT, n_words, handle)) == n_words);
+  return
+    ((fwrite (start, SIZEOF_SCHEME_OBJECT, n_words, (handle->stream)))
+     == n_words);
 }
+
+/* A file that cannot be opened may be one of the program's own.  */
 
 bool
 open_fasl_input_file (const char * filename, fasl_file_handle_t * handle_r)
 {
   FILE * s = (fopen (filename, "rb"));
-  if (s == 0)
+  const void * data;
+  size_t size;
+  if (s != 0)
+    (*handle_r) = (make_fasl_handle (s, 0, 0));
+  else if (NT_embedded_file (filename, (&data), (&size)))
+    (*handle_r) = (make_fasl_handle (0, data, size));
+  else
     return (false);
-  (*handle_r) = s;
+  if ((*handle_r) == 0)
+    {
+      if (s != 0)
+	fclose (s);
+      return (false);
+    }
   return (true);
 }
 
 bool
 close_fasl_input_file (fasl_file_handle_t handle)
 {
-  return ((fclose (handle)) == 0);
+  return (close_fasl_file (handle));
 }
 
 bool
@@ -93,7 +145,16 @@ read_fasl_header (fasl_header_t * h, fasl_file_handle_t handle)
 bool
 read_from_fasl_file (void * start, size_t n_words, fasl_file_handle_t handle)
 {
-  return ((fread (start, SIZEOF_SCHEME_OBJECT, n_words, handle)) == n_words);
+  size_t n_bytes = (n_words * SIZEOF_SCHEME_OBJECT);
+  if ((handle->stream) != 0)
+    return
+      ((fread (start, SIZEOF_SCHEME_OBJECT, n_words, (handle->stream)))
+       == n_words);
+  if (n_bytes > ((handle->size) - (handle->position)))
+    return (false);
+  memcpy (start, ((handle->data) + (handle->position)), n_bytes);
+  (handle->position) += n_bytes;
+  return (true);
 }
 
 fasl_read_status_t
