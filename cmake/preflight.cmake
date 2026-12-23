@@ -14,6 +14,20 @@ if(CMAKE_SOURCE_DIR MATCHES ";" OR CMAKE_BINARY_DIR MATCHES ";")
   return()
 endif()
 
+# Long paths: the build's files go up to about 100 characters deeper than
+# its folder, the sources 70 deeper than theirs, and past Windows' 260 the
+# tools fail (Ninja 1.12 did here even with long paths enabled).
+string(LENGTH "${CMAKE_BINARY_DIR}" length)
+if(length GREATER 150)
+  set(PREFLIGHT_ERROR "The build folder's path is ${length} characters long, too long for Windows' tools: clone into a shorter folder (such as C:\\src\\mit-scheme), or build in one of at most 150 characters.")
+  return()
+endif()
+string(LENGTH "${CMAKE_SOURCE_DIR}" length)
+if(length GREATER 180)
+  set(PREFLIGHT_ERROR "This folder's path is ${length} characters long, too long for Windows' tools: clone into a shorter folder (such as C:\\src\\mit-scheme), of at most 180 characters.")
+  return()
+endif()
+
 # Visual Studio's generator: -A Win32 or ARM64.
 if(CMAKE_GENERATOR_PLATFORM)
   string(TOLOWER "${CMAKE_GENERATOR_PLATFORM}" platform)
