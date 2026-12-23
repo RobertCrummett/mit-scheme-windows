@@ -1,7 +1,7 @@
-# Check that cmpauxmd-x86-64.asm (MASM) is the same code as
-# cmpauxmd-x86-64.s (GNU as), after gas-to-masm.py has translated one into
-# the other.  Needs both toolchains: MinGW-w64 (gcc, ld, objdump) on PATH
-# and Visual Studio's ml64 (common.ps1 sets up its environment).
+# Check that microcode/cmpauxmd/x86-64.asm (MASM) is the same code as
+# x86-64.s (GNU as), after gas-to-masm.py has translated one into the
+# other.  Needs both toolchains: MinGW-w64 (gcc, ld, objdump) on PATH
+# and Visual Studio's ml64 (found with vswhere).
 #
 # Each file is assembled and linked by GNU ld alone, at the same address,
 # with the same addresses for the C variables it uses, so that every
@@ -12,13 +12,20 @@
 # compare equal, as they disassemble the same.  So that MASM's labels show
 # in the disassembly as GNU as's do, the MASM copy assembled here makes
 # every label public.
-. (Join-Path $PSScriptRoot 'common.ps1')
+$ErrorActionPreference = 'Stop'
 $Work = Join-Path $env:TEMP 'mit-scheme-check-masm'
-$here = Join-Path $PSScriptRoot '..\microcode' | Resolve-Path
-$s = Join-Path $here 'cmpauxmd-x86-64.s'
-$asm = Join-Path $here 'cmpauxmd-x86-64.asm'
+$here = Join-Path $PSScriptRoot '..\microcode\cmpauxmd' | Resolve-Path
+$s = Join-Path $here 'x86-64.s'
+$asm = Join-Path $here 'x86-64.asm'
 New-Item -ItemType Directory -Force $Work | Out-Null
-Enter-MsvcEnvironment
+if (-not (Get-Command ml64 -ErrorAction SilentlyContinue)) {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  $vs = & $vswhere -latest -products * -property installationPath
+  $env:PATH = (Split-Path $vswhere) + ";$env:PATH"   # vcvars64 runs it too
+  cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+    if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
+  }
+}
 
 # The MASM copy with every label public.
 $text = Get-Content $asm

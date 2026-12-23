@@ -32,8 +32,8 @@ In mechanics.exe:
 
   (source 'Lagrange-equations)    ; how scmutils defines it
 
-scmutils' source files are in lib\scmutils; (source 'name) shows the
-definition of any of its procedures, with the file and line.
+(source 'name) shows the definition of any of scmutils' procedures, as
+written in its source, with the file and line.
 
 Graphics windows keep their pictures when covered or resized, and do
 not take the keyboard from the console.  Closing one hides it; the next
@@ -100,16 +100,29 @@ A file named scheme.ini in your home folder (C:\Users\<you>, or %HOME%
 if that is set) is loaded when Scheme starts.
 
 
-Command line
-------------
+Scripts and the command line
+----------------------------
 
-  mit-scheme.exe --help       the options
-  mechanics.exe --load file.scm
-  mit-scheme.exe --band mechanics.com   the same as mechanics.exe
+  mit-scheme.exe file.scm a b    runs file.scm and exits; in the file,
+                                 (command-line-arguments) is ("a" "b")
+  mechanics.exe file.scm         the same, with scmutils
 
-The library (the lib folder) is found next to the program.  Another
-place can be given with --library or the MITSCHEME_LIBRARY_PATH
-environment variable.
+A script prints only what it writes, and exits with the code it gives
+to (exit n), 0 at its end, or 1 after an error, which it reports on the
+error output.  A first line like "#!/usr/bin/env mit-scheme" is ignored.
+Options for Scheme come before the file:
+
+  mit-scheme.exe --help          the options
+  mechanics.exe --heap 200000    more memory, in blocks of 1024 words
+  mechanics.exe --load file.scm  load a file, then the REPL
+  mit-scheme.exe --eval "(display 42)"
+  mit-scheme.exe --quiet < in    no banner, prompts or values: for input
+                                 from a pipe or a file
+
+Scheme's library (its bands, debugging information, and scmutils'
+sources) is built into mit-scheme.exe; mechanics.exe uses the one in
+mit-scheme.exe beside it, so keep the two together.  A library in a
+folder can be given with --library.
 
 
 Licence and sources
@@ -120,15 +133,16 @@ and scmutils Copyright (C) MIT; both are free software under the GNU
 General Public License, version 2 or later: see COPYING.txt and
 COPYING-scmutils.txt.  This is an unofficial port, not a release of
 MIT or of the GNU Project.  Its source, which is MIT/GNU Scheme 12.1 with
-the changes for Windows, and the build scripts:
+the changes for Windows, scmutils, and the build:
 
   @SOURCE@
 
-It also uses MIT's releases, downloaded by the build:
+It also uses MIT's release, downloaded by the build:
 
   MIT/GNU Scheme 12.1 for x86-64:
       https://www.gnu.org/software/mit-scheme/
-  scmutils 20230902:
+
+and scmutils 20230902, as MIT released it:
       https://groups.csail.mit.edu/mac/users/gjs/6946/mechanics-system-installation/native-code/
 
 The book itself is published by The MIT Press.

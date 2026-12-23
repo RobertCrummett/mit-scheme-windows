@@ -1,80 +1,66 @@
 # MIT/GNU Scheme and scmutils for Windows
 
 An unofficial native port of [MIT/GNU Scheme](https://www.gnu.org/software/mit-scheme/)
-12.1 to 64-bit Windows 11 (or 10, from version 1903), with **scmutils**, the mathematics library
-used by *Structure and Interpretation of Classical Mechanics* (Sussman and
-Wisdom). It needs no Cygwin, no X server and no installation: unpack it and
-run `mechanics.exe`.
+12.1 to 64-bit Windows 11 (or 10, from version 1903), with **scmutils**, the
+mathematics library used by *Structure and Interpretation of Classical
+Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
+`mit-scheme.exe` carries everything it needs.
 
-- Native x86-64 compiled code, as on Linux: the native-code compiler
-  (`cf`) works too.
-- `frame`, `plot-function` and the rest of scmutils' graphics open
-  ordinary Windows windows, which keep their pictures when covered.
-- `show-expression` prints the book's two-dimensional notation.
-- A line editor for the REPL: multi-line input, history, name completion
-  and colours.
-- Built with Visual C++, it passes MIT Scheme's own test suite, apart from
-  nine subprocess tests that run Unix commands (`/bin/sh`, `cat`).
+- `mechanics.exe` starts Scheme with scmutils, `mit-scheme.exe` plain Scheme;
+  both have a REPL with a line editor (multi-line input, history, completion,
+  colours).
+- `mit-scheme file.scm arg ...` runs a script and exits with its status
+  (`mechanics file.scm` with scmutils); `(command-line-arguments)` gives the
+  arguments, and a `#!` first line is ignored.
+- Native x86-64 compiled code, as on Linux; `cf` compiles your files.
+- scmutils' graphics open ordinary windows, with the mouse, and
+  `show-expression` prints the book's notation.
 
-## Using it
+The zip's [README](cmake/package-README.txt) has examples and details.
 
-Download the zip, unpack it anywhere, and run `mechanics.exe` (Scheme with
-scmutils) or `mit-scheme.exe` (plain Scheme) in a console. Its
-[README](windows/dist/README.txt) has examples and details.
+## Building
 
-## Building it
+Visual Studio (Community or Build Tools, with *Desktop development with
+C++*), or MinGW-w64 GCC with CMake and Ninja on `PATH` (Strawberry Perl has
+all three). Then:
 
-You need a C compiler. Either:
+    build.cmd              (Visual Studio)
+    build.cmd mingw        (MinGW-w64 GCC)
 
-- **Visual Studio**, the free Community edition or the smaller *Build
-  Tools for Visual Studio*, with the workload *Desktop development with
-  C++*, which includes CMake and Ninja (tested with Visual Studio 2026);
-  or
-- **MinGW-w64 GCC**, with CMake and Ninja on `PATH`: for instance
-  [Strawberry Perl](https://strawberryperl.com/), which has all three
-  (tested), or MSYS2's UCRT64 environment (packages
-  `mingw-w64-ucrt-x86_64-gcc`, `-cmake` and `-ninja`).
+or, from a Visual Studio developer prompt, `cmake --preset msvc` and
+`cmake --build --preset msvc`. The programs are in `build\msvc\bin`
+(`build\mingw\bin`). The first build downloads MIT's x86-64 release of
+Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
+there to build offline) and takes about a minute.
 
-Then, from this folder:
+    build.cmd msvc smoke      a quick test of both programs
+    build.cmd msvc check      MIT Scheme's own tests (about a minute)
+    build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip
 
-    windows\build.cmd
+Both builds link statically: the programs need only Windows' own DLLs.
+Visual C++ is the better compiler here: MinGW's math library does not
+raise IEEE floating-point exceptions in some special cases (`log 0`,
+overflow in `exp`), and two tests fail for that reason.
 
-It downloads MIT/GNU Scheme 12.1's x86-64 release and scmutils once (into
-`build\downloads`, checked against their SHA-256), builds the C part,
-compiles what Windows needs with Scheme itself, and makes
-`build\dist\mit-scheme-12.1-windows-x86-64.zip`. It takes a minute or
-two; the logs are in `build\logs`. Then
+## What is where
 
-    powershell -ExecutionPolicy Bypass -File windows\tools\run-tests.ps1
+    CMakeLists.txt   the build: microcode, Scheme library, bands, programs
+    cmake/           the build's steps (the Scheme ones are .scm files)
+    microcode/       the C program (MIT's, with the Windows layer nt*.c)
+    runtime/         MIT's runtime, with the Windows files restored
+    repl/            the REPL's line editor
+    scmutils/        scmutils 20230902 as MIT released it, and windows.scm
+    tests/           MIT's tests, and smoke/
+    tools/           the assembler translation and a console test driver
 
-runs MIT Scheme's own tests.
-
-To build with no internet connection, put those two files in
-`build\downloads` first (their URLs are in `windows\tools\common.ps1`;
-a failed download prints the one it needs); the build then downloads
-nothing.
-
-Visual Studio is used when it is installed. It is the better choice:
-MinGW's math library does not raise IEEE floating-point exceptions in some
-special cases (`log 0`, overflow in `exp`, ...).
-`windows\build.cmd -Toolchain mingw` asks for MinGW.
-
-## What is in this repository
-
-This is MIT/GNU Scheme's source, from the `release-12.1` tag, with:
-
-- the Windows microcode (`src/microcode/nt*.c`), brought up to date for
-  64-bit Windows and Scheme 12.1, with a CMake build in
-  `windows/microcode` for GCC and Visual C++;
-- the Windows runtime files that 12.1 had removed (`src/runtime/nt*.scm`,
-  `dos-pathname.scm`, ...), restored and updated;
-- `windows/`: the build scripts, the REPL line editor, scmutils settings
-  for Windows, and the maintainer's notes ([NOTES.md](windows/NOTES.md)).
+The compiler, sf and the other subsystems are taken compiled from MIT's
+release, whose band also compiles this repository's runtime for Windows.
 
 For Macs with Apple silicon, see [mit-scheme-macos](https://github.com/RobertCrummett/mit-scheme-macos).
 
 ## Licence
 
 MIT/GNU Scheme is free software under the GNU General Public License,
-version 2 or later ([COPYING](src/COPYING)), as is scmutils. This port is
-not affiliated with MIT or the GNU Project.
+version 2 or later ([COPYING](COPYING)), as is scmutils
+([scmutils/COPYING](scmutils/COPYING)). This port is not affiliated with
+MIT or the GNU Project.
