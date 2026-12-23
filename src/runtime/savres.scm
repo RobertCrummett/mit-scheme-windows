@@ -114,7 +114,10 @@ USA.
       (let* ((pathname (merge-pathnames filename))
 	     (namestring (->namestring pathname))
 	     (primitive (string-for-primitive namestring))
-	     (n (string-length primitive))
+	     ;; A bytevector of UTF-8 if the name is not ASCII.
+	     (n (if (bytevector? primitive)
+		    (bytevector-length primitive)
+		    (string-length primitive)))
 	     (cell
 	      (make-gc-finalized-object disk-save-filenames
 		(lambda (p)
