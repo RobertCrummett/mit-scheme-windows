@@ -1,6 +1,6 @@
 @echo off
 rem build.cmd [msvc or mingw] [target]: build in build\msvc or build\mingw.
-rem Targets: smoke, check (MIT's tests), package (the zip).  Default: msvc, all.
+rem Targets: smoke, check (MIT's tests), bench, package (the zip).  Default: msvc, all.
 setlocal
 set preset=%~1
 if "%preset%"=="" set preset=msvc

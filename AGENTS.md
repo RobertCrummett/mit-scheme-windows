@@ -5,6 +5,7 @@ Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
     build.cmd [msvc|mingw]            everything, into build\<toolchain>
     build.cmd msvc smoke              both programs on tests\smoke\smoke.scm (seconds)
     build.cmd msvc check              MIT's tests (1 min); TEST=runtime/test-string for one
+    build.cmd msvc bench              timings (1 min; its plot on a private desktop)
     build.cmd msvc package            the zip
 
 Expected `check`: MSVC 94 of 96 files, MinGW 92 (see EXPECTED_FAILURES in

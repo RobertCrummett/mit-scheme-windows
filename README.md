@@ -35,6 +35,7 @@ there to build offline) and takes about a minute.
 
     build.cmd msvc smoke      a quick test of both programs
     build.cmd msvc check      MIT Scheme's own tests (about a minute)
+    build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
     build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip
 
 Both builds link statically: the programs need only Windows' own DLLs.
@@ -50,7 +51,7 @@ overflow in `exp`), and two tests fail for that reason.
     runtime/         MIT's runtime, with the Windows files restored
     repl/            the REPL's line editor
     scmutils/        scmutils 20230902 as MIT released it, and windows.scm
-    tests/           MIT's tests, and smoke/
+    tests/           MIT's tests, smoke/ and bench/
     tools/           the assembler translation and a console test driver
 
 The compiler, sf and the other subsystems are taken compiled from MIT's

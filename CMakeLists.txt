@@ -4,8 +4,8 @@
 #   cmake --build --preset msvc
 #
 # makes build\msvc\bin\mit-scheme.exe and mechanics.exe.  Targets besides
-# the default: smoke (a quick test), check (MIT's test suite), package
-# (the zip to publish).
+# the default: smoke (a quick test), check (MIT's test suite), bench
+# (timings), package (the zip to publish).
 #
 # The steps, each in build\<toolchain>:
 #   microcode.exe   the C program (microcode/);
@@ -198,6 +198,17 @@ add_custom_target(smoke
 add_executable(ptytest tools/ptytest.c)
 target_link_libraries(ptytest PRIVATE gdi32 user32)
 set_target_properties(ptytest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# Timings: start-up, scmutils, and a plot of many points, which is drawn
+# on a desktop of its own.  Writes build\<toolchain>\bench\bench.txt.
+add_custom_target(bench
+  COMMAND ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D PTYTEST=$<TARGET_FILE:ptytest>
+    -D SOURCE=${PROJECT_SOURCE_DIR}/tests/bench -D WORK=${CMAKE_BINARY_DIR}/bench
+    -P ${PROJECT_SOURCE_DIR}/cmake/bench.cmake
+  DEPENDS mit-scheme mechanics ptytest
+  COMMENT "Timing the programs (about a minute)"
+  USES_TERMINAL
+  VERBATIM)
 
 # ---- The zip to publish ----
 
