@@ -42,8 +42,9 @@ USA.
 
    When standard input is a pipe or a file, its bytes are passed on
    untouched, and its channel says so (the runtime echoes input from a
-   file, and the line editor works only on a terminal).  Text is UTF-8
-   throughout.  */
+   file, and the line editor works only on a terminal); but an
+   interrupt character on a line of its own from a pipe is taken out as
+   from a console.  Text is UTF-8 throughout.  */
 
 #include "scheme.h"
 #include "prims.h"
@@ -56,6 +57,9 @@ static HANDLE in_handle = INVALID_HANDLE_VALUE;
 static HANDLE out_handle = INVALID_HANDLE_VALUE;
 static bool in_console_p = false;
 static bool out_console_p = false;
+static bool in_pipe_p = false;
+static bool pipe_line_start = true;	/* the next byte from the pipe
+					   starts a line */
 
 static bool modes_saved = false;
 static DWORD saved_in_mode;
@@ -176,12 +180,26 @@ queue_take (unsigned char * buffer, size_t n)
 
 /* Reader thread */
 
+/* The length of the line end at SCAN, before END, or 0.  */
+static size_t
+line_end_length (const unsigned char * scan, const unsigned char * end)
+{
+  if ((scan < end) && ((*scan) == '\n'))
+    return (1);
+  if (((scan + 1) < end) && ((*scan) == '\r') && ((scan[1]) == '\n'))
+    return (2);
+  return (0);
+}
+
 static void
 deliver_input (const unsigned char * bytes, size_t n)
 {
   /* Interrupt characters are taken out of console input as they
-     arrive.  */
-  if (in_console_p)
+     arrive; from a pipe, only one on a line of its own, read at once
+     with its line end, which goes too ("\003\n").  That is how an
+     editor that cannot send a signal interrupts: Neovim's Conjure,
+     whose SIGINT ends a process on Windows.  */
+  if (in_console_p || in_pipe_p)
     {
       const unsigned char * start = bytes;
       const unsigned char * scan = bytes;
@@ -189,13 +207,22 @@ deliver_input (const unsigned char * bytes, size_t n)
       while (scan < end)
 	{
 	  unsigned char c = (*scan);
-	  if ((c < 0x20) && (NT_interrupt_char_p (c)))
+	  size_t line_end = 0;
+	  if ((c < 0x20)
+	      && (NT_interrupt_char_p (c))
+	      && (in_console_p
+		  || (pipe_line_start
+		      && ((line_end = (line_end_length ((scan + 1), end)))
+			  > 0))))
 	    {
 	      if (scan > start)
 		queue_append (start, (scan - start));
 	      signal_keyboard_character_interrupt (c);
+	      scan += line_end;
 	      start = (scan + 1);
 	    }
+	  else
+	    pipe_line_start = (c == '\n');
 	  scan += 1;
 	}
       if (scan > start)
@@ -711,6 +738,8 @@ NT_initialize_console (Tchannel * in_r, Tchannel * out_r, Tchannel * err_r)
 		  && (GetConsoleMode (in_handle, (&mode))));
   out_console_p = ((valid_handle_p (out_handle))
 		   && (GetConsoleMode (out_handle, (&mode))));
+  in_pipe_p = ((std_handle_type (in_handle))
+	       == channel_type_win32_anonymous_pipe);
 
   /* Console input is read as UTF-16 (ReadConsoleW); output is written
      as UTF-8.  */

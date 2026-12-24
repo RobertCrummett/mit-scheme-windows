@@ -1,7 +1,8 @@
 # The editors target: what SLIME (over SWANK), xscheme.el (--emacs) and
 # the editors that use pipes (cmuscheme, Geiser, Conjure) get from both
-# programs, checked without the editors by tests/editors/editors.py, and
-# what LSP clients get from --lsp, by tests/editors/lsp.py.
+# programs, checked without the editors by tests/editors/editors.py and
+# conjure.py (Neovim's Conjure), and what LSP clients get from --lsp, by
+# tests/editors/lsp.py.  Each runs, and a failure names the one that failed.
 #   cmake -D BIN=<bin> -D PTYTEST=ptytest.exe -D PYTHON=<python.exe>
 #         -D SOURCE=<tests/editors> -D WORK=<dir> -P editors.cmake
 
@@ -18,20 +19,33 @@ foreach(name NO_COLOR TERM INSIDE_EMACS MITSCHEME_PLAIN_REPL MITSCHEME_REPL_TRAC
   unset(ENV{${name}})
 endforeach()
 
-execute_process(
-  COMMAND "${PYTHON}" -I -X utf8 "${SOURCE}/editors.py" "${WORK}"
-    "${BIN}/mit-scheme.exe" "${BIN}/mechanics.exe" --ptytest "${PTYTEST}"
-  WORKING_DIRECTORY "${WORK}" TIMEOUT 600
-  OUTPUT_VARIABLE output ERROR_VARIABLE output RESULT_VARIABLE result
-  ENCODING UTF-8)
-execute_process(
-  COMMAND "${PYTHON}" -I -X utf8 "${SOURCE}/lsp.py" "${WORK}"
-    "${BIN}/mit-scheme.exe" "${BIN}/mechanics.exe"
-  WORKING_DIRECTORY "${WORK}" TIMEOUT 300
-  OUTPUT_VARIABLE lsp_output ERROR_VARIABLE lsp_output RESULT_VARIABLE lsp_result
-  ENCODING UTF-8)
-string(STRIP "${output}\n${lsp_output}" output)
-if(NOT result EQUAL 0 OR NOT lsp_result EQUAL 0)
-  message(FATAL_ERROR "${output}")
+set(failed)
+set(outputs)
+foreach(script editors lsp conjure)
+  set(options)
+  set(timeout 300)
+  if(script STREQUAL "editors")
+    set(options --ptytest "${PTYTEST}")
+    set(timeout 600)
+  endif()
+  file(MAKE_DIRECTORY "${WORK}/${script}")
+  execute_process(
+    COMMAND "${PYTHON}" -I -X utf8 "${SOURCE}/${script}.py" "${WORK}/${script}"
+      "${BIN}/mit-scheme.exe" "${BIN}/mechanics.exe" ${options}
+    WORKING_DIRECTORY "${WORK}/${script}" TIMEOUT ${timeout}
+    OUTPUT_VARIABLE output ERROR_VARIABLE output RESULT_VARIABLE result
+    ENCODING UTF-8)
+  string(STRIP "${output}" output)
+  if(NOT result EQUAL 0)
+    list(APPEND failed "${script}.py")
+    string(APPEND outputs "${script}.py FAILED (${result}):\n${output}\n")
+  else()
+    string(APPEND outputs "${output}\n")
+  endif()
+endforeach()
+string(STRIP "${outputs}" outputs)
+if(failed)
+  string(REPLACE ";" ", " failed "${failed}")
+  message(FATAL_ERROR "${outputs}\nFailed: ${failed}")
 endif()
-message("${output}")
+message("${outputs}")
