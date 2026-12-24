@@ -15,6 +15,7 @@
 ;;; (ide-apropos string env)       => ((name . kind) ...)
 ;;; (ide-frame-location frame)     => (file line column), or #f
 ;;; (ide-note-file! file)          the definitions in FILE are found too
+;;; (ide-references symbol env calls?) => ((file line column caller) ...)
 ;;;
 ;;; Lines and columns count from 0, columns in characters; a file is an
 ;;; absolute namestring of a file that exists, as ide-true-name writes it
@@ -944,6 +945,115 @@
 		(loop (- k 1) (cons s lines))
 		lines))))))
 
+;;;; References
+
+;;; Where NAME is used, in the files loaded and the library's sources:
+;;; each place outside strings and comments, with the name of the
+;;; definition it is in (or #f), but not where NAME is defined.  With
+;;; CALLS?, only where it is the operator of a combination.  Found from
+;;; the text, so a local variable of the same name counts too.  At most
+;;; 500, the files loaded first.
+(define (ide-references symbol #!optional env calls?)
+  (safely
+   (lambda ()
+     (let* ((name (->symbol symbol))
+	    (env (->env env))
+	    (calls? (and (not (default-object? calls?)) calls?))
+	    (target (symbol->string name))
+	    (found '())
+	    (count 0))
+       (call-with-current-continuation
+	 (lambda (enough)
+	   (for-each
+	    (lambda (source)
+	      (let ((text (source-text source)))
+		(if (and text (string-search-forward target text 0))
+		    (let ((index (source-index source))
+			  (places (name-places text target)))
+		      (for-each
+		       (lambda (place)
+			 (let ((definition (enclosing-definition (cdr index) (car place))))
+			   (if (and (or (not calls?) (cdr place))
+				    (not (and definition
+					      (eq? (car definition) name)
+					      (defining-place? places definition (car place)))))
+			       (let ((file ((source-get-file source))))
+				 (if file
+				     (let* ((starts (car index))
+					    (line (index-line starts (car place))))
+				       (set! found
+					     (cons (list file line
+							 (- (car place) (vector-ref starts line))
+							 (and definition (car definition)))
+						   found))
+				       (set! count (+ count 1))
+				       (if (>= count 500) (enough #f))))))))
+		       places)))))
+	    (append (current-file-sources)
+		    (append-map (lambda (library) (map cdr (library-sources library)))
+				(active-libraries))))))
+       (reverse! found)))
+   '()))
+
+(define (enclosing-definition definitions i) ;(name start end), or #f
+  (find (lambda (d) (and (<= (cadr d) i) (< i (caddr d)))) definitions))
+
+(define (defining-place? places definition i) ;the first in its definition
+  (let ((first (find (lambda (place) (>= (car place) (cadr definition))) places)))
+    (and first (= (car first) i))))
+
+;;; ((index . operator?) ...): where TARGET is a whole name in TEXT,
+;;; outside strings, characters and comments.
+(define (name-places text target)
+  (let ((n (string-length text))
+	(m (string-length target))
+	(places '()))
+    (define (delimiter? c)
+      (or (char-whitespace? c)
+	  (memv c '(#\( #\) #\[ #\] #\" #\; #\' #\` #\,))))
+    (define (atom-end i)
+      (if (and (< i n) (not (delimiter? (string-ref text i))))
+	  (atom-end (+ i 1))
+	  i))
+    (define (operator? i)		;after an open parenthesis
+      (let back ((j (- i 1)))
+	(and (>= j 0)
+	     (let ((c (string-ref text j)))
+	       (cond ((char-whitespace? c) (back (- j 1)))
+		     (else (or (char=? c #\() (char=? c #\[))))))))
+    (let loop ((i 0))
+      (if (< i n)
+	  (let ((c (string-ref text i)))
+	    (cond ((char=? c #\;)
+		   (let ((nl (string-search-forward "\n" text i)))
+		     (if nl (loop (+ nl 1)))))
+		  ((char=? c #\")
+		   (loop (let skip ((j (+ i 1)))
+			   (cond ((>= j n) n)
+				 ((char=? (string-ref text j) #\\) (skip (+ j 2)))
+				 ((char=? (string-ref text j) #\") (+ j 1))
+				 (else (skip (+ j 1)))))))
+		  ((and (char=? c #\#) (< (+ i 1) n) (char=? (string-ref text (+ i 1)) #\|))
+		   (loop (let skip ((j (+ i 2)) (depth 1))
+			   (cond ((>= (+ j 1) n) n)
+				 ((and (char=? (string-ref text j) #\|)
+				       (char=? (string-ref text (+ j 1)) #\#))
+				  (if (= depth 1) (+ j 2) (skip (+ j 2) (- depth 1))))
+				 ((and (char=? (string-ref text j) #\#)
+				       (char=? (string-ref text (+ j 1)) #\|))
+				  (skip (+ j 2) (+ depth 1)))
+				 (else (skip (+ j 1) depth))))))
+		  ((and (char=? c #\#) (< (+ i 1) n) (char=? (string-ref text (+ i 1)) #\\))
+		   (loop (atom-end (min n (+ i 3)))))
+		  ((delimiter? c) (loop (+ i 1)))
+		  (else
+		   (let ((j (atom-end i)))
+		     (if (and (= (- j i) m)
+			      (string=? (substring text i j) target))
+			 (set! places (cons (cons i (operator? i)) places)))
+		     (loop j)))))))
+    (reverse! places)))
+
 ;;;; Completions and apropos
 
 (define (environment-chain env)
@@ -1080,4 +1190,5 @@
 
 (define ide-exports
   '(ide-definitions ide-source-text ide-arglist ide-documentation
-    ide-completions ide-apropos ide-frame-location ide-note-file!))
+    ide-completions ide-apropos ide-frame-location ide-note-file!
+    ide-references))
