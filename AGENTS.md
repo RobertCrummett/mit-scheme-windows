@@ -29,6 +29,10 @@ Things that are not obvious:
   Emacs can read, a :return for every request); tests/editors/editors.py
   is a SLIME stand-in. The line editor stays off on pipes, with --emacs,
   TERM=dumb or emacs, and INSIDE_EMACS=...,comint (src/repl/line-edit.scm).
+  --lsp is the language server, src/repl/lsp.scm (JSON-RPC, documents,
+  requests) with src/repl/ide-check.scm (its own reader and a static
+  check: no code of the file runs); tests/editors/lsp.py is an LSP client.
+  Both files are the same in the macOS port, but for the end of lsp.scm.
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix

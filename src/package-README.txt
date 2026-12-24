@@ -157,6 +157,24 @@ mit-scheme -emacs), Geiser (geiser-mit), cmuscheme, and Neovim's Conjure
 (its Scheme client) work too, and vim-slime sends to Scheme in a
 terminal pane.
 
+mechanics --lsp (or mit-scheme --lsp) is a language server, for Neovim
+and other editors that speak LSP.  It reads the files and never runs
+them; it shows reader errors, names that are not defined and calls with
+the wrong number of arguments, and offers completion, hover, signature
+help, go to definition (into scmutils' and the runtime's sources too),
+symbols, references, rename and indentation.  In Neovim 0.11 or later,
+in init.lua (%LOCALAPPDATA%\nvim\init.lua):
+
+  vim.lsp.config('mechanics', {
+    cmd = { 'mechanics', '--lsp' },
+    filetypes = { 'scheme' },
+    root_markers = { '.git' },
+  })
+  vim.lsp.enable('mechanics')
+
+The copies of scmutils' and the runtime's sources that go to definition
+opens are read-only, in %LOCALAPPDATA%\MIT-Scheme\sources.
+
 
 Your own files
 --------------
