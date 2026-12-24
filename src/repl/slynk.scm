@@ -36,8 +36,6 @@
 ;;;
 ;;; Definitions (M-.), arglists, documentation and completion come from
 ;;; src/repl/ide.scm (ide-definitions and the rest, global in both bands).
-;;; What depends on the system (the socket, the port file, the process)
-;;; is in the last section.
 
 (declare (usual-integrations))
 
@@ -88,6 +86,50 @@
 
 ;;;; Serving a connection
 
+;;; (start-slynk): the first free port from 4005; (start-slynk N): port
+;;; N; (start-slynk FILE): the first free port from 4005, written in FILE;
+;;; (start-slynk FILE N): port N, written in FILE.  It serves one
+;;; connection, then returns to the console's REPL.
+(define (start-slynk #!optional port number)
+  (let* ((file (and (not (default-object? port)) (string? port) port))
+	 (number
+	  (cond ((exact-nonnegative-integer? port) port)
+		((and (not (default-object? number))
+		      (exact-nonnegative-integer? number))
+		 number)
+		(else #f)))
+	 (number&socket
+	  (if number
+	      (cons number
+		    (open-tcp-server-socket number (host-address-loopback)))
+	      (slynk-free-port 4005)))
+	 (number (car number&socket))
+	 (socket (cdr number&socket)))
+    (dynamic-wind
+     (lambda () unspecific)
+     (lambda ()
+       (if file
+	   (call-with-output-file file
+	     (lambda (p) (write number p))))
+       (let ((port (notification-output-port)))
+	 (fresh-line port)
+	 (write-string ";Slynk on 127.0.0.1 port " port)
+	 (write number port)
+	 (if (not file)
+	     (write-string " (M-x sly-connect in Emacs)" port))
+	 (newline port))
+       (slynk-serve (tcp-server-binary-connection-accept socket #t #f)))
+     (lambda ()
+       (close-tcp-server-socket socket)))))
+
+(define (slynk-free-port number)
+  (let ((socket (ignore-errors
+		 (lambda ()
+		   (open-tcp-server-socket number (host-address-loopback))))))
+    (cond ((not (condition? socket)) (cons number socket))
+	  ((< number 4100) (slynk-free-port (+ number 1)))
+	  (else (error "No free port from 4005 to 4100.")))))
+
 (define (slynk-serve socket)
   (set! slynk-socket socket)
   (set! slynk-connected? #t)
@@ -107,6 +149,8 @@
    (lambda ()
      (with-simple-restart 'disconnect "Close SLY's connection."
        (lambda ()
+	 ;; ^G at the console (Ctrl-C on Windows) enters the debugger;
+	 ;; Emacs's C-c C-c comes on the connection, as :emacs-interrupt.
 	 (with-keyboard-interrupt-handler
 	  (lambda ()
 	    (parameterize ((current-output-port slynk-output-port)
@@ -830,17 +874,17 @@
 
 (define (slynk:connection-info)
   (let ((env (slynk-buffer-env)))
-    `(:pid ,(slynk-pid)
+    `(:pid ,((make-primitive-procedure 'current-pid 0))
       :style :sigio
       :encoding (:coding-systems ("utf-8-unix" "iso-latin-1-unix"))
       :lisp-implementation
       (:type "MIT/GNU Scheme"
        :name ,(if (slynk-scmutils?) "mechanics" "mit-scheme")
        :version ,(get-subsystem-version-string "release")
-       :program ,(slynk-program))
-      :machine (:instance ,(slynk-machine-instance)
-		:type ,(slynk-machine-type)
-		:version ,(slynk-machine-version))
+       :program ,((make-primitive-procedure 'scheme-program-name 0)))
+      :machine (:instance ,(machine-name)
+		:type ,(cpu-architecture)
+		:version ,(os-version))
       :features ()
       :modules ,slynk-modules
       :package (:name ,(slynk-env-name env) :prompt ,(slynk-env-nickname env))
@@ -1375,71 +1419,3 @@
 
 (define (common-lisp:identity object) object)
 (define cl:identity common-lisp:identity)
-
-;;;; The system: listening, the port file, the process
-
-;;; Plain MIT Scheme, the same on Windows and macOS: TCP on 127.0.0.1,
-;;; SLY's port file (a name it gives, in its temporary folder) and the
-;;; console's interrupt key, which swank.scm's with-keyboard-interrupt-
-;;; handler takes (^G, which Ctrl-C is on Windows) for the debugger.
-;;; Emacs's interrupt, C-c C-c, comes on the connection (:style :sigio):
-;;; no signal is sent to the process.
-
-;;; (start-slynk): the first free port from 4005; (start-slynk N): port
-;;; N; (start-slynk FILE): the first free port from 4005, written in FILE;
-;;; (start-slynk FILE N): port N, written in FILE.  It serves one
-;;; connection, then returns to the console's REPL.
-(define (start-slynk #!optional port number)
-  (let* ((file (and (not (default-object? port)) (string? port) port))
-	 (number
-	  (cond ((exact-nonnegative-integer? port) port)
-		((and (not (default-object? number))
-		      (exact-nonnegative-integer? number))
-		 number)
-		(else #f)))
-	 (number&socket
-	  (if number
-	      (cons number
-		    (open-tcp-server-socket number (host-address-loopback)))
-	      (slynk-free-port 4005)))
-	 (number (car number&socket))
-	 (socket (cdr number&socket)))
-    (dynamic-wind
-     (lambda () unspecific)
-     (lambda ()
-       (if file
-	   (call-with-output-file file
-	     (lambda (p) (write number p))))
-       (let ((port (notification-output-port)))
-	 (fresh-line port)
-	 (write-string ";Slynk on 127.0.0.1 port " port)
-	 (write number port)
-	 (if (not file)
-	     (write-string " (M-x sly-connect in Emacs)" port))
-	 (newline port))
-       (slynk-serve (tcp-server-binary-connection-accept socket #t #f)))
-     (lambda ()
-       (close-tcp-server-socket socket)))))
-
-(define (slynk-free-port number)
-  (let ((socket (ignore-errors
-		 (lambda ()
-		   (open-tcp-server-socket number (host-address-loopback))))))
-    (cond ((not (condition? socket)) (cons number socket))
-	  ((< number 4100) (slynk-free-port (+ number 1)))
-	  (else (error "No free port from 4005 to 4100.")))))
-
-(define (slynk-pid)
-  ((make-primitive-procedure 'current-pid 0)))
-
-(define (slynk-program)			;the executable's file name
-  ((make-primitive-procedure 'scheme-program-name 0)))
-
-(define (slynk-machine-instance)
-  (machine-name))
-
-(define (slynk-machine-type)
-  (cpu-architecture))
-
-(define (slynk-machine-version)
-  (os-version))
