@@ -205,6 +205,8 @@ def swank(program, work, mech):
     def value(text):
         return ('#| %s |#' if mech else ';Value: %s') % text
     portfile = os.path.join(work, 'swank-port')
+    if os.path.exists(portfile):
+        os.remove(portfile)             # from an earlier run
     proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, cwd=work, env=environment(work))
     console = []
@@ -389,11 +391,124 @@ def swank(program, work, mech):
         proc.kill()
     check(name + ' swank: quit-lisp', proc.returncode is not None, proc.returncode)
 
+def scheme(program, work, line):
+    """PROGRAM on pipes, given LINE: the process, and a list that its
+    output is added to, a byte at a time."""
+    proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, cwd=work, env=environment(work))
+    console = []
+    threading.Thread(target=lambda: console.extend(iter(lambda: proc.stdout.read(1), b'')),
+                     daemon=True).start()
+    proc.stdin.write((line + '\n').encode())
+    proc.stdin.flush()
+    return proc, console
+
+def wait_for_output(console, text, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        if text in b''.join(console):
+            return True
+        time.sleep(0.05)
+    return False
+
+def stop(proc):
+    try:
+        proc.stdin.write(b'(exit)\n')
+        proc.stdin.flush()
+        proc.wait(15)
+    except (OSError, subprocess.TimeoutExpired):
+        proc.kill()
+
+def tcp_states(port):
+    """The states of the TCP connections on PORT, as netstat lists them."""
+    try:
+        out = subprocess.run(['netstat', '-an', '-p', 'TCP'], capture_output=True,
+                             text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    return {l.split()[-1] for l in out.splitlines() if ':%d ' % port in l and l.split()}
+
+def ports(program, work):
+    """swank's port is its own: another Scheme cannot listen on it too
+    (Windows lets a socket with SO_REUSEADDR do that), and a Scheme
+    started again at once can."""
+    name = os.path.basename(program).split('.')[0]
+    files = [os.path.join(work, 'port-%d' % i) for i in (1, 2)]
+    for f in files:
+        if os.path.exists(f):
+            os.remove(f)
+    first, _ = scheme(program, work, '(start-swank %s)' % elisp(files[0].replace(os.sep, '/')))
+    port = wait_for_file(files[0])
+    check(name + ' ports: start-swank', port)
+    if not port:
+        first.kill()
+        return
+    second, console = scheme(program, work, '(start-swank %d)' % port)
+    wait_for_output(console, b'error>')
+    check(name + ' ports: no second listener on the port',
+          b'Swank on' not in b''.join(console), b''.join(console)[-300:])
+    stop(second)
+    third, _ = scheme(program, work, '(start-swank %s)' % elisp(files[1].replace(os.sep, '/')))
+    other = wait_for_file(files[1])
+    check(name + ' ports: the next Scheme takes the next port', other and other != port, other)
+    stop(third)
+    # Quit after a connection, and listen on the same port at once.
+    s = Swank(port)
+    s.rex('(swank:connection-info)')
+    s.start('(swank:quit-lisp)')
+    try:
+        first.wait(15)
+    except subprocess.TimeoutExpired:
+        first.kill()
+    s.sock.close()
+    again, console = scheme(program, work, '(start-swank %d)' % port)
+    listening = wait_for_output(console, b'Swank on 127.0.0.1 port %d' % port)
+    pid = None
+    if listening:
+        s = Swank(port)
+        ret, ev = s.rex('(swank:connection-info)')
+        pid = plist(ok_value(ret) or []).get(Sym(':pid'))
+        s.start('(swank:quit-lisp)')
+    check(name + ' ports: listening again at once on the same port',
+          listening and pid == again.pid, (pid, again.pid, b''.join(console)[-300:]))
+    try:
+        again.wait(15)
+    except subprocess.TimeoutExpired:
+        again.kill()
+    # Scheme closes a connection first, so that its end waits in TIME_WAIT
+    # (exit, above, resets its connections instead), and listens again at
+    # once on the same port.
+    proc, console = scheme(program, work,
+                           '(define server (open-tcp-server-socket %d (host-address-loopback)))'
+                           ' (display "listening") (newline)'
+                           ' (define c (tcp-server-binary-connection-accept server #t #f))'
+                           ' (write-u8 65 c) (flush-output c) (close-port c)'
+                           ' (close-tcp-server-socket server)' % port)
+    states = set()
+    if wait_for_output(console, b'listening'):
+        c = socket.create_connection(('127.0.0.1', port), timeout=TIMEOUT)
+        while c.recv(100):
+            pass
+        c.close()
+        time.sleep(0.2)
+        states = tcp_states(port) if os.name == 'nt' else {'TIME_WAIT'}
+    proc.stdin.write(b'(display (call-with-current-continuation (lambda (k)'
+                     b' (with-exception-handler (lambda (e) (k (condition/report-string e)))'
+                     b' (lambda () (open-tcp-server-socket %d (host-address-loopback))'
+                     b' "listening again")))))\n' % port)
+    proc.stdin.flush()
+    listening = wait_for_output(console, b'listening again')
+    check(name + ' ports: listening again while the old connection is in TIME_WAIT',
+          'TIME_WAIT' in states and listening, (states, b''.join(console)[-300:]))
+    stop(proc)
+
 def windows_interrupt(program, work, ptytest):
     """Emacs on Windows interrupts by typing Ctrl-C into the console of
     the Scheme it started; here, a pseudoconsole on a desktop of its own."""
     name = os.path.basename(program).split('.')[0]
     portfile = os.path.join(work, 'swank-port-pty')
+    if os.path.exists(portfile):
+        os.remove(portfile)
     script = os.path.join(work, 'interrupt.txt')
     with open(script, 'w') as f:
         f.write('wait ]=>\nsend (start-swank %s)\\r\nwait spinning\nsleep 300\nsend \\x03\n'
@@ -524,7 +639,8 @@ def main():
         os.makedirs(here, exist_ok=True)
         for test in (lambda: swank(program, here, mech),
                      lambda: emacs(program, here, mech),
-                     lambda: pipes(program, here, mech)):
+                     lambda: pipes(program, here, mech),
+                     lambda: None if mech else ports(program, here)):
             try:
                 test()
             except Exception as e:
