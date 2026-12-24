@@ -952,13 +952,6 @@ USA.
 	 (ide 'ide-arglist (string->symbol name) (pstring->env pstring))))
       'nil))
 
-(define (carefully-pa o)
-  (cond ((arity-dispatched-procedure? o)
-	 ;; MIT Scheme crashes for (pa /)
-	 (display "arity-dispatched-procedure"))
-	((procedure? o) (pa o))
-	(else (error "Not a procedure"))))
-
 (define (swank:connection-info socket)
   socket
   (let ((env (buffer-env)))
@@ -1047,45 +1040,6 @@ USA.
   packages
   '())
 
-(define swank-extra-documentation
-  '((let bindings . body)
-    (let* bindings . body)
-    (letrec bindings . body)
-    (receive bindings expression . body)
-    (define name . body)
-    (quote expression)
-    (quasiquote expression)
-    (unquote expression)
-    (unquote-splicing expression)
-    (if test then else)
-    (set! name value)))
-
-(define (procedure-parameters symbol env)
-  (let ((arglist (ide 'ide-arglist symbol env)))
-    (or (and arglist (ignore-errors* (lambda () (read-from-string arglist))))
-	(procedure-parameters-1 symbol env))))
-
-(define (procedure-parameters-1 symbol env)
-  (let ((type (environment-reference-type env symbol)))
-    (let ((ans (if (eq? type 'normal)
-		   (let ((binding (environment-lookup env symbol)))
-		     ;; pa writes the parameters, or (when the code has no
-		     ;; debugging information, as scmutils') a sentence.
-		     (and (procedure? binding)
-			  (let ((text
-				 (string-trim
-				  (call-with-output-string
-				    (lambda (port)
-				      (parameterize ((current-output-port port))
-					(pa binding)))))))
-			    (and (string-prefix? "(" text)
-				 (cons symbol (read-from-string text))))))
-		   (let ((extra (assq symbol swank-extra-documentation)))
-		     (if extra
-			 extra
-			 #f)))))
-      ans)))
-
 (define (find-string-before-swank-cursor-marker expr)
   (if (list? expr)
       (if (member 'swank::%cursor-marker% expr)
@@ -1114,16 +1068,6 @@ USA.
 		      (else ':not-available))
 		't))
 	(list ':not-available 't))))
-
-(define (arity-text arity)
-  (let ((low (procedure-arity-min arity))
-	(high (procedure-arity-max arity)))
-    (define (arguments n)
-      (string-append (number->string n)
-		     (if (= n 1) " argument" " arguments")))
-    (cond ((not high) (string-append "at least " (arguments low)))
-	  ((= low high) (arguments low))
-	  (else (string-append (number->string low) " to " (arguments high))))))
 
 (define (swank:quit-lisp socket)
   socket
@@ -1509,20 +1453,6 @@ swank:xref
   socket
   (let ((strings (or (ide 'ide-completions string (pstring->env pstring)) '())))
     (list strings (longest-common-prefix strings))))
-
-(define (all-completions prefix environment)
-  (let ((prefix
-	 (if (get-param:reader-fold-case?)
-	     (string-downcase prefix)
-	     prefix))
-	(completions '()))
-    (for-each-interned-symbol
-     (lambda (symbol)
-       (if (and (string-prefix? prefix (symbol->string symbol))
-		(environment-bound? environment symbol))
-	   (set! completions (cons (symbol->string symbol) completions)))
-       unspecific))
-    completions))
 
 ;;; Completions by prefix, as SLIME's fuzzy completion takes them:
 ;;; (COMPLETION SCORE CHUNKS FLAGS).
