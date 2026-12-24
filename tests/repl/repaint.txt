@@ -1,0 +1,37 @@
+# A colour scheme loaded at the prompt also repaints what is on the
+# screen: earlier prompts, input, values and notes, and nothing else.
+wait ]=>
+send (string-append "one" "two")\r
+wait ;Value
+send (define (sq x)\n
+wait sq
+sleep 100
+send (* x x))\r
+wait ;Value
+send (begin (run-shell-command "echo from-cmd") (write-string "caf\xc3\xa9 \xcf\x86\xcc\x87 end") 5)\r
+wait ;Value
+send (make-string 130 #\\w)\r
+wait ;Value
+send (write-string (list->string (list #\\escape #\\[ #\\3 #\\5 #\\m #\\o #\\w #\\n #\\escape #\\[ #\\m #\\!)))\r
+wait ;Unspecified
+send (car 5)\r
+wait correct type
+send (load "theme.scm")\r
+wait done
+wait ]=>
+send (string-append "x" "y")\r
+wait ;Value
+send (exit)\r
+#= \n{36}1 \]=> {}\({4}string-append({} | ){31}"one"({} {31}| )"two"{}\)\n(\n)?{34};Value:({} | ){32}"onetwo"
+#= \n{36}1 \]=> {}\({1;34}define{} \({4}sq({} | )x\)\n
+#= \({4}\*({} | )x x\)\)\n{34};Value:({} | ){32}sq
+#= \nfrom-cmd\n
+#= \ncafé φ̇ end\n
+#= {32}"w+({})?\n({32})?w+"
+#= {35}own({})?!
+#= {1;31};The object 5
+#= {34};Loading "theme.scm"
+#= \({4}string-append({} | ){31}"x"
+#! {1;35}
+#! {33}"|{32}"one"
+#! \({1}car

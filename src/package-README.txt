@@ -98,9 +98,10 @@ which is read again whenever it changes; for example:
   (float-digits 6)     ; values like 3.14159 instead of 3.141592653589793
   (math-display #t)    ; in mechanics, values laid out as mathematics
   (unicode-math #f)    ; mathematics in ASCII: phi, not the Greek letter
-  (style 'string '("#ff8800")) ; any colour, in hexadecimal
   (style 'procedure '(bright-cyan)) ; procedures' names, instead of bold
+  (style 'string '("#ff8800")) ; any colour, in hexadecimal
   (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
+  (scrollback #f)      ; new styles leave the lines above the screen alone
 
 The same can be tried at the prompt, for the session, with line-editor
 and the setting's name; (line-editor 'styles) shows every style in its
@@ -108,6 +109,13 @@ colours:
 
   (line-editor 'style 'procedure '(bright-cyan))
   (line-editor 'unicode-math #f)
+
+The whole session is shown again in the new styles, so a file of such
+lines is a colour scheme, for (load "my-colours.scm") at any time.  Once
+some of the session has scrolled off the top, or the window has been
+resized, that means erasing what the terminal has and writing it again: of
+what was there before Scheme started, only the last screenful is kept.  (scrollback #f) never erases:
+only what is still on the screen changes.
 
 A style's words are colours and bold, dim, italic, underline and reverse.
 A colour is one of the terminal's own (black red green yellow blue magenta

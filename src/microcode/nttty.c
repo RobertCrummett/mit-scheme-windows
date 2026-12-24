@@ -103,6 +103,12 @@ OS_tty_command_clear (void)
   return (command);
 }
 
+char *
+OS_tty_read_screen (unsigned int * column)
+{
+  return (NT_console_read_screen (column));
+}
+
 void
 NT_initialize_tty (void)
 {

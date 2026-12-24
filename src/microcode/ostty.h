@@ -37,6 +37,7 @@ extern unsigned int OS_tty_x_size (void);
 extern unsigned int OS_tty_y_size (void);
 extern const char * OS_tty_command_beep (void);
 extern const char * OS_tty_command_clear (void);
+extern char * OS_tty_read_screen (unsigned int *);
 extern cc_t OS_tty_next_interrupt_char (void);
 extern cc_t OS_tty_map_interrupt_char (cc_t);
 

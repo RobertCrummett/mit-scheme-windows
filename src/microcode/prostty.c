@@ -83,6 +83,31 @@ DEFINE_PRIMITIVE ("TTY-COMMAND-CLEAR", Prim_tty_command_clear, 0, 0,
   PRIMITIVE_RETURN (char_pointer_to_string (OS_tty_command_clear ()));
 }
 
+DEFINE_PRIMITIVE ("TTY-READ-SCREEN", Prim_tty_read_screen, 0, 0,
+  "Return what the display shows as far as the cursor: a pair of the\n\
+cursor's column and a string of the rows' text, separated by newlines.\n\
+#F if it cannot be read.")
+{
+  PRIMITIVE_HEADER (0);
+  {
+    unsigned int column;
+    char * text = (OS_tty_read_screen (&column));
+    SCHEME_OBJECT string;
+    uintptr_t n_words;
+    if (text == 0)
+      PRIMITIVE_RETURN (SHARP_F);
+    n_words = ((STRING_LENGTH_TO_GC_LENGTH (strlen (text))) + 4);
+    if (GC_NEEDED_P (n_words))
+      {
+	free (text);
+	Primitive_GC (n_words);	/* and start again */
+      }
+    string = (char_pointer_to_string (text));
+    free (text);
+    PRIMITIVE_RETURN (cons ((ULONG_TO_FIXNUM (column)), string));
+  }
+}
+
 DEFINE_PRIMITIVE ("TTY-NEXT-INTERRUPT-CHAR", Prim_tty_next_interrupt_char, 0, 0,
   "Return the next interrupt character in the console input buffer.\n\
 The character is returned as an unsigned integer.")

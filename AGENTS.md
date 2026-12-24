@@ -4,7 +4,7 @@ Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
 
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
     .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
-    .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 5 s)
+    .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 10 s)
     .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
     .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
     .\build.cmd msvc package          the zip
@@ -14,11 +14,12 @@ CMakeLists.txt). Logs of every Scheme step: build\<toolchain>\logs.
 
 Layout: `src/microcode/` (C), `src/runtime/` (Scheme runtime),
 `src/repl/` (line editor: `line-edit.scm`; `names.scm` finds what each
-name is, `styles.scm` how a style looks), `src/scmutils/` (vendored; `windows.scm` is
-ours), `src/bands/` (the Scheme steps that make the bands), `cmake/`
-(the build's CMake scripts), `tests/`, `tools/`. Output: `build\<tc>\bin\mit-scheme.exe` and
-`mechanics.exe`; `build\<tc>\lib` is the library that is built into the
-exe.
+name is, `styles.scm` how a style looks, `screen.scm` records the session
+and repaints it), `src/scmutils/` (vendored; `windows.scm` is ours),
+`src/bands/` (the Scheme steps that make the bands), `cmake/` (the
+build's CMake scripts), `tests/`, `tools/`. Output:
+`build\<tc>\bin\mit-scheme.exe` and `mechanics.exe`; `build\<tc>\lib`
+is the library that is built into the exe.
 
 Things that are not obvious:
 
@@ -78,6 +79,15 @@ Things that are not obvious:
   the syntaxer's packages. mechanics-band.scm has it learn from scmutils'
   sources which procedures return procedures (a few seconds of the build).
   tests\smoke\names.scm holds the cases, marked `{p:car}`.
+- **Repainting** (src/repl/screen.scm): console output is recorded with the
+  names of its styles, never their escape sequences, so write in a style
+  with `with-style`, and what is not text (cursor moves) with
+  `write-unrecorded`. When styles change and all of the session is on the
+  screen, that is read back (`tty-read-screen`) and only rows that show a
+  recorded row's exact text are written again; else the terminal's screen
+  and scrollback are erased and the record replayed. Neither may lose or
+  change a character, so everything that reaches the console must be
+  recorded.
 - **Unicode mathematics** (display/exdisplay.scm) is drawn on a console;
   files and pipes get upstream's ASCII. That file is compiled with the
   reader folding case, so names with capitals are written as strings.

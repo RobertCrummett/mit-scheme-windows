@@ -45,7 +45,8 @@
 ;;; alone.
 ;;; (line-editor #f) turns it off for the session, (line-editor #t) on;
 ;;; (line-editor 'style 'procedure '(cyan)) changes a setting for the
-;;; session, and (line-editor 'styles) shows the styles.
+;;; session, and (line-editor 'styles) shows the styles.  When styles
+;;; change, the session is shown again in the new ones (screen.scm).
 
 (declare (usual-integrations))
 
@@ -56,6 +57,7 @@
 (define pending-ready? #f)		;#t: the form before them returned
 (define base-port-type #f)
 (define editor-port-type #f)
+(define base-error-port-type #f)	;#f: standard error is not a terminal
 
 (define trace-file #f)			;MITSCHEME_REPL_TRACE, read by install!
 
@@ -94,7 +96,8 @@
 	 (channel-type=terminal? out)
 	 (not (and term (string=? term "dumb"))))))
 
-(define (line-editor:install!)		;#t if the editor is (now) on
+;; #t if the editor is (now) on.  STARTING?: Scheme is starting.
+(define (line-editor:install! #!optional starting?)
   (let ((port the-console-port))
     (set! trace-file (env-value "MITSCHEME_REPL_TRACE"))
     (cond
@@ -108,17 +111,29 @@
 	     (not (env-flag? "MITSCHEME_PLAIN_REPL")))
 	(begin
 	  (set! base-port-type (textual-port-type port))
-	  (set! base-clear (textual-port-operation port 'clear))
 	  (set! editor-port-type
 		(make-textual-port-type
 		 `((prompt-for-command-expression
 		    ,editor/prompt-for-command-expression)
 		   (clear ,editor/clear)
-		   (note-style ,editor/note-style))
+		   (note-style ,(lambda (port thunk) (with-style port 'note thunk)))
+		   ,@(recording-operations base-port-type)
+		   ,@(echo-recording-operations base-port-type))
 		 base-port-type))
+	  (reset-style!)
+	  (start-record! port
+			 (and (not (default-object? starting?)) starting?))
 	  (refresh-settings! port)
+	  (set! styles-changed? #f)	;nothing has been recorded yet
 	  (load-history!)
 	  (set-textual-port-type! the-console-port editor-port-type)
+	  (if (channel-type=terminal? (output-port-channel (console-error-port)))
+	      (begin
+		(set! base-error-port-type (textual-port-type (console-error-port)))
+		(set-textual-port-type! (console-error-port)
+		  (make-textual-port-type
+		   (recording-operations base-error-port-type)
+		   base-error-port-type))))
 	  (install-output-colors!)
 	  #t))
      (else #f))))
@@ -131,7 +146,12 @@
 	(set! settings-read-from #f)	;all applied again if it comes back
 	(if (eq? (textual-port-type the-console-port) editor-port-type)
 	    (set-textual-port-type! the-console-port base-port-type))
+	(if base-error-port-type
+	    (begin
+	      (set-textual-port-type! (console-error-port) base-error-port-type)
+	      (set! base-error-port-type #f)))
 	(set! editor-port-type #f)
+	(stop-record!)
 	(set! pending-forms '()))))
 
 (environment-define system-global-environment 'line-editor
@@ -145,23 +165,18 @@
 ;;; (clear) clears the screen and prints nothing: no ";No return value."
 ;;; (or ";Unspecified return value") for it, and no blank line above the
 ;;; next prompt.
-(define base-clear #f)
 (define screen-cleared? #f)		;by (clear), in this evaluation
 (define prompt-at-top? #f)		;the next prompt goes on the top line
 
-;;; The microcode's clear scrolls the screen's lines into the terminal's
-;;; scrollback, as far as the cursor: output still in the port's buffer
-;;; must be out first.
 (define (editor/clear port)
-  (flush-output port)
-  (if base-clear (base-clear port))
+  (clear-screen! port)
   (set! screen-cleared? #t))
 
 ;;; When a band starts: decide again, for this terminal and these
 ;;; settings, even if the band was saved with the editor on.
 (define (line-editor:restart!)
   (line-editor:uninstall!)
-  (line-editor:install!))
+  (line-editor:install! #t))
 
 ;;;; The prompt operation
 
@@ -172,7 +187,8 @@
 	     (string-append (number->string level) " " (cdr prompt))
 	     prompt)))
     (refresh-settings! port)
-    (set! current-style #f)		;in case a report was cut short
+    (reset-style!)			;in case a report was cut short
+    (repaint! port)
     (or (next-pending-datum)
 	(let ((text (edit-line/safe port prompt)))
 	  (cond ((eof-object? text) text)
@@ -380,10 +396,10 @@
 ;;; by MITSCHEME_REPL_SETTINGS) is evaluated in an environment of its own that
 ;;; has the procedures `colors', `style', `keywords', `indent-body',
 ;;; `history-size', `error-levels', `show-time', `float-digits',
-;;; `math-display', `unicode-math' and `color-depth'.  It is read when the
-;;; editor starts, and again before a prompt whenever it has changed.  If
-;;; it signals an error, that is reported in one line and the defaults are
-;;; used until it is fixed.
+;;; `math-display', `unicode-math', `color-depth' and `scrollback'.  It is
+;;; read when the editor starts, and again before a prompt whenever it has
+;;; changed.  If it signals an error, that is reported in one line and the
+;;; defaults are used until it is fixed.
 
 (define default-styles
   '((prompt bold magenta)
@@ -404,9 +420,9 @@
 ;; (Grey is bright-black: Windows' console shows no dim.)
 
 ;; The settings in force, set by apply-settings! (the defaults are in
-;; default-settings).
+;; default-settings; the styles in force are in screen.scm).
 (define colors? #t)
-(define style-codes '())		;((style-name . escape-sequence) ...)
+(define scrollback? #t)		;repaint what has scrolled away too
 (define extra-keywords '())		;strings
 (define extra-body-forms '())		;strings
 (define history-max 2000)
@@ -414,14 +430,11 @@
 (define show-time-ms 2000)		;report evaluations this long, or #f
 (define float-digits #f)		;significant digits of values, or #f
 
-(define (style-code name)		;#f: NAME shows as plain text
-  (let ((entry (assq name style-codes)))
-    (and entry (cdr entry))))
-
 (define (default-settings)
   (list (cons 'colors #t)
 	(cons 'styles default-styles)
 	(cons 'color-depth 'auto)
+	(cons 'scrollback #t)
 	(cons 'keywords '())
 	(cons 'indent-body '())
 	(cons 'history-size 2000)
@@ -438,12 +451,13 @@
       (if (eq? depth 'auto) (terminal-color-depth) depth)))
   (set! colors? (and (get 'colors) (not (env-value "NO_COLOR"))))
   ;; Without colours only the parenthesis match (reverse video) is kept.
-  (set! style-codes
-	(filter-map (lambda (entry)
-		      (and (or colors? (eq? (car entry) 'paren-match))
-			   (let ((code (style-words->sgr (cdr entry) depth)))
-			     (and code (cons (car entry) code)))))
-		    (get 'styles)))
+  (set-styles!
+   (filter-map (lambda (entry)
+		 (and (or colors? (eq? (car entry) 'paren-match))
+		      (let ((code (style-words->sgr (cdr entry) depth)))
+			(and code (cons (car entry) code)))))
+	       (get 'styles)))
+  (set! scrollback? (get 'scrollback))
   (set! extra-keywords (get 'keywords))
   (set! extra-body-forms (get 'indent-body))
   (set! history-max (get 'history-size))
@@ -503,6 +517,7 @@
       (lambda names
 	(put! 'indent-body (append (get 'indent-body) (map name->string names)))))
     (setting! 'colors boolean? "#t or #f")
+    (setting! 'scrollback boolean? "#t or #f")
     (setting! 'color-depth (lambda (x) (memv x '(auto 4 8 24)))
 	      "'auto, 24, 8 or 4 (bits)")
     (setting! 'error-levels boolean? "#t or #f")
@@ -549,8 +564,8 @@
     (use-settings! s)))
 
 (define setting-names
-  '(style colors color-depth keywords indent-body error-levels math-display unicode-math
-    history-size show-time float-digits))
+  '(style colors color-depth scrollback keywords indent-body error-levels
+    math-display unicode-math history-size show-time float-digits))
 
 (define (use-settings! s)
   (set! settings s)
@@ -562,9 +577,8 @@
   (for-each
    (lambda (entry)
      (let ((name (car entry)))
-       (write-style port name)
-       (write-string (symbol->string name) port)
-       (write-style port #f)
+       (with-style port name
+	 (lambda () (write-string (symbol->string name) port)))
        (write-string (make-string (- 14 (string-length (symbol->string name)))
 				  #\space)
 		     port)
@@ -671,7 +685,7 @@
 		  (eq? environment styled-environment)))
 	(begin
 	  (set! styled-styles
-		(syntax-styles text environment (and (style-code 'definition) #t)))
+		(syntax-styles text environment #t))
 	  (set! styled-text text)
 	  (set! styled-environment environment)))
     styled-styles))
@@ -702,36 +716,6 @@
 ;;; which can take longer than the evaluation itself.
 
 (define rep-environment (->environment '(runtime rep)))
-(define port-previous
-  (environment-lookup (->environment '(runtime port)) 'textual-port-previous))
-(define set-port-previous!
-  (environment-lookup (->environment '(runtime port)) 'set-textual-port-previous!))
-
-(define current-style #f)		;the style write-style last chose
-
-(define (write-style port name)		;NAME's style from here on; #f: plain
-  (set! current-style name)
-  (write-escape port (or (and name (style-code name)) sgr-reset)))
-
-(define (write-escape port escape)
-  (let ((previous (port-previous port)))
-    (write-string escape port)
-    (set-port-previous! port previous)))
-
-;; The console port's note-style operation (with-note-style, in the
-;; runtime): what THUNK writes is in the note style, and then the style
-;; before it comes back (the value's, say, after ";Value:").
-(define (editor/note-style port thunk)
-  (let ((note (style-code 'note)))
-    (if note
-	(let ((outer current-style))
-	  (dynamic-wind
-	   (lambda () (write-escape port note))
-	   thunk
-	   (lambda ()
-	     (write-escape port (or (and outer (style-code outer)) sgr-reset)))))
-	(thunk))))
-
 (define saved-repl-write #f)
 (define saved-repl-message #f)
 (define saved-restarts-message #f)
@@ -766,10 +750,9 @@
 			  (and (null? (cdr vals))
 			       (undefined-value? (car vals)))))
 		 (set! prompt-at-top? #t))
-		((and (eq? port the-console-port) (style-code 'value))
-		 (dynamic-wind (lambda () (write-style port 'value))
-			       (lambda () (write-values vals s-expression repl))
-			       (lambda () (write-style port #f))))
+		((eq? port the-console-port)
+		 (with-style port 'value
+		   (lambda () (write-values vals s-expression repl))))
 		(else
 		 (write-values vals s-expression repl)))
 	  (write-time start port)))))
@@ -780,9 +763,10 @@
 	     (eq? port the-console-port))
 	(begin
 	  (fresh-line port)
-	  (if (style-code 'time) (write-style port 'time))
-	  (write-string (string-append ";Took " (duration-text elapsed)) port)
-	  (if (style-code 'time) (write-style port #f))))))
+	  (with-style port 'time
+	    (lambda ()
+	      (write-string (string-append ";Took " (duration-text elapsed))
+			    port)))))))
 
 ;; Values at the console, with float-digits significant digits if set.
 (define (write-values vals s-expression repl)
@@ -829,7 +813,7 @@
 	(cmdl-message/append
 	 (cmdl-message/active
 	  (lambda (port)
-	    (if (and (eq? port the-console-port) (style-code 'error))
+	    (if (eq? port the-console-port)
 		(write-style port 'error))))
 	 (if (stay-at-prompt? repl condition)
 	     (fluid-let ((repl:allow-restart-notifications? #f))
@@ -837,7 +821,7 @@
 	     (saved-repl-message repl message))
 	 (cmdl-message/active
 	  (lambda (port)
-	    (if (and (eq? port the-console-port) (style-code 'error))
+	    (if (eq? port the-console-port)
 		(write-style port #f)))))
 	(saved-repl-message repl message))))
 
@@ -850,8 +834,7 @@
   (cmdl-message/append
    (cmdl-message/active
     (lambda (port)
-      (if (and (eq? port the-console-port)
-	       (or (style-code 'error) (style-code 'restarts)))
+      (if (eq? port the-console-port)
 	  (write-style port 'restarts))))
    (saved-restarts-message condition)))
 
@@ -1024,7 +1007,7 @@
 	(done? #f))
 
     (define (out . strings)
-      (for-each (lambda (s) (write-string s port)) strings))
+      (write-unrecorded (apply string-append strings) port))
 
     (define (set-text! text point)
       (set! buf text)
@@ -1061,6 +1044,8 @@
 	     (hl (and show-match? (matching-open buf pt)))
 	     (styles (text-styles buf))
 	     (pieces '())
+	     (runs '())			;of the row: (style-name . string)
+	     (rows '())
 	     (row 0)
 	     (target-row 0)
 	     (target-col 0))
@@ -1073,10 +1058,9 @@
 		 (n (string-length d))
 		 (p (string-length prefix-text)))
 	    (define (style-at j)
-	      (let ((name (cond ((< j p) prefix-style)
-				((eqv? (+ s (- j p)) hl) 'paren-match)
-				(else (vector-ref styles (+ s (- j p)))))))
-		(and name (style-code name) name)))
+	      (cond ((< j p) prefix-style)
+		    ((eqv? (+ s (- j p)) hl) 'paren-match)
+		    (else (vector-ref styles (+ s (- j p))))))
 	    (if (and (<= s pt) (<= pt e))
 		(let ((c (+ p (- pt s))))
 		  (set! target-row (+ row (quotient c w)))
@@ -1093,10 +1077,13 @@
 				      (same (+ j 1))
 				      j))))
 			(if (not (eq? name current))
-			    (emit (if name (style-code name) sgr-reset)))
+			    (emit (style-escape name)))
 			(emit (substring d i j))
+			(set! runs (cons (cons name (substring d i j)) runs))
 			(run j name))
 		      (if current (emit sgr-reset))))
+		(set! rows (cons (reverse runs) rows))
+		(set! runs '())
 		(set! row (+ row 1))
 		(if (< (* (+ k 1) w) (+ n 1))
 		    (chunk (+ k 1)))))))
@@ -1125,9 +1112,9 @@
 		(if (< i n)
 		    (begin
 		      (emit "\r\n")
-		      (if (style-code 'hint) (emit (style-code 'hint)))
-		      (emit (substring text i (min n (+ i w))))
-		      (if (style-code 'hint) (emit sgr-reset))
+		      (emit (style-escape 'hint)
+			    (substring text i (min n (+ i w)))
+			    sgr-reset)
 		      (set! row (+ row 1))
 		      (chunk (+ i w)))))))
 	(let ((up (- row 1 target-row)))
@@ -1137,7 +1124,8 @@
 	(emit (esc "[?25h"))
 	(set! cursor-row target-row)
 	(set! region-rows row)
-	(write-string (apply string-append (reverse pieces)) port)
+	(out (apply string-append (reverse pieces)))
+	(set! drawn-rows (reverse rows))
 	(flush-output port)))
 
     ;; Leave the cursor on a fresh line below the region.
@@ -1145,6 +1133,9 @@
       (let ((down (- region-rows 1 cursor-row)))
 	(if (> down 0) (out (esc "[" (number->string down) "B")))
 	(out "\r\n")
+	(check-size! port)
+	(record-drawn-rows!)
+	(set-port-previous! port #\newline)
 	(set! cursor-row 0)
 	(set! region-rows 1)
 	(flush-output port)))
@@ -1258,6 +1249,8 @@
 		  ((eqv? last-key #\tab) (list-names! names))))))
 
     (define (list-names! names)
+      (define (show . strings)		;recorded, as output is
+	(write-string (apply string-append strings) port))
       (render! #f)
       (leave-region!)
       (let* ((shown (list-head names (min 300 (length names))))
@@ -1266,15 +1259,15 @@
 	(let loop ((names shown) (i 0))
 	  (if (pair? names)
 	      (begin
-		(if (and (> i 0) (= 0 (remainder i cols))) (out "\r\n"))
-		(out (if (null? (cdr names))
-			 (car names)
-			 (string-pad-right (car names) width)))
+		(if (and (> i 0) (= 0 (remainder i cols))) (show "\n"))
+		(show (if (null? (cdr names))
+			  (car names)
+			  (string-pad-right (car names) width)))
 		(loop (cdr names) (+ i 1)))))
 	(if (> (length names) (length shown))
-	    (out "\r\n... and " (number->string (- (length names) (length shown)))
+	    (show "\n... and " (number->string (- (length names) (length shown)))
 		 " more"))
-	(out "\r\n")))
+	(show "\n")))
 
     ;; -- parameter hints --
 

@@ -1,0 +1,14 @@
+# (line-editor 'colors #f) takes the colours off the screen too, and #t
+# puts them back.
+wait ]=>
+send (car '(1 2))\r
+wait ;Value
+send (line-editor 'colors #f)\r
+wait ]=>
+send (cdr '(3 4))\r
+wait ;Value
+send (exit)\r
+#> 1 ]=> (car '(1 2))
+#> ;Value: 1
+#= 1 \]=> \(cdr '\(3 4\)\)\n
+#! {[0-9]

@@ -4,6 +4,8 @@
 ;;; The editor (line-edit.scm) goes into an environment of its own,
 ;;; extending the package that can see the console port's internals, with
 ;;; - styles.scm: how text looks;
+;;; - screen.scm: records the session, and shows it again when the styles
+;;;   change;
 ;;; - names.scm: finds what the names in the input are.
 ;;; Only `line-editor' is added globally.  Whenever the band starts, the
 ;;; editor decides again whether to be on: only when the console's input
@@ -17,6 +19,7 @@
   (parameterize ((param:suppress-loading-message? #t))
     (let ((directory (directory-pathname (current-load-pathname))))
       (load (merge-pathnames "styles" directory) env)
+      (load (merge-pathnames "screen" directory) env)
       (load (merge-pathnames "line-edit" directory) env)
       (load (merge-pathnames "names" directory) env)))
   ;; For mechanics-band.scm, which teaches it scmutils' procedures.

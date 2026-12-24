@@ -10,13 +10,14 @@ send (line-editor 'nosuch 1)\r
 wait nosuch
 send (line-editor 'style 'procedure '(purplish))\r
 wait purplish
-send (line-editor 'colors #f)\r
+send (line-editor 'style 'procedure '(bright-red))\r
 wait ]=>
 send (cdr '(1 2))\r
 wait ;Value
 send (exit)\r
-#= \({4}car({} | ){36}'
-#= \n{4}procedure({})? +({})?\(underline\)\n
+#= \({91}car({} | ){36}'
+#= \n{91}procedure({})? +({})?\(underline\)\n
 #= ;Not a setting of the line editor \(styles, style,
 #= Unknown style word: purplish
-#= 1 \]=> \(cdr '\(1 2\)\)\n
+#= 1 \]=> {}\({91}cdr
+#! {4}

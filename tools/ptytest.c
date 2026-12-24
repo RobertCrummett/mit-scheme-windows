@@ -433,6 +433,7 @@ write_screen (void)
 		      int at = ((row * s_cols) + col);
 		      if (how == 0) blank ((s_cells + at), ((s_rows * s_cols) - at));
 		      else if (how == 1) blank (s_cells, (at + 1));
+		      else if (how == 3) s_back_length = 0;	/* the scrollback */
 		      else blank (s_cells, (s_rows * s_cols));
 		    }
 		    break;

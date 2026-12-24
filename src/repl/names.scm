@@ -8,8 +8,8 @@
 ;;; head of a list, `procedure' for a procedure anywhere, `quoted' in
 ;;; quoted data, and nothing for a variable or a name that is not defined.
 ;;; If DEFINITION? is true, a name where it is defined is told apart, for
-;;; the setting (style 'definition ...): `definition'.
-;;; Nothing in TEXT is evaluated.
+;;; the setting (style 'definition ...): `defined-procedure' or
+;;; `definition'.  Nothing in TEXT is evaluated.
 ;;;
 ;;; 1. The reader makes data of the text, however unfinished, painting
 ;;;    comments, strings and numbers.  Each name in the text becomes a
@@ -1512,11 +1512,13 @@
       (do ((i start (+ i 1))) ((>= i end)) (vector-set! styles i style)))
     (define (style meaning)
       (cond ((symbol? meaning) meaning)
-	    ((and (pair? meaning) definition?) 'definition)
 	    (else
-	     (let ((depth
-		    (type-depth (if (pair? meaning) (cdr meaning) meaning))))
-	       (and depth (> depth 0) 'procedure)))))
+	     (let* ((defined? (and (pair? meaning) definition?))
+		    (depth
+		     (type-depth (if (pair? meaning) (cdr meaning) meaning))))
+	       (if (and depth (> depth 0))
+		   (if defined? 'defined-procedure 'procedure)
+		   (and defined? 'definition))))))
     (with-analysis analysis
       (lambda ()
 	(let ((forms (read-text text paint!)))

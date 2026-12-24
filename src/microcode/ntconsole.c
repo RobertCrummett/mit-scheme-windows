@@ -582,6 +582,59 @@ NT_console_cursor (unsigned int * column, unsigned int * row)
     }
 }
 
+/* The text of the console window's rows as far as the cursor's, as
+   UTF-8, with a newline between two, and the cursor's column.  The
+   caller frees it.  0 if it cannot be read, or if the window has been
+   scrolled away from the cursor.  In a pseudoconsole (Windows Terminal,
+   WezTerm) this is the console host's own copy of the screen.  */
+char *
+NT_console_read_screen (unsigned int * column)
+{
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (! (out_console_p && (GetConsoleScreenBufferInfo (out_handle, (&info)))))
+    return (0);
+  {
+    COORD cursor = (info . dwCursorPosition);
+    SMALL_RECT window = (info . srWindow);
+    int columns = ((window . Right) - (window . Left) + 1);
+    int rows = ((cursor . Y) - (window . Top) + 1);
+    WCHAR * row;
+    char * text;
+    char * p;
+    int y;
+    if ((columns <= 0) || (rows <= 0) || ((cursor . Y) > (window . Bottom))
+	|| ((window . Left) != 0))
+      return (0);
+    row = (malloc (columns * (sizeof (WCHAR))));
+    /* A UTF-16 unit is at most three bytes of UTF-8.  */
+    text = (malloc ((((size_t) rows) * ((columns * 3) + 1)) + 1));
+    if ((row == 0) || (text == 0))
+      goto fail;
+    p = text;
+    for (y = 0; (y < rows); y += 1)
+      {
+	COORD start;
+	DWORD n;
+	(start . X) = 0;
+	(start . Y) = ((SHORT) ((window . Top) + y));
+	if (!ReadConsoleOutputCharacterW (out_handle, row, columns, start, (&n)))
+	  goto fail;
+	if (y > 0)
+	  (*p++) = '\n';
+	if (n > 0)
+	  p += (WideCharToMultiByte (CP_UTF8, 0, row, n, p, (columns * 3), 0, 0));
+      }
+    (*p) = '\0';
+    free (row);
+    (*column) = (cursor . X);
+    return (text);
+  fail:
+    free (row);
+    free (text);
+    return (0);
+  }
+}
+
 /* Initialization */
 
 static BOOL WINAPI

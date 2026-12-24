@@ -1,0 +1,19 @@
+# With (scrollback #f), what has scrolled away stays as it was; and
+# (color-depth 4) gives the nearest of the terminal's sixteen colours.
+#settings (scrollback #f)
+#settings (color-depth 4)
+wait ]=>
+send (string-append "first" "one")\r
+wait ;Value
+send (do ((i 0 (+ i 1))) ((= i 90)) (write (list 'row i)) (newline))\r
+wait row 89
+wait ]=>
+send (line-editor 'style 'procedure '("#ff1010"))\r
+wait Unspecified
+wait ]=>
+send (car '(last))\r
+wait ;Value
+send (exit)\r
+#= \({1}string-append({} | ){32}"first"
+#= \({91}line-editor
+#= \({91}car

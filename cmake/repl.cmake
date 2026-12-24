@@ -18,7 +18,8 @@ cmake_minimum_required(VERSION 3.21)
 
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
-file(COPY "${SOURCE}/l.scm" DESTINATION "${WORK}")
+file(GLOB loaded "${SOURCE}/*.scm")
+file(COPY ${loaded} DESTINATION "${WORK}")
 set(ENV{APPDATA} "${WORK}")
 set(ENV{SICM_NO_X} 1)
 # As a user's console has them, whatever this shell has.
