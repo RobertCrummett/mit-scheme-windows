@@ -74,6 +74,9 @@ In a console, the REPL has a line editor:
                    (Ctrl-U: up one level)
   Ctrl-D           on an empty line, exits
 
+With the cursor on a parenthesis, it and its match are shown in reverse
+video; just after a closing one, its opening one.
+
 Several expressions entered at once run in turn and print only the
 last one's value, as in a body; an error stops the rest.
 Input, values and errors are coloured.  In the input a name shows what it

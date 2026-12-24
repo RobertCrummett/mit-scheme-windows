@@ -293,9 +293,10 @@
 	   (memv c '(#\( #\) #\[ #\] #\" #\; #\' #\` #\, #\|)))))
 
 ;; Scan TEXT[0,END).  Returns (state . stack): state is code, string,
-;; line-comment, block-comment or bar; stack lists the indexes of the
-;; unclosed open parentheses, innermost first.
-(define (scan text end)
+;; line-comment, block-comment, bar or char (END is inside #\x); stack
+;; lists the indexes of the unclosed open parentheses, innermost first.
+;; ON-CLOSE, if given, is called with the indexes of each pair closed.
+(define (scan text end #!optional on-close)
   (let loop ((i 0) (state 'code) (stack '()) (depth 0))
     (if (>= i end)
 	(cons state stack)
@@ -305,6 +306,8 @@
 	    ((code)
 	     (cond ((open-paren? c) (loop (+ i 1) 'code (cons i stack) 0))
 		   ((close-paren? c)
+		    (if (and (pair? stack) (not (default-object? on-close)))
+			(on-close (car stack) i))
 		    (loop (+ i 1) 'code (if (pair? stack) (cdr stack) '()) 0))
 		   ((char=? c #\") (loop (+ i 1) 'string stack 0))
 		   ((char=? c #\;) (loop (+ i 1) 'line-comment stack 0))
@@ -312,7 +315,9 @@
 		   ((and (char=? c #\#) next (char=? next #\|))
 		    (loop (+ i 2) 'block-comment stack 1))
 		   ((and (char=? c #\#) next (char=? next #\\))
-		    (loop (+ i 3) 'code stack 0))
+		    (if (< (+ i 2) end)
+			(loop (+ i 3) 'code stack 0)
+			(cons 'char stack)))
 		   (else (loop (+ i 1) 'code stack 0))))
 	    ((string)
 	     (cond ((char=? c #\\) (loop (+ i 2) 'string stack 0))
@@ -334,11 +339,35 @@
 ;; POS, or #f.
 (define (matching-open text pos)
   (and (> pos 0)
-       (close-paren? (string-ref text (- pos 1)))
-       (let ((s (scan text (- pos 1))))
-	 (and (eq? (car s) 'code)
-	      (pair? (cdr s))
-	      (cadr s)))))
+       (matching-paren text (- pos 1) close-paren?)))
+
+;; Index of the parenthesis or bracket matching the one at I, if the code
+;; has one there (not a string, a comment, |a name| or #\( ) and it is
+;; matched, else #f.  KIND? says which ones count.
+(define (matching-paren text i #!optional kind?)
+  (let ((c (string-ref text i))
+	(kind? (if (default-object? kind?)
+		   (lambda (c) (or (open-paren? c) (close-paren? c)))
+		   kind?)))
+    (and (kind? c)
+	 (let ((s (scan text i)))
+	   (and (eq? (car s) 'code)
+		(if (close-paren? c)
+		    (and (pair? (cdr s)) (cadr s))
+		    (call-with-current-continuation
+		     (lambda (k)
+		       (scan text (string-length text)
+			     (lambda (open close) (if (= open i) (k close))))
+		       #f))))))))
+
+;; The parentheses shown as a pair, with the cursor at POS: the one it is
+;; on and its match, else the open one matching a close one just before
+;; it.  One that has no match is left alone.
+(define (paren-highlights text pos)
+  (let ((match (and (< pos (string-length text)) (matching-paren text pos))))
+    (cond (match (list pos match))
+	  ((matching-open text pos) => list)
+	  (else '()))))
 
 (define (line-start text pos)
   (let loop ((i pos))
@@ -1041,7 +1070,7 @@
 
     (define (render! show-match?)
       (let* ((w (- (terminal-width port) 1))
-	     (hl (and show-match? (matching-open buf pt)))
+	     (hl (if show-match? (paren-highlights buf pt) '()))
 	     (styles (text-styles buf))
 	     (pieces '())
 	     (runs '())			;of the row: (style-name . string)
@@ -1059,7 +1088,7 @@
 		 (p (string-length prefix-text)))
 	    (define (style-at j)
 	      (cond ((< j p) prefix-style)
-		    ((eqv? (+ s (- j p)) hl) 'paren-match)
+		    ((memv (+ s (- j p)) hl) 'paren-match)
 		    (else (vector-ref styles (+ s (- j p))))))
 	    (if (and (<= s pt) (<= pt e))
 		(let ((c (+ p (- pt s))))

@@ -1,0 +1,43 @@
+# The cursor on a parenthesis shows it and its match, from either end;
+# just after a closing one, the opening one.  Those in a string, a
+# comment, #\( or |a(| do not count.  Each wait for \e[7m is for the
+# highlight to be drawn; Ctrl-G then leaves the line as it is.
+wait ]=>
+send (+ 1 (* 2 3))
+wait \e[7m
+send \e[H
+wait \e[7m
+sleep 200
+send \x07
+wait Quit!
+sleep 200
+send (+ 1 (* 2 3))
+wait \e[7m
+send \e[H
+wait \e[7m
+send \e[C\e[C\e[C\e[C\e[C
+wait \e[7m
+sleep 200
+send \x07
+wait Quit!
+sleep 200
+send (list "(" #\\( '|a(| 1)
+wait \e[7m
+send \e[H
+wait \e[7m
+sleep 200
+send \x07
+wait Quit!
+sleep 200
+send (car '(1))
+wait \e[7m
+sleep 200
+send \x07
+wait Quit!
+sleep 200
+send (exit)\r
+#= \n{1;35}1 \]=> {7}\({1}\+[^\n]*{7}\)\n
+#= \n{1;35}1 \]=> {}\({1}\+{} {33}1 {7}\({1}\*[^\n]*3{7}\){}\)\n
+#= \n{1;35}1 \]=> {7}\({1}list{} {32}"\(" {33}#\\\( {36}'\|a\(\| {33}1{7}\)\n
+#= \n{1;35}1 \]=> {7}\({1}car{} {36}'{}\({33}1{}\)\)\n
+#! {7}[^\n]*{7}[^\n]*{7}
