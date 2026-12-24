@@ -232,10 +232,16 @@ def swank(program, work, mech):
     check(name + ' swank: connection-info',
           isinstance(info.get(Sym(':pid')), int) and plist(info.get(Sym(':package'))).get(Sym(':name')),
           ret)
+    package = plist(info.get(Sym(':package')))
+    names = (('user-generic-environment', 'user-generic') if mech else ('(user)', '(user)'))
+    check(name + ' swank: the package and prompt are named',
+          (package.get(Sym(':name')), package.get(Sym(':prompt'))) == names, package)
     ret, ev = s.rex("(swank:swank-require '(swank-repl swank-arglists swank-fuzzy))")
     check(name + ' swank: swank-require', head(ret) == ':ok', ret)
     ret, ev = s.rex('(swank-repl:create-repl nil :coding-system "utf-8-unix")')
-    check(name + ' swank: create-repl', isinstance(ok_value(ret), list) and len(ok_value(ret)) == 2, ret)
+    check(name + ' swank: create-repl', ok_value(ret) == list(names), ret)
+    ret, ev = s.rex('(swank:set-package %s)' % elisp(names[0]))
+    check(name + ' swank: set-package by that name', ok_value(ret) == list(names), ret)
     ret, ev = s.rex('(swank:init-presentations)')
     check(name + ' swank: init-presentations', head(ret) == ':ok', ret)
     s.send('(:emacs-pong 0 0)')     # a message MIT does not know: ignored

@@ -350,14 +350,51 @@ USA.
 	   (if (not (environment? object))
 	       (error:wrong-type-datum object "environment"))
 	   object))
+	((global-environment-named pstring))
 	(else
 	 (package/environment (find-package (read-from-string pstring) #t)))))
 
+;;; An environment is named by its package, else by the global variable
+;;; whose value it is (user-generic-environment, the REPL's in mechanics),
+;;; else by its hash number.  Its prompt is the name, less "-environment".
 (define (env->pstring env)
   (let ((name (environment-name env)))
-    (if name
-	(write-to-string name)
-	(string anonymous-package-prefix (hash-object env)))))
+    (cond (name (write-to-string name))
+	  ((environment-variable-name env) => symbol->string)
+	  (else (string anonymous-package-prefix (hash-object env))))))
+
+(define (env->prompt env)
+  (let ((pstring (env->pstring env)))
+    (if (and (string-suffix? "-environment" pstring)
+	     (not (string-prefix? anonymous-package-prefix pstring)))
+	(string-head pstring (- (string-length pstring)
+				(string-length "-environment")))
+	pstring)))
+
+(define (environment-variable-name env)	;the shortest, or #f
+  (let ((names
+	 (filter (lambda (name)
+		   (and (eq? 'normal
+			     (environment-reference-type system-global-environment
+							 name))
+			(eq? env
+			     (environment-lookup system-global-environment name))))
+		 (environment-bound-names system-global-environment))))
+    (and (pair? names)
+	 (reduce (lambda (a b)
+		   (if (< (string-length (symbol->string a))
+			  (string-length (symbol->string b)))
+		       a
+		       b))
+		 #f
+		 (sort names symbol<?)))))
+
+(define (global-environment-named pstring) ;an environment, or #f
+  (let ((name (ignore-errors (lambda () (read-from-string pstring)))))
+    (and (symbol? name)
+	 (eq? 'normal (environment-reference-type system-global-environment name))
+	 (let ((value (environment-lookup system-global-environment name)))
+	   (and (environment? value) value)))))
 
 (define anonymous-package-prefix
   "environment-")
@@ -609,16 +646,15 @@ USA.
   socket
   (let ((env (pstring->env pstring)))
     (set-current-environment! env)
-    (let ((pstring (env->pstring env)))
-      (list pstring pstring))))
+    (list (env->pstring env) (env->prompt env))))
 
 ;;; The REPL evaluates where the console's REPL does, as SLIME's other
 ;;; commands do for a file with no package: so in mechanics, with
 ;;; scmutils.
 (define (swank:create-repl socket . args)
   socket args
-  (let ((pstring (env->pstring (get-current-environment))))
-    (list pstring pstring)))
+  (let ((env (get-current-environment)))
+    (list (env->pstring env) (env->prompt env))))
 
 (define (swank:init-presentations socket)
   socket
@@ -661,9 +697,9 @@ USA.
 
 (define (swank:connection-info socket)
   socket
-  (let ((pstring (env->pstring (buffer-env))))
+  (let ((env (buffer-env)))
     `(:pid ,((ucode-primitive current-pid 0))
-      :package (:name ,pstring :prompt ,pstring)
+      :package (:name ,(env->pstring env) :prompt ,(env->prompt env))
       :lisp-implementation
       (:type "MIT/GNU Scheme"
        :name "mit-scheme"
