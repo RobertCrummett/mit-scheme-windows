@@ -1,14 +1,13 @@
 # Write library.rc, the resource script that builds the library into
 # mit-scheme.exe (src/microcode/ntembed.c): the bands, the debugging
-# information of the code in them, scmutils' sources and the load
-# options.  Resource k
-# is the k-th file named in the resource LIBRARY, a list of paths in the
-# library, one to a line.
+# information of the code in them, the runtime's and scmutils' sources,
+# and the load options.  Resource k is the k-th file named in the
+# resource LIBRARY, a list of paths in the library, one to a line.
 #   cmake -D LIBRARY=<lib> -D OUTPUT=library.rc -P library-rc.cmake
 
 cmake_minimum_required(VERSION 3.21)
 
-set(files all.com mechanics.com scmutils-sources.fasl
+set(files all.com mechanics.com scmutils-sources.fasl runtime-sources.fasl
   optiondb.scm runtime/optiondb.com)
 foreach(dir runtime sf compiler cref)
   file(GLOB_RECURSE bci RELATIVE "${LIBRARY}" "${LIBRARY}/${dir}/*.bci")

@@ -190,7 +190,7 @@ add_custom_command(
 
 file(GLOB REPL_SOURCES CONFIGURE_DEPENDS src/repl/*.scm)
 add_custom_command(
-  OUTPUT "${LIB_DIR}/all.com"
+  OUTPUT "${LIB_DIR}/all.com" "${LIB_DIR}/runtime-sources.fasl"
   COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_BINARY_DIR}/repl"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/repl"
     "${CMAKE_BINARY_DIR}/repl"
@@ -230,7 +230,8 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -D LIBRARY=${LIB_DIR} -D OUTPUT=${CMAKE_BINARY_DIR}/library.rc
     -P ${PROJECT_SOURCE_DIR}/cmake/library-rc.cmake
   DEPENDS "${LIB_DIR}/all.com" "${LIB_DIR}/mechanics.com"
-    "${LIB_DIR}/scmutils-sources.fasl" cmake/library-rc.cmake
+    "${LIB_DIR}/scmutils-sources.fasl" "${LIB_DIR}/runtime-sources.fasl"
+    cmake/library-rc.cmake
   COMMENT "Listing the files to build into mit-scheme.exe"
   VERBATIM)
 add_microcode_program(mit-scheme)
