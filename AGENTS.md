@@ -86,6 +86,13 @@ Things that are not obvious:
   the syntaxer's packages. mechanics-band.scm has it learn from scmutils'
   sources which procedures return procedures (a few seconds of the build).
   tests\smoke\names.scm holds the cases, marked `{p:car}`.
+- **Drawing the input** (`render!` in line-edit.scm): a key is drawn at
+  once in the styles of the text last analysed, moved over the edit; the
+  text is analysed after, unless another key has come, and drawn again
+  if that changed its styles. Only rows that changed are written: ConPTY
+  shows a write of more than 4 kB in two frames 16 ms apart, and a
+  122-line input took 31 ms a key. Rows scrolled off the window are left
+  alone, not drawn again into the scrollback.
 - **Repainting** (src/repl/screen.scm): console output is recorded with the
   names of its styles, never their escape sequences, so write in a style
   with `with-style`, and what is not text (cursor moves) with
@@ -127,9 +134,12 @@ Running things without disturbing the machine's user:
   saves a window's picture). `smoke` and `check` open no windows.
 - REPL tests: each tests\repl\*.txt is a ptytest script whose comments
   say what the screen must show (cmake/repl.cmake explains them; `-s`
-  makes ptytest write the screen, colours as `{90}`). Wait for the
-  echo of typed text before a key that depends on it (Ctrl-J typed
-  alone is a new line, in a burst it is Enter). Claude Code's shells set
+  makes ptytest write the screen, colours as `{90}`; `#trace=` checks
+  the editor's trace instead). Before each key, wait for what the one
+  before shows (`wait TEXT`, or `line TEXT` for the cursor's line), never
+  a fixed time: Ctrl-J typed alone is a new line, in a burst it is
+  Enter, and ^G and ^U are taken at once. ConPTY may send a space in any
+  colour, so allow `({} | )` where colours meet. Claude Code's shells set
   NO_COLOR=1: repl.cmake clears it.
 - Scratch state: the REPL keeps history and settings in
   `%APPDATA%\MIT-Scheme`; point MITSCHEME_REPL_HISTORY,

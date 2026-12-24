@@ -1,0 +1,17 @@
+# A key is drawn at once, in the styles the text had (what was typed
+# takes the style of the character before it); then the text is
+# analysed, and drawn again if that changes its styles.  Keys sent at
+# once are drawn at most twice.  The checks are on the editor's trace.
+wait ]=>
+send (ca
+line (ca\n
+send r
+line {1}car\n
+send  '(1 2))
+line 2{}))\n
+send \r
+wait ;Value
+wait ]=>
+send (exit)\r
+#trace= \nkey 114 [^\n]*\ndraw quick {prompt}1 ]=> {}\(car \ndraw full {prompt}1 ]=> {}\({procedure}car \nkey 32 
+#trace! \nkey 41 [^\n]*\ndraw [^\n]*\ndraw [^\n]*\ndraw 
