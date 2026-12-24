@@ -15,9 +15,10 @@ a value can be shown laid out as mathematics
 brackets around a value are notes (with-note-style), grey at the line
 editor; ";No return value." starts on a fresh line, not after an empty
 one; the debugger shows scmutils' objects as the REPL writes them,
-but without simplifying them (scmutils/debugger-form); and where the
-console is not a terminal, a simplified value is written by MIT's own
-printer, ";Value: (* 2 x)".
+but without simplifying them (scmutils/debugger-form); where the console
+is not a terminal, a simplified value is written by MIT's own printer,
+";Value: (* 2 x)"; and Geiser's Scheme side, once loaded, shows values
+and names as the REPL does (scmutils/adapt-geiser!).
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -44,9 +45,79 @@ USA.
 
 (define (scmutils/repl-eval s-expression environment repl)
   ((access clear-notes! scmutils-base-environment))
+  (if (not scmutils/geiser-adapted?)
+      (scmutils/adapt-geiser!))
   (saved-repl-eval s-expression environment repl))
 
 (set! hook/repl-eval scmutils/repl-eval)
+
+;;; Windows port: Emacs's Geiser (geiser-mit) loads its Scheme side into
+;;; the REPL, as the package (runtime geiser).  That evaluates in the
+;;; REPL's environment but writes a value as it is, (*number* (expression
+;;; (* 2 x))), looks names up in (user), which lacks most of scmutils'
+;;; and all of the user's, and takes parameters from pa, which knows
+;;; nothing of scmutils' compiled procedures.  Once it is there, it is
+;;; given its own eval, which simplifies a value as the REPL does (but
+;;; not the answers to Geiser's own requests); its (user) and its
+;;; documentation's environment are the REPL's; and parameters come from
+;;; the sources, by ide-arglist, where that is defined, or else from pa
+;;; only where pa has them.
+
+(define scmutils/geiser-adapted? #f)
+
+(define (scmutils/adapt-geiser!)
+  (let ((package (find-package '(runtime geiser) #f)))
+    (if package
+	(let ((env (package/environment package)))
+	  (set! scmutils/geiser-adapted? #t)
+	  (environment-define env 'eval
+	    (lambda (form environment)
+	      (let ((value (eval form environment)))
+		(if (scmutils/geiser-request? form)
+		    value
+		    (scmutils/plain-value value)))))
+	  (environment-define env '->environment
+	    (lambda (object #!optional caller)
+	      (if (equal? object '(user))
+		  (nearest-repl/environment)
+		  (->environment object caller))))
+	  (if (and (environment-bound? env 'geiser-env)
+		   (not (environment-lookup env 'geiser-env)))
+	      (environment-assign! env 'geiser-env
+				   (nearest-repl/environment)))
+	  (if (environment-bound? env 'operator-arglist)
+	      (let ((from-pa (environment-lookup env 'operator-arglist)))
+		(environment-assign! env 'operator-arglist
+		  (lambda (symbol environment)
+		    (scmutils/geiser-arglist symbol environment
+					     from-pa)))))))))
+
+(define (scmutils/geiser-request? form)
+  (and (pair? form)
+       (symbol? (car form))
+       (string-prefix? "geiser:" (symbol->string (car form)))))
+
+;;; (SYMBOL . parameters), or #f.
+(define (scmutils/geiser-arglist symbol environment from-pa)
+  (define (innermost header)		;((f a) b) is called as (f a)
+    (if (pair? (car header)) (innermost (car header)) header))
+  (call-with-current-continuation
+    (lambda (k)
+      (bind-condition-handler (list condition-type:error)
+	  (lambda (condition) condition (k #f))
+	(lambda ()
+	  (let ((header
+		 (if (environment-bound? system-global-environment 'ide-arglist)
+		     (let ((text ((environment-lookup system-global-environment
+						      'ide-arglist)
+				  symbol environment)))
+		       (and text (read (open-input-string text))))
+		     (from-pa symbol environment))))
+	    ;; Not (SYMBOL . No), from "No documentation or debugging info".
+	    (and (pair? header)
+		 (let ((header (innermost header)))
+		   (and (or (null? (cdr header)) (pair? (cdr header)))
+			(cons symbol (cdr header)))))))))))
 
 
 (define saved-repl-write

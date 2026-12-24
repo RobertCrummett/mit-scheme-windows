@@ -1,8 +1,9 @@
 # The editors target: what SLIME (over SWANK), xscheme.el (--emacs) and
 # the editors that use pipes (cmuscheme, Geiser, Conjure) get from both
-# programs, checked without the editors by tests/editors/editors.py and
-# conjure.py (Neovim's Conjure), and what LSP clients get from --lsp, by
-# tests/editors/lsp.py.  Each runs, and a failure names the one that failed.
+# programs, checked without the editors by tests/editors/editors.py,
+# conjure.py (Neovim's Conjure) and geiser.py (geiser-mit's requests), and
+# what LSP clients get from --lsp, by tests/editors/lsp.py.  Each runs,
+# and a failure names the one that failed.
 #   cmake -D BIN=<bin> -D PTYTEST=ptytest.exe -D PYTHON=<python.exe>
 #         -D SOURCE=<tests/editors> -D WORK=<dir> -P editors.cmake
 
@@ -21,7 +22,7 @@ endforeach()
 
 set(failed)
 set(outputs)
-foreach(script editors lsp conjure)
+foreach(script editors lsp conjure geiser)
   set(options)
   set(timeout 300)
   if(script STREQUAL "editors")
