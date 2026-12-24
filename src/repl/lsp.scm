@@ -1073,38 +1073,48 @@
 	     (start (token-start text offset))
 	     (prefix (fold-name (substring text start offset))))
 	(if (in-code? text offset)
-	    (let* ((locals
-		    (filter-map (lambda (entry)
-				  (and (string-prefix? prefix (symbol->string (car entry)))
-				       (completion-item (symbol->string (car entry))
-							(binding-item-kind (cdr entry))
-							(document-uri document))))
-				(scope-bindings-at check offset)))
-		   (path (uri->path (document-uri document)))
-		   (others (filter-map
-			    (lambda (entry)
-			      (and (not (any (lambda (item) (string=? (car entry) (json-ref item "label")))
-					     locals))
-				   (completion-item (car entry) (kind-item-kind (cdr entry))
-						    (document-uri document))))
-			    (sort (workspace-completions prefix path)
-				  (lambda (a b) (string<? (car a) (car b))))))
-		   (locals (append locals others))
-		   (names (remove (lambda (name)
-				    (any (lambda (item) (string=? name (json-ref item "label")))
-					 locals))
-				  (ide-completions prefix environment)))
-		   (limit 300)
-		   (shown (list-head names (min limit (length names)))))
-	      `(("isIncomplete" . ,(or (> (length names) limit) (string-null? prefix)))
-		("items" . ,(list->vector
-			   (append locals
-				   (map (lambda (name)
-					  (completion-item name
-							   (global-item-kind (string->symbol name))
-							   #f))
-					shown))))))
+	    (receive (items names)
+		(completion-candidates check offset prefix
+				       (uri->path (document-uri document)))
+	      (let ((limit 300))
+		`(("isIncomplete" . ,(or (> (length names) limit) (string-null? prefix)))
+		  ("items"
+		   . ,(list->vector
+		       (append
+			(map (lambda (item)
+			       (completion-item (car item) (cdr item)
+						(document-uri document)))
+			     items)
+			(map (lambda (name)
+			       (completion-item name
+						(global-item-kind (string->symbol name))
+						#f))
+			     (list-head names (min limit (length names))))))))))
 	    '(("isIncomplete" . #f) ("items" . #())))))))
+
+;;; What completes PREFIX at OFFSET of CHECK's text, each label once:
+;;; ((label . kind) ...) of the names in scope there, then those the
+;;; other files of the workspace define, sorted; and the labels the
+;;; environment adds.
+(define (completion-candidates check offset prefix path)
+  (let ((kinds (make-equal-hash-table))
+	(items '()))
+    (define (add! label kind)
+      (if (not (hash-table-contains? kinds label))
+	  (begin
+	    (hash-table-set! kinds label kind)
+	    (set! items (cons (cons label kind) items)))))
+    (for-each (lambda (entry)
+		(let ((label (symbol->string (car entry))))
+		  (if (string-prefix? prefix label)
+		      (add! label (binding-item-kind (cdr entry))))))
+	      (scope-bindings-at check offset))
+    (for-each (lambda (entry) (add! (car entry) (kind-item-kind (cdr entry))))
+	      (sort (workspace-completions prefix path)
+		    (lambda (a b) (string<? (car a) (car b)))))
+    (values (reverse! items)
+	    (remove (lambda (label) (hash-table-contains? kinds label))
+		    (ide-completions prefix environment)))))
 
 (define (completion-item name kind uri)
   `(("label" . ,name)
