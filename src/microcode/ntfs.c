@@ -60,6 +60,90 @@ copy_to_buffer (char ** buffer, size_t * size, const char * string,
   return (*buffer);
 }
 
+/* Recent Windows 11 has GetFileInformationByName, which answers from
+   the name without opening the file: 6 us a file here, where CreateFile
+   + GetFileInformationByHandle + CloseHandle take 22 to 43.  Its
+   FileStatBasicByNameInfo class and structure are declared only for
+   those versions, so the structure is copied here and the function
+   found at run time; without it, the file is opened as before.  */
+
+typedef struct
+{
+  LARGE_INTEGER file_id;
+  LARGE_INTEGER creation_time;
+  LARGE_INTEGER last_access_time;
+  LARGE_INTEGER last_write_time;
+  LARGE_INTEGER change_time;
+  LARGE_INTEGER allocation_size;
+  LARGE_INTEGER end_of_file;
+  DWORD attributes;
+  DWORD reparse_tag;
+  DWORD n_links;
+  DWORD device_type;
+  DWORD device_characteristics;
+  DWORD reserved;
+  LARGE_INTEGER volume_serial_number;
+  BYTE file_id_128 [16];
+} stat_basic_info;
+
+#define FILE_STAT_BASIC_BY_NAME_INFO 3
+
+typedef BOOL (WINAPI * info_by_name_t) (PCWSTR, int, PVOID, ULONG);
+
+static void
+copy_time (FILETIME * to, LARGE_INTEGER from)
+{
+  (to -> dwLowDateTime) = (from . LowPart);
+  (to -> dwHighDateTime) = ((DWORD) (from . HighPart));
+}
+
+/* Whether GetFileInformationByName put NAME's information in (*INFO),
+   as GetFileInformationByHandle would; if not, (*NOT_FOUND) says
+   whether that is because there is no such file.  Links are left to
+   CreateFile, which follows them.  */
+static bool
+file_info_by_name (const char * name, BY_HANDLE_FILE_INFORMATION * info,
+		   bool * not_found)
+{
+  static bool looked = false;
+  static info_by_name_t info_by_name = 0;
+  WCHAR wide [MAX_PATH];
+  stat_basic_info basic;
+  (*not_found) = false;
+  if (!looked)
+    {
+      info_by_name
+	= ((info_by_name_t)
+	   ((void (*) (void))
+	    (GetProcAddress ((GetModuleHandleW (L"kernelbase.dll")),
+			     "GetFileInformationByName"))));
+      looked = true;
+    }
+  /* As CreateFileA would read NAME.  */
+  if ((info_by_name == 0)
+      || ((MultiByteToWideChar (CP_ACP, 0, name, -1, wide, MAX_PATH)) == 0))
+    return (false);
+  if (!info_by_name (wide, FILE_STAT_BASIC_BY_NAME_INFO, (&basic),
+		     (sizeof (basic))))
+    {
+      (*not_found) = (STAT_NOT_FOUND_P (GetLastError ()));
+      return (false);
+    }
+  if (((basic . attributes) & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    return (false);
+  (info -> dwFileAttributes) = (basic . attributes);
+  copy_time ((& (info -> ftCreationTime)), (basic . creation_time));
+  copy_time ((& (info -> ftLastAccessTime)), (basic . last_access_time));
+  copy_time ((& (info -> ftLastWriteTime)), (basic . last_write_time));
+  (info -> dwVolumeSerialNumber) = (basic . volume_serial_number . LowPart);
+  (info -> nFileSizeHigh) = ((DWORD) (basic . end_of_file . HighPart));
+  (info -> nFileSizeLow) = (basic . end_of_file . LowPart);
+  (info -> nNumberOfLinks) = (basic . n_links);
+  (info -> nFileIndexHigh) = ((DWORD) (basic . file_id . HighPart));
+  (info -> nFileIndexLow) = (basic . file_id . LowPart);
+  return (true);
+}
+
 enum get_file_info_result
 NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
 		  int inaccessible_ok)
@@ -69,6 +153,7 @@ NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
   char * nscopy;
   HANDLE hfile;
   enum get_file_info_result embedded;
+  bool not_found;
   if (NT_embedded_file_info (namestring, info, (&embedded)))
     return (embedded);
   nscopy = (copy_to_buffer ((&nscopy_buffer), (&nscopy_size), namestring, 0));
@@ -81,6 +166,10 @@ NT_get_file_info (const char * namestring, BY_HANDLE_FILE_INFORMATION * info,
 	&& (((nscopy [len - 1]) == '\\') || ((nscopy [len - 1]) == '/')))
       (nscopy [len - 1]) = '\0';
   }
+  if (file_info_by_name (nscopy, info, (&not_found)))
+    return (gfi_ok);
+  if (not_found)
+    return (gfi_not_found);
   hfile = (create_file_for_info (nscopy));
   if (hfile == INVALID_HANDLE_VALUE)
     {
