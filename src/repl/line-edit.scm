@@ -1327,15 +1327,21 @@
     ;;
     ;; A region that fits in the window is where it was written, and new
     ;; rows at its end scroll the window up, as text does.  One taller than
-    ;; the window fills it, and is shown as a full-screen editor shows a
-    ;; file: the window's rows, VIEW-ROWS, are the region's from VIEW-TOP,
-    ;; and follow the cursor, moved with lines deleted at the window's top
-    ;; or inserted there, which go to no scrollback.  So none of the
-    ;; region goes into the scrollback until it is left (leave-region!).
+    ;; the window is shown as a full-screen editor shows a file, on the
+    ;; terminal's alternate screen: the window's rows, VIEW-ROWS, are the
+    ;; region's from VIEW-TOP, and follow the cursor, moved with lines
+    ;; deleted at the window's top or inserted there.  The alternate screen
+    ;; has no scrollback, and so none of the region goes there until it is
+    ;; left (leave-region!), not even when the window is made smaller,
+    ;; which on the main screen puts the rows above the cursor there.
     (define (write-rows! rows w target-row target-col)
       (let* ((n (vector-length rows))
 	     (height (let ((h (output-port/y-size port)))
 		       (and (exact-positive-integer? h) h)))
+	     (tall? (and height (> n height)))
+	     (same-size? (and drawn-screen
+			      (eqv? w drawn-width)
+			      (eqv? height drawn-height)))
 	     (top (or view-top 0))
 	     (cur (- cursor-row top))	;the cursor's row, from the top
 	     (pieces (list (esc "[?25l") sgr-reset)))
@@ -1360,15 +1366,26 @@
 		     (emit "\r" (vector-ref rows i) (esc "[K")))))
 	    (if (< n m)
 		(begin (go! n) (emit "\r" (esc "[J"))))))
-	;; The view of ROWS, the region having been M rows: the window
-	;; follows the cursor, and the end if it was at the end.
-	(define (view! m)
-	  (let* ((new-top
-		  (max 0
-		       (min (- n height)
-			    (max (- target-row (- height 1))
-				 (min target-row
-				      (if (= top (- m height)) (- n height) top))))))
+	;; Where the view of ROWS starts: the window follows the cursor, and
+	;; the end if AT-END?.
+	(define (view-start at-end?)
+	  (max 0
+	       (min (- n height)
+		    (max (- target-row (- height 1))
+			 (min target-row (if at-end? (- n height) top))))))
+	;; The view's rows written, those that differ from VIEW-ROWS.
+	(define (show!)
+	  (do ((j 0 (+ j 1)))
+	      ((= j height))
+	    (let ((want (if (< (+ top j) n) (vector-ref rows (+ top j)) "")))
+	      (if (not (equal? want (vector-ref view-rows j)))
+		  (begin
+		    (go! j)
+		    (emit "\r" want (esc "[K"))
+		    (vector-set! view-rows j want))))))
+	;; The view moved, if need be, and the window's rows with it.
+	(define (view! at-end?)
+	  (let* ((new-top (view-start at-end?))
 		 (d (- new-top top)))
 	    (cond ((= d 0))
 		  ((< (abs d) height)
@@ -1383,41 +1400,49 @@
 		     (set! view-rows shifted)))
 		  (else (vector-fill! view-rows #f)))
 	    (set! top new-top)
-	    (do ((j 0 (+ j 1)))
-		((= j height))
-	      (let ((want (if (< (+ top j) n) (vector-ref rows (+ top j)) "")))
-		(if (not (equal? want (vector-ref view-rows j)))
-		    (begin
-		      (go! j)
-		      (emit "\r" want (esc "[K"))
-		      (vector-set! view-rows j want)))))))
-	;; ROWS, which do not fit in the window, where OLD are, which do:
-	;; their first HEIGHT rows fill it, and then the view of them.
-	(define (fill! old)
-	  (fit! (subvector rows 0 height) old)
-	  (set! view-rows (subvector rows 0 height))
-	  (view! height))
-	(cond ((and drawn-screen
-		    (eqv? w drawn-width)
-		    (eqv? height drawn-height))
-	       (cond (view-top (view! (vector-length drawn-screen)))
-		     ((or (not height) (<= n height)) (fit! rows drawn-screen))
-		     (else (fill! drawn-screen))))
-	      (else
-	       ;; A new region; or the window's size changed, and the console
-	       ;; host and the terminal have each wrapped the rows anew.
-	       (go! 0)
-	       (emit "\r" (esc "[J"))
+	    (show!)))
+	;; The whole view, from the window's top.
+	(define (fill! at-end?)
+	  (set! top (view-start at-end?))
+	  (set! view-rows (make-vector height #f))
+	  (emit (esc "[H"))
+	  (set! cur 0)
+	  (show!))
+	(cond ((not view-top)
+	       (if (and same-size? (not tall?))
+		   (fit! rows drawn-screen)
+		   ;; A new region; or the window's size changed, and the
+		   ;; console host and the terminal have each wrapped the rows
+		   ;; anew; or the region no longer fits.
+		   (begin
+		     (go! 0)
+		     (emit "\r" (esc "[J"))
+		     (set! top 0)
+		     (set! cur 0)
+		     (if tall?
+			 (begin
+			   ;; The cursor shown, or OpenConsole sends where it is
+			   ;; only after the switch, and the terminal saves (and
+			   ;; keeps on the main screen) the wrong place.
+			   (emit (esc "[?25h") (esc "[?1049h") (esc "[?25l"))
+			   (fill! #t))
+			 (fit! rows (vector ""))))))
+	      ((not tall?)
+	       ;; Back to the main screen, at the region's top.
+	       (emit (esc "[?1049l") "\r" (esc "[J"))
 	       (set! top 0)
 	       (set! cur 0)
-	       (if (or (not height) (<= n height))
-		   (fit! rows (vector ""))
-		   (fill! (vector "")))))
+	       (fit! rows (vector "")))
+	      (else
+	       (let ((at-end? (= top (- (vector-length drawn-screen) drawn-height))))
+		 (if same-size?
+		     (view! at-end?)
+		     (fill! at-end?)))))
 	(go! (- target-row top))
 	(emit "\r")
 	(if (> target-col 0) (emit (esc "[" (number->string target-col) "C")))
 	(emit (esc "[?25h"))
-	(set! view-top (and height (> n height) top))
+	(set! view-top (and tall? top))
 	(set! cursor-row target-row)
 	(set! drawn-screen rows)
 	(set! drawn-width w)
@@ -1427,16 +1452,13 @@
 	  (flush-output port)
 	  (string-length written))))
 
-    ;; Leave the cursor on a fresh line below the region.  A view is
-    ;; written whole from the window's top, so that the scrollback has
-    ;; the region once, in order.
+    ;; Leave the cursor on a fresh line below the region.  From a view, the
+    ;; region is written whole on the main screen, from its top, so that
+    ;; the scrollback has it once, in order.
     (define (leave-region!)
       (if view-top
 	  (begin
-	    (out (esc "[?25l") sgr-reset)
-	    (let ((up (- cursor-row view-top)))
-	      (if (> up 0) (out (esc "[" (number->string up) "A"))))
-	    (out "\r" (esc "[J"))
+	    (out (esc "[?25l") sgr-reset (esc "[?1049l") "\r" (esc "[J"))
 	    (do ((i 0 (+ i 1)))
 		((= i (vector-length drawn-screen)))
 	      (if (> i 0) (out "\r\n"))
@@ -1695,8 +1717,9 @@
 			#f))
 		     ((= code 25) (insert! kill) #f)
 		     ((= code 12)	;the lines above the input go to the scrollback
-		      (let ((up (- cursor-row (or view-top 0))))
-			(if (> up 0) (out (esc "[" (number->string up) "A"))))
+		      (cond (view-top (out (esc "[?1049l")))
+			    ((> cursor-row 0)
+			     (out (esc "[" (number->string cursor-row) "A"))))
 		      (out "\r" (esc "[J"))
 		      (editor/clear port)
 		      (set! screen-cleared? #f)

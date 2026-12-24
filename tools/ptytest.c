@@ -9,7 +9,8 @@
 
    -s writes, instead, the text the program left on the screen at the
    end, as a terminal would show it: the lines scrolled off the top,
-   then the screen, with no trailing spaces or blank lines.  A change
+   then the screen, with no trailing spaces or blank lines (the
+   alternate screen, while it is shown, keeps no scrollback).  A change
    of colour or emphasis within a line shows as {SGR parameters}, and
    back to plain as {}: "{90};Value:{} 3"; a space between two
    characters in the same colours is in those colours, since it looks
@@ -21,7 +22,9 @@
      line TEXT     wait until the line the cursor is on, as -s would write
                    it (a newline at its end), has TEXT
      sleep MS      pause
-     resize C R    resize the pseudoconsole
+     resize C R    resize the pseudoconsole (-s then shows the screen as a
+                   terminal that keeps the cursor on it: rows that go off
+                   the top go into the scrollback)
      capture FILE  (with -d) save what the program's first graphics window
                    shows, as a BMP file
      click X Y B   (with -d) press and release mouse button B (0 left,
@@ -209,6 +212,13 @@ static struct cell * s_cells;
 static char * s_back;		/* lines scrolled off the top, rendered */
 static size_t s_back_length, s_back_size;
 static int s_cursor_row;
+static struct cell * s_main;	/* the screen, while the alternate one is shown */
+static int s_start_rows, s_start_cols;
+
+/* Where in the output the pseudoconsole was resized, and to what.  */
+#define MAX_RESIZES 256
+static struct { size_t at; int cols; int rows; } s_resizes [MAX_RESIZES];
+static int n_resizes;
 
 static void
 append (char ** buffer, size_t * length, size_t * size, const char * text,
@@ -329,7 +339,8 @@ render_line (struct cell * line, char ** buffer, size_t * length,
 static void
 scroll_up (void)
 {
-  render_line (s_cells, (&s_back), (&s_back_length), (&s_back_size));
+  if (s_main == 0)		/* the alternate screen keeps nothing */
+    render_line (s_cells, (&s_back), (&s_back_length), (&s_back_size));
   memmove (s_cells, (s_cells + s_cols),
 	   ((s_rows - 1) * s_cols * (sizeof (struct cell))));
   blank ((s_cells + ((s_rows - 1) * s_cols)), s_cols);
@@ -383,6 +394,32 @@ sgr (attributes * attr, int * p, int np)
     }
 }
 
+/* CELLS, ROWS by COLS, made S_ROWS by S_COLS, as a terminal does that
+   keeps the cursor (at *ROW) on the screen and does not wrap lines
+   again: rows that go off the top go into the scrollback if TO_BACK,
+   and a taller screen has blank rows at the bottom.  */
+static struct cell *
+resized (struct cell * cells, int rows, int cols, int * row, int to_back)
+{
+  struct cell * cells2 = (malloc (s_rows * s_cols * (sizeof (struct cell))));
+  int off = (((*row) >= s_rows) ? ((*row) - s_rows + 1) : 0);
+  int new_cols = s_cols;
+  int r;
+  blank (cells2, (s_rows * s_cols));
+  s_cols = cols;		/* for render_line */
+  for (r = 0; (r < off); r += 1)
+    if (to_back)
+      render_line ((cells + (r * cols)), (&s_back), (&s_back_length),
+		   (&s_back_size));
+  s_cols = new_cols;
+  for (r = off; ((r < rows) && ((r - off) < s_rows)); r += 1)
+    memcpy ((cells2 + ((r - off) * s_cols)), (cells + (r * cols)),
+	    (((cols < s_cols) ? cols : s_cols) * (sizeof (struct cell))));
+  free (cells);
+  (*row) -= off;
+  return (cells2);
+}
+
 /* The screen, from all the output so far, in s_cells and s_back.  */
 static void
 parse_screen (void)
@@ -392,16 +429,39 @@ parse_screen (void)
   int wrap = 0;			/* at the last column, a character pending */
   int saved_row = 0;
   int saved_col = 0;
+  int main_row = 0;		/* the cursor on the screen, while the */
+  int main_col = 0;		/* alternate one is shown */
+  int next_resize = 0;
   attributes attr = A_PLAIN;
   size_t i = 0;
 
+  s_rows = s_start_rows;
+  s_cols = s_start_cols;
   free (s_cells);
+  free (s_main);
+  s_main = 0;
   s_cells = (malloc (s_rows * s_cols * (sizeof (struct cell))));
   blank (s_cells, (s_rows * s_cols));
   s_back_length = 0;
-  while (i < output_length)
+  while (1)
     {
-      unsigned char ch = (output [i]);
+      unsigned char ch;
+      while ((next_resize < n_resizes) && ((s_resizes [next_resize] . at) <= i))
+	{
+	  int rows = s_rows;
+	  int cols = s_cols;
+	  s_rows = (s_resizes [next_resize] . rows);
+	  s_cols = (s_resizes [next_resize] . cols);
+	  next_resize += 1;
+	  if (s_main != 0)
+	    s_main = (resized (s_main, rows, cols, (&main_row), 1));
+	  s_cells = (resized (s_cells, rows, cols, (&row), (s_main == 0)));
+	  if (col >= s_cols) col = (s_cols - 1);
+	  wrap = 0;
+	}
+      if (i >= output_length)
+	break;
+      ch = (output [i]);
       if (ch == 033)
 	{
 	  if (((i + 1) < output_length) && ((output [i + 1]) == '['))
@@ -438,7 +498,33 @@ parse_screen (void)
 		char f = (output [i++]);
 		int n1 = (((np > 0) && ((p [0]) > 0)) ? (p [0]) : 1);
 		if (private_p)
-		  continue;
+		  {
+		    /* The alternate screen, and the cursor saved, as xterm's
+		       1049.  */
+		    int k;
+		    for (k = 0; (k < np); k += 1)
+		      if ((p [k]) == 1049)
+			{
+			  if ((f == 'h') && (s_main == 0))
+			    {
+			      s_main = s_cells;
+			      main_row = row;
+			      main_col = col;
+			      s_cells = (malloc (s_rows * s_cols * (sizeof (struct cell))));
+			      blank (s_cells, (s_rows * s_cols));
+			    }
+			  else if ((f == 'l') && (s_main != 0))
+			    {
+			      free (s_cells);
+			      s_cells = s_main;
+			      s_main = 0;
+			      row = main_row;
+			      col = main_col;
+			      wrap = 0;
+			    }
+			}
+		    continue;
+		  }
 		if (f != 'm')
 		  wrap = 0;
 		switch (f)
@@ -824,7 +910,9 @@ main (int argc, char ** argv)
 
   DWORD deadline = ((GetTickCount ()) + (seconds * 1000));
   int timed_out = 0;
-  s_rows = rows;		/* for line, as for -s */
+  s_start_rows = rows;		/* for line, as for -s */
+  s_start_cols = cols;
+  s_rows = rows;
   s_cols = cols;
   char line [8192];
   char text [8192];
@@ -882,6 +970,15 @@ main (int argc, char ** argv)
 	  if ((sscanf ((line + 7), "%d %d", (&c), (&r))) == 2)
 	    {
 	      COORD s = { ((short) c), ((short) r) };
+	      EnterCriticalSection (&lock);
+	      if (n_resizes < MAX_RESIZES)
+		{
+		  (s_resizes [n_resizes] . at) = output_length;
+		  (s_resizes [n_resizes] . cols) = c;
+		  (s_resizes [n_resizes] . rows) = r;
+		  n_resizes += 1;
+		}
+	      LeaveCriticalSection (&lock);
 	      ResizePseudoConsole (console, s);
 	    }
 	}
@@ -938,11 +1035,7 @@ main (int argc, char ** argv)
   ClosePseudoConsole (console);
   WaitForSingleObject (reader_thread, 5000);
   if (screen_only)
-    {
-      s_rows = rows;
-      s_cols = cols;
-      write_screen ();
-    }
+    write_screen ();
   fprintf (stderr, "\nptytest: exit code %lu\n", exit_code);
   return ((int) exit_code);
 }
