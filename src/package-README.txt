@@ -155,7 +155,70 @@ variables, evaluation in a frame, restarts) and the inspector work, with
 scmutils in mechanics.  M-x run-scheme with xscheme.el (which starts
 mit-scheme -emacs), Geiser (geiser-mit), cmuscheme, and Neovim's Conjure
 (its Scheme client) work too, and vim-slime sends to Scheme in a
-terminal pane.
+terminal pane.  Where Scheme's output is not a console (a pipe, as for
+Conjure, Geiser and cmuscheme), mechanics writes a value as mit-scheme
+does, ";Value: (* 2 x)", simplified; where its input is a pipe, C-c on a
+line of its own interrupts either program, as C-c does in a console.
+
+For Geiser, set geiser-mit-binary to "mechanics"; completion, parameter
+hints and values then know scmutils' names and yours, and show values
+as the REPL does.
+
+For Conjure, with the folder of mechanics.exe in PATH, init.lua has
+
+  vim.g["conjure#client#scheme#stdio#command"] = "mechanics"
+
+and, until Conjure does these itself, the lines below.  The first
+evaluation then waits for Scheme to start; what comes between
+evaluations is shown a prompt at a time, not in pieces; each of several
+forms gets its value; a file in a folder whose name has \ loads
+(<localleader>ef); and <localleader>ei interrupts Scheme (back to the
+top level, ";Quit!") with C-c on a line, as Conjure's SIGINT would end
+Scheme on Windows.
+
+  package.preload["conjure.remote.stdio"] = function(name)
+    package.preload[name], package.loaded[name] = nil, nil
+    local stdio = require(name)
+    local start = stdio.start
+    stdio.start = function(opts)
+      local cmd = type(opts.cmd) == "table" and opts.cmd[1] or opts.cmd or ""
+      if not (cmd:find("mit%-scheme") or cmd:find("mechanics")) then
+        return start(opts)
+      end
+      opts["await-initial-prompt?"] = true
+      local stray, pending = opts["on-stray-output"], {}
+      opts["on-stray-output"] = function(msg)
+        table.insert(pending, msg.out or msg.err or "")
+        if msg["done?"] then
+          stray({out = table.concat(pending)})
+          pending = {}
+        end
+      end
+      local client = package.loaded["conjure.client.scheme.stdio"]
+      if client and not client.mit then
+        client.mit = true
+        local format = client["format-msg"]
+        client["format-msg"] = function(msg)
+          local lines = {}
+          local out = (msg.out or ""):gsub("%s*\n%d+ [%]e][=r]r?o?r?> (.)", "\1%1")
+          for piece in (out .. "\1"):gmatch("([^\1]*)\1") do
+            vim.list_extend(lines, format({out = piece}))
+          end
+          return lines
+        end
+        client["eval-file"] = function(o)
+          local path = o["file-path"]:gsub('[\\"]', "\\%0")
+          client["eval-str"](vim.tbl_extend("force", o, {code = '(load "' .. path .. '")'}))
+        end
+      end
+      local repl = start(opts)
+      if repl and vim.fn.has("win32") == 1 then
+        repl["send-signal"] = function() repl["immediate-send"]("\3\n") end
+      end
+      return repl
+    end
+    return stdio
+  end
 
 mechanics --lsp (or mit-scheme --lsp) is a language server, for Neovim
 and other editors that speak LSP.  It reads the files and never runs

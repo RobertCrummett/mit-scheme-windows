@@ -5,7 +5,7 @@ Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
     .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
     .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 10 s)
-    .\build.cmd msvc editors          what SLIME (SWANK), xscheme.el and piped editors get (tests\editors, Python 3, 15 s)
+    .\build.cmd msvc editors          what SLIME (SWANK), xscheme.el, Conjure, Geiser and LSP clients get (tests\editors, Python 3, 25 s)
     .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
     .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
     .\build.cmd msvc package          the zip
@@ -33,6 +33,13 @@ Things that are not obvious:
   requests) with src/repl/ide-check.scm (its own reader and a static
   check: no code of the file runs); tests/editors/lsp.py is an LSP client.
   Both files are the same in the macOS port, but for the end of lsp.scm.
+  Where the console's output is not a terminal, mechanics writes values
+  as MIT does (";Value: x", simplified), which Conjure and xscheme.el
+  look for, and gives Geiser's Scheme side its eval, (user) and arglists
+  once it is loaded (scmutils/kernel/custom-repl.scm). C-c on a line of
+  its own from a pipe is an interrupt, as at the console (ntconsole.c):
+  Conjure's SIGINT would end the process. conjure.py and geiser.py talk
+  as Conjure and geiser-mit do.
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix
