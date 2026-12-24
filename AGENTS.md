@@ -151,8 +151,10 @@ Things that are not obvious:
   banner or goodbye: the microcode's are in option.c, the runtime's in
   command-line.scm, which checks the options before the banner (printed
   by identify-world in savres.scm; the C code prints none). A script's
-  error is `file:line: message` (load.scm notes each form's line), and
-  so is an error with --quiet and piped input. Scheme shows no message
+  error is `file:line: message`, and so is an error with --quiet and
+  piped input: the line of the innermost code with a source position
+  (condition-source-position, in any file loaded), else of the form being
+  loaded (load.scm notes each form's line). Scheme shows no message
   boxes. `smoke` checks each message: change the two together.
 
 Running things without disturbing the machine's user:

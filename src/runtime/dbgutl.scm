@@ -282,35 +282,40 @@ USA.
 		 (number->string (+ (vector-ref position 1) 1))))
 
 ;;; For the REPL's ";at FILE:LINE" after an error's report: "FILE:LINE"
-;;; of the innermost subproblem of CONDITION's stack whose code has a
-;;; location, looking at the first 100 and no further than the REPL
-;;; evaluation the error came from (an error REPL runs on top of the
-;;; frames of the error before); or #f.  A subproblem's location
-;;; is its subexpression's, its expression's, or else the latest of its
-;;; reductions' that has one, as when it is a primitive's call that the
-;;; debugger made again: so an error in a primitive names the line that
-;;; called it.  Compiled code has no locations, and its frames are not
-;;; looked at, so as not to read their debugging information.
+;;; from CONDITION-SOURCE-POSITION, or #f.
 (define (condition-source-line condition)
-  (let ((position
-	 (without-errors
-	  (lambda ()
-	    (let ((continuation (condition/continuation condition)))
-	      (and continuation
-		   (let loop
-		       ((frame (continuation/first-subproblem continuation))
-			(n 0))
-		     (cond ((or (not frame) (>= n 100))
-			    #f)
-			   ((stack-frame/repl-eval-boundary? frame)
-			    (and (= n 0)
-				 (loop (stack-frame/next-subproblem frame) 1)))
-			   (else
-			    (or (frame-source-position frame)
-				(loop (stack-frame/next-subproblem frame)
-				      (+ n 1))))))))))))
+  (let ((position (condition-source-position condition)))
     (and position
 	 (source-line-string position))))
+
+;;; Where CONDITION happened, #(FILE LINE COLUMN), or #f: the location of
+;;; the innermost subproblem of its stack whose code has one, looking at
+;;; the first 100 and no further than the REPL evaluation the error came
+;;; from (an error REPL runs on top of the frames of the error before).
+;;; A subproblem's location is its subexpression's, its expression's, or
+;;; else the latest of its reductions' that has one, as when it is a
+;;; primitive's call that the debugger made again: so an error in a
+;;; primitive names the line that called it.  Compiled code has no
+;;; locations, and its frames are not looked at, so as not to read their
+;;; debugging information.  For the REPL and command-line.scm's one-line
+;;; reports.
+(define (condition-source-position condition)
+  (without-errors
+   (lambda ()
+     (let ((continuation (condition/continuation condition)))
+       (and continuation
+	    (let loop
+		((frame (continuation/first-subproblem continuation))
+		 (n 0))
+	      (cond ((or (not frame) (>= n 100))
+		     #f)
+		    ((stack-frame/repl-eval-boundary? frame)
+		     (and (= n 0)
+			  (loop (stack-frame/next-subproblem frame) 1)))
+		    (else
+		     (or (frame-source-position frame)
+			 (loop (stack-frame/next-subproblem frame)
+			       (+ n 1)))))))))))
 
 (define (frame-source-position frame)
   (and (not (stack-frame/compiled-code? frame))

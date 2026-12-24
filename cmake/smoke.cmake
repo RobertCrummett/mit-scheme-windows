@@ -57,7 +57,7 @@ function(message_check program arguments input code expected)
 endfunction()
 
 file(WRITE "${WORK}/notaband.com" "This is not a band.\n")
-foreach(file error unbound lines deep attributes names)
+foreach(file error loads loaded unbound lines deep attributes names)
   file(COPY "${SOURCE}/${file}.scm" DESTINATION "${WORK}")
 endforeach()
 # A script's name as given: drive, capitals and spaces kept.
@@ -97,8 +97,10 @@ message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
 # Scripts, and batch mode
 message_check(mit-scheme "nosuch.scm" - 1
   "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
-message_check(mit-scheme "error.scm" - 1 "error\\.scm:5: ${car-error}\n")
-message_check(mit-scheme "\"${typed}\"" - 1 "${typed-regex}:5: ${car-error}\n")
+# The line where it happened, in a procedure that a file defines.
+message_check(mit-scheme "error.scm" - 1 "error\\.scm:4: ${car-error}\n")
+message_check(mit-scheme "\"${typed}\"" - 1 "${typed-regex}:4: ${car-error}\n")
+message_check(mit-scheme "loads.scm" - 1 "loaded\\.scm:4: ${car-error}\n")
 message_check(mit-scheme "lines.scm" - 1 "lines\\.scm:9: ${car-error}\n")
 message_check(mit-scheme "attributes.scm" - 0 "#t")
 message_check(mit-scheme "deep.scm" - 1
@@ -109,6 +111,8 @@ message_check(mechanics "unbound.scm" - 1
   "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
 message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14
   "before\nmit-scheme: ${car-error}\n")
+message_check(mit-scheme "--quiet" "(load \"loaded.scm\")\n(first-of 1)\n" 14
+  "\n;Loading \"loaded\\.scm\"\\.\\.\\. done\nloaded\\.scm:4: ${car-error}\n")
 # What the line editor colours names as
 message_check(mit-scheme "names.scm plain" - 0 "names ok")
 message_check(mechanics "names.scm mechanics" - 0 "names ok")

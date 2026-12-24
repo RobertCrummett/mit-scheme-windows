@@ -1,4 +1,5 @@
-;;; For the smoke target's message checks: an error on line 5.
+;;; For the smoke target's message checks: an error on line 4, in f,
+;;; which line 6 calls.
 (define (f x)
   (car x))
 

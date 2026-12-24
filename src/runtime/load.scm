@@ -169,27 +169,28 @@ USA.
 (define (source-loader pathname name)
   (lambda (environment purify?)
     (declare (ignore purify?))
-    (let ((where (cons name #f)))
-      (parameterize ((param:load-location where))
+    (let ((where (cons name #f))
+	  (file (->namestring (pathname-simplify pathname))))
+      (parameterize ((param:load-location where)
+		     (param:load-file file))
 	(let ((source (read-r7rs-source pathname)))
 	  (if source
 	      (eval-r7rs-source source)
 	      (call-with-input-file pathname
 		(lambda (port)
-		  (let ((file (->namestring (pathname-simplify pathname))))
-		    (let loop ((value unspecific))
-		      (set-cdr! where #f) ;no line for a mistake in reading
-		      (receive (sexp positions) (read-with-positions port)
-			(if (eof-object? sexp)
-			    value
-			    (begin
-			      (set-cdr! where
-					(let ((line (datum-line port)))
-					  (and line (+ line 1))))
-			      (loop
-			       (with-source-positions file positions
-				 (lambda ()
-				   (repl-eval sexp environment)))))))))))))))))
+		  (let loop ((value unspecific))
+		    (set-cdr! where #f)	;no line for a mistake in reading
+		    (receive (sexp positions) (read-with-positions port)
+		      (if (eof-object? sexp)
+			  value
+			  (begin
+			    (set-cdr! where
+				      (let ((line (datum-line port)))
+					(and line (+ line 1))))
+			    (loop
+			     (with-source-positions file positions
+			       (lambda ()
+				 (repl-eval sexp environment))))))))))))))))
 
 ;;; The source file being loaded and the line where its form being
 ;;; evaluated starts, (name . line) (line #f if unknown), or #f: for
@@ -198,6 +199,14 @@ USA.
   (param:load-location))
 
 (define-deferred param:load-location
+  (make-unsettable-parameter #f))
+
+;;; Windows port: the name of that file, absolute, as source positions
+;;; give it (syntax.scm), or #f.
+(define (current-load-file)
+  (param:load-file))
+
+(define-deferred param:load-file
   (make-unsettable-parameter #f))
 
 (define (wrap-loader pathname loader)

@@ -226,7 +226,7 @@ USA.
 ;;; One line for an error: "FILE:LINE: message" while a source file loads,
 ;;; or else "mit-scheme: message".
 (define (report-error condition)
-  (let ((where (current-load-location)))
+  (let ((where (error-location condition)))
     (write-one-line
      where
      (lambda (port)
@@ -253,6 +253,22 @@ USA.
 	     (write-string "." port))
 	   (write-condition-report condition port))
        (write-string (condition-hint condition) port)))))
+
+;;; Where CONDITION happened, (file . line): the line of the innermost
+;;; code that has a location (dbgutl.scm), so in a procedure that a file
+;;; defines, in the file being loaded (named as given) or another,
+;;; relative to the working directory; or else the line of the form being
+;;; loaded; or #f.
+(define (error-location condition)
+  (let ((where (current-load-location))
+	(position (condition-source-position condition)))
+    (if position
+	(cons (if (and where
+		       (equal? (vector-ref position 0) (current-load-file)))
+		  (car where)
+		  (enough-namestring (vector-ref position 0)))
+	      (+ (vector-ref position 1) 1))
+	where)))
 
 ;;; To the console's error port, after the console's output: "FILE:LINE: "
 ;;; for WHERE, (file . line) from current-load-location, or else

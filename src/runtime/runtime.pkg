@@ -2170,6 +2170,8 @@ USA.
   (parent (runtime debugger-command-loop))
   (export ()
 	  source-location)
+  (export (runtime command-line)
+	  condition-source-position)
   (export (runtime rep)
 	  condition-source-line)
   (export (runtime debugger-command-loop)
@@ -3607,6 +3609,7 @@ USA.
   (files "load")
   (parent (runtime))
   (export (runtime command-line)
+	  current-load-file
 	  current-load-location)
   (export deprecated ()
 	  load/loading?
