@@ -1,20 +1,22 @@
 ;;;; What a file's text defines, and what is wrong in it
 ;;;
-;;; For editors (lsp.scm, and the others' servers), from the text alone:
-;;; nothing in it is evaluated, expanded or loaded.
+;;; For lsp.scm, from the text alone: nothing in it is evaluated,
+;;; expanded or loaded.
 ;;;
-;;;   (ide-file-symbols TEXT)
-;;;     => ((name kind start-line start-col end-line end-col) ...)
-;;;     the top-level definitions, in order: NAME a string, KIND procedure,
-;;;     variable, macro or record, the range that of the whole form.
-;;;   (ide-diagnostics TEXT ENV)
-;;;     => ((start-line start-col end-line end-col severity message) ...)
-;;;     SEVERITY error, warning or hint, in the order of the text.
-;;;
-;;; Lines and columns count from 0, a column in characters.  ENV is the
+;;; (check-text TEXT ENV LOADER WORKSPACE) gives the whole analysis:
+;;; scopes, what each name refers to, and the calls; check-diagnostics,
+;;; what is wrong, ((start end severity message) ...) in the order of the
+;;; text, by offsets, SEVERITY error, warning or hint; check-position, an
+;;; offset's (line . column), from 0, a column in characters.  ENV is the
 ;;; environment the text is meant for: what is bound there, and the
 ;;; arities of the procedures it holds, are its only knowledge of names
-;;; the text does not define.
+;;; the text does not define.  LOADER, if not #f, is given the string
+;;; of each (load "file") at the top level and returns the names that
+;;; file defines, ((name kind file line column arity [header]) ...), or
+;;; #f if it cannot be read.  WORKSPACE, if not #f, is given a name that
+;;; the text does not define and returns such an entry if another file
+;;; defines it, or #f: those files are loaded at the REPL, as the files of
+;;; a book's chapters are.
 ;;;
 ;;; What is reported:
 ;;; - what the reader would refuse: a ( or a string never closed, a ) too
@@ -31,15 +33,6 @@
 ;;; assigned anywhere (set!, fluid-let) or defined twice has no known
 ;;; arity; and a file that loads or includes what cannot be read defines
 ;;; names that are not known, so names are not reported in it.
-;;;
-;;; (check-text TEXT ENV LOADER WORKSPACE) gives lsp.scm the whole
-;;; analysis: scopes, what each name refers to, and the calls.  LOADER, if
-;;; not #f, is given the string of each (load "file") at the top level and
-;;; returns the names that file defines, ((name kind file line column
-;;; arity [header]) ...), or #f if it cannot be read.  WORKSPACE, if not
-;;; #f, is given a name that the text does not define and returns such an
-;;; entry if another file defines it, or #f: those files are loaded at the
-;;; REPL, as the files of a book's chapters are.
 
 (declare (usual-integrations))
 
@@ -413,20 +406,6 @@
 		(loop middle high)
 		(loop low (- middle 1))))
 	  (cons low (- i (vector-ref starts low)))))))
-
-;;; The offset of LINE and COLUMN, kept inside the text and the line.
-(define (position->offset parsed line column)
-  (let* ((starts (parsed-line-starts parsed))
-	 (text (parsed-text parsed))
-	 (n (string-length text)))
-    (cond ((< line 0) 0)
-	  ((>= line (vector-length starts)) n)
-	  (else
-	   (let* ((start (vector-ref starts line))
-		  (end (if (< (+ line 1) (vector-length starts))
-			   (- (vector-ref starts (+ line 1)) 1)
-			   n)))
-	     (min (+ start (max column 0)) end))))))
 
 ;;;; Scopes and bindings
 
@@ -1758,9 +1737,6 @@
 (define (check-position check offset)
   (offset->position (check-parsed check) offset))
 
-(define (check-offset check line column)
-  (position->offset (check-parsed check) line column))
-
 (define (check-text-string check)
   (parsed-text (check-parsed check)))
 
@@ -1826,26 +1802,3 @@
 (define (one-line string)
   (decorated-string-append "" " " ""
 			   (burst-string string char-whitespace? #t)))
-
-;;;; What other editors call
-
-(define (ide-file-symbols text)
-  (let ((parsed (parse-text text)))
-    (map (lambda (definition)
-	   (let ((node (car definition))
-		 (form (caddr definition)))
-	     (let ((start (offset->position parsed (node-start form)))
-		   (end (offset->position parsed (node-end form))))
-	       (list (symbol->string (node-datum node))
-		     (cadr definition)
-		     (car start) (cdr start) (car end) (cdr end)))))
-	 (file-definitions parsed))))
-
-(define (ide-diagnostics text environment)
-  (let ((check (check-text text environment)))
-    (map (lambda (diagnostic)
-	   (let ((start (check-position check (car diagnostic)))
-		 (end (check-position check (cadr diagnostic))))
-	     (list (car start) (cdr start) (car end) (cdr end)
-		   (caddr diagnostic) (cadddr diagnostic))))
-	 (check-diagnostics check))))

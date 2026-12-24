@@ -17,8 +17,7 @@
 ;;; in an environment of its own; its procedures are added globally.
 ;;; Then the language server (--lsp), lsp.scm with ide-check.scm, which
 ;;; reads and checks a file without running it, in an environment
-;;; extending the editor's, whose scanner and indentation it uses;
-;;; ide-file-symbols and ide-diagnostics are added globally.
+;;; extending the editor's, whose scanner and indentation it uses.
 
 (let ((env (extend-top-level-environment
 	    (->environment '(runtime emacs-interface)))))
@@ -64,10 +63,6 @@
     (let ((directory (directory-pathname (current-load-pathname))))
       (load (merge-pathnames "ide-check" directory) env)
       (load (merge-pathnames "lsp" directory) env)))
-  (for-each (lambda (name)
-	      (environment-define system-global-environment name
-				  (environment-lookup env name)))
-	    '(ide-file-symbols ide-diagnostics))
   ;; For --lsp (runtime/command-line.scm).
   (environment-define (->environment '(runtime emacs-interface))
 		      'lsp-serve
