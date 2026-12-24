@@ -330,6 +330,27 @@ def swank(program, work, mech):
     check(name + ' swank: who calls (xref :calls)',
           isinstance(xrefs, list) and any(x[0] == '(define quad)' for x in xrefs), ret)
 
+    # A read at the REPL asks Emacs for a line.
+    rid = s.start('(swank-repl:listener-eval "(string-append (read-line) \\"!\\")")', ':repl-thread')
+    ev = s.until(lambda m: head(m) in (':read-string', ':return'))
+    check(name + ' swank: read-line sends :read-string', head(ev[-1]) == ':read-string', ev)
+    if head(ev[-1]) == ':read-string':
+        s.send('(:emacs-return-string %s %s "hello\n")' % (ev[-1][1], ev[-1][2]))
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        check(name + ' swank: read-line reads the line', '"hello!"' in output(ev), ev)
+    rid = s.start('(swank-repl:listener-eval "(read-line)")', ':repl-thread')
+    ev = s.until(lambda m: head(m) in (':read-string', ':return'))
+    if head(ev[-1]) == ':read-string':
+        tag = ev[-1][2]
+        s.send('(:emacs-interrupt %s)' % ev[-1][1])     # C-c C-c in the REPL's read
+        ev = s.until(lambda m: head(m) == ':debug-activate')
+        d = debug_of(ev)
+        if d:
+            s.start('(swank:throw-to-toplevel)', d[1])
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        check(name + ' swank: an aborted read sends :read-aborted',
+              d and any(head(m) == ':read-aborted' and m[2] == tag for m in ev), ev)
+
     # What SLIME shows about names.
     ret, ev = s.rex('(swank:simple-completions "string-pad" (quote nil))')
     check(name + ' swank: completions', 'string-pad-left' in str(ok_value(ret)), ret)
@@ -390,6 +411,22 @@ def swank(program, work, mech):
     check(name + ' swank: throw-to-toplevel', d and ev[-1][1][0] == Sym(':abort'), ev)
     ret, ev = listener('(+ 1 1)')
     check(name + ' swank: the REPL after sldb', value(2) in output(ev), (ret, ev))
+
+    # A restart that needs a value asks for it in the minibuffer.
+    rid = s.start('(swank-repl:listener-eval "(+ 1 (vector-ref (vector 10 20) 5))")', ':repl-thread')
+    ev = s.until(lambda m: head(m) == ':debug-activate')
+    d = debug_of(ev)
+    names = [r[0] for r in d[4]] if d else []
+    check(name + ' swank: use-value is offered', 'use-value' in names, names)
+    if 'use-value' in names:
+        s.start('(swank:invoke-nth-restart-for-emacs %d %d)' % (d[2], names.index('use-value')), d[1])
+        ev = s.until(lambda m: head(m) in (':read-from-minibuffer', ':return'))
+        check(name + ' swank: use-value prompts in the minibuffer',
+              head(ev[-1]) == ':read-from-minibuffer', ev)
+        if head(ev[-1]) == ':read-from-minibuffer':
+            s.send('(:emacs-return %s %s "1")' % (ev[-1][1], ev[-1][2]))
+            ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+            check(name + ' swank: use-value goes on with the value', value(21) in output(ev), ev)
 
     ret, ev = listener("((access installed-slime-version (->environment '(runtime swank))))")
     check(name + " swank: the version of an installed SLIME", '"2.31"' in output(ev), (ret, ev))

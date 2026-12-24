@@ -308,7 +308,7 @@ USA.
 	       (set! condition c)
 	       (invoke-sldb socket (+ level 1) c))
 	   (lambda ()
-	     (set! value (emacs-rex socket sexp pstring id))
+	     (set! value (emacs-rex socket sexp pstring id level))
 	     (set! done? #t)
 	     unspecific)))
        (lambda ()
@@ -323,9 +323,13 @@ USA.
 (define-deferred *index*
   (make-unsettable-parameter unspecific))
 
-(define (emacs-rex socket sexp pstring id)
+(define-deferred *rex-level*		;the debugger's level, 0 at the top
+  (make-unsettable-parameter 0))
+
+(define (emacs-rex socket sexp pstring id level)
   (parameterize ((*buffer-pstring* pstring)
-		 (*index* id))
+		 (*index* id)
+		 (*rex-level* level))
     (eval (cons* (car sexp) socket (map quote-special (cdr sexp)))
 	  swank-env)))
 
@@ -469,27 +473,170 @@ USA.
 	(lambda ()
 	  (eval sexp (if (default-object? env) (buffer-env) env)))))))
 
+;;; While Scheme evaluates for SLIME, its output goes to SLIME's REPL, and
+;;; so do its reads: a read that needs more asks Emacs for a line, with
+;;; (:read-string THREAD TAG), and SLIME's REPL takes the line, which
+;;; comes back as (:emacs-return-string THREAD TAG STRING).  A read left
+;;; unfinished, by an abort, is ended in Emacs by (:read-aborted THREAD
+;;; TAG).  Prompts for an expression or a string, as use-value's, are in
+;;; Emacs's minibuffer, and for a confirmation, y or n.
 (define (with-output-to-repl socket thunk)
-  (let ((p (make-textual-port repl-port-type socket)))
+  (let ((p (make-textual-port repl-port-type (make-repl-port-state socket))))
     (dynamic-wind
 	(lambda () unspecific)
-	(lambda () (parameterize ((current-output-port p)) (thunk)))
+	(lambda ()
+	  (parameterize ((current-output-port p)
+			 (current-input-port p)
+			 (interaction-i/o-port p))
+	    (thunk)))
 	(lambda () (flush-output-port p)))))
+
+(define-record-type repl-port-state
+    (%make-repl-port-state socket input index)
+    repl-port-state?
+  (socket repl-port-state-socket)
+  (input repl-port-state-input set-repl-port-state-input!)
+  (index repl-port-state-index set-repl-port-state-index!))
+
+(define (make-repl-port-state socket)
+  (%make-repl-port-state socket "" 0))
+
+(define (repl-port-socket port)
+  (repl-port-state-socket (textual-port-state port)))
+
+;;; The next character of input, or an end of file, without taking it.
+(define (repl-port-peek port)
+  (let ((state (textual-port-state port)))
+    (let loop ()
+      (let ((input (repl-port-state-input state))
+	    (index (repl-port-state-index state)))
+	(cond ((< index (string-length input)) (string-ref input index))
+	      ((eof-object? input) input)
+	      (else
+	       (set-repl-port-state-input! state
+					   (read-string-from-emacs
+					    (repl-port-state-socket state)))
+	       (set-repl-port-state-index! state 0)
+	       (loop)))))))
+
+(define (read-string-from-emacs socket)
+  (let ((tag (next-tag!))
+	(done? #f))
+    (dynamic-wind
+	(lambda () unspecific)
+	(lambda ()
+	  (write-message `(:read-string 0 ,tag) socket)
+	  (let ((string (wait-for-emacs socket tag)))
+	    (set! done? #t)
+	    (if (string? string) string (eof-object))))
+	(lambda ()
+	  (if (not done?)
+	      (write-message `(:read-aborted 0 ,tag) socket))))))
+
+(define (emacs-prompt port message)	;MESSAGE: (... TAG) -> the reply
+  (let ((socket (repl-port-socket port))
+	(tag (next-tag!)))
+    (write-message (message tag) socket)
+    (wait-for-emacs socket tag)))
+
+(define (prompt-from-emacs port prompt)	;a string, or an abort
+  (let ((string
+	 (emacs-prompt port
+		       (lambda (tag)
+			 `(:read-from-minibuffer 0 ,tag ,prompt nil)))))
+    (if (string? string)
+	string
+	(invoke-restart (find-restart 'abort)))))
 
 (define-deferred repl-port-type
   (make-textual-port-type
    `((write-char
       ,(lambda (port char)
 	 (write-message `(:write-string ,(string char))
-			(textual-port-state port))
+			(repl-port-socket port))
 	 1))
      (write-substring
       ,(lambda (port string start end)
 	 (if (< start end)
 	     (write-message `(:write-string ,(substring string start end))
-			    (textual-port-state port)))
-	 (- end start))))
+			    (repl-port-socket port)))
+	 (- end start)))
+     (read-char
+      ,(lambda (port)
+	 (let ((char (repl-port-peek port)))
+	   (if (char? char)
+	       (let ((state (textual-port-state port)))
+		 (set-repl-port-state-index! state
+					     (+ (repl-port-state-index state) 1))))
+	   char)))
+     (peek-char ,repl-port-peek)
+     (unread-char
+      ,(lambda (port char)
+	 char
+	 (let ((state (textual-port-state port)))
+	   (if (> (repl-port-state-index state) 0)
+	       (set-repl-port-state-index! state
+					   (- (repl-port-state-index state) 1))))))
+     (char-ready?
+      ,(lambda (port)
+	 (let ((state (textual-port-state port)))
+	   (let ((input (repl-port-state-input state)))
+	     (or (eof-object? input)
+		 (< (repl-port-state-index state) (string-length input)))))))
+     (prompt-for-expression
+      ,(lambda (port prompt)
+	 (read-from-string (prompt-from-emacs port prompt))))
+     (prompt-for-string ,prompt-from-emacs)
+     (prompt-for-confirmation
+      ,(lambda (port prompt)
+	 (elisp-true?
+	  (emacs-prompt port (lambda (tag) `(:y-or-n-p 0 ,tag ,prompt)))))))
    #f))
+
+;;;; Replies from Emacs
+
+;;; Emacs's replies to a read or a prompt, ((TAG . VALUE) ...).  Messages
+;;; are handled while one is waited for, as in the loop of the top level.
+(define emacs-replies '())
+(define last-tag 0)
+
+(define (next-tag!)
+  (set! last-tag (+ last-tag 1))
+  last-tag)
+
+(define (wait-for-emacs socket tag)
+  (let loop ()
+    (let ((reply (assv tag emacs-replies)))
+      (if reply
+	  (begin
+	    (set! emacs-replies (del-assv tag emacs-replies))
+	    (cdr reply))
+	  (begin
+	    (process-one-message socket (*rex-level*))
+	    (loop))))))
+
+(define (note-emacs-reply! tag value)
+  (set! emacs-replies (cons (cons tag value) emacs-replies))
+  unspecific)
+
+(define-message-handler '(':emacs-return-string datum datum datum)
+  (lambda (socket level thread tag string)
+    socket level thread
+    (note-emacs-reply! tag string)))
+
+(define-message-handler '(':emacs-return datum datum datum)
+  (lambda (socket level thread tag value)
+    socket level thread
+    (note-emacs-reply! tag value)))
+
+;;; C-c C-c while swank reads, as in SLIME's REPL reading a line: as a
+;;; keyboard interrupt.
+(define-message-handler '(':emacs-interrupt datum)
+  (lambda (socket level thread)
+    socket level thread
+    (with-simple-restart 'continue "Continue from interrupt."
+      (lambda ()
+	(error "Keyboard Interrupt.")))))
 
 (define (swank:pprint-eval socket string)
   socket
@@ -1038,9 +1185,15 @@ swank:xref
   socket args
   (continue (sldb-state.restarts (*sldb-state*))))
 
+;;; A restart that needs values, as use-value does, prompts for them in
+;;; Emacs's minibuffer (see the REPL port).
 (define (swank:invoke-nth-restart-for-emacs socket sldb-level n)
-  socket sldb-level
-  (invoke-restart (list-ref (sldb-state.restarts (*sldb-state*)) n)))
+  sldb-level
+  (with-output-to-repl socket
+    (lambda ()
+      (invoke-restart-interactively
+       (list-ref (sldb-state.restarts (*sldb-state*)) n)
+       (sldb-state.condition (*sldb-state*))))))
 
 (define (swank:debugger-info-for-emacs socket from to)
   socket
