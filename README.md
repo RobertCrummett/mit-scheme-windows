@@ -20,6 +20,8 @@ Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
   xscheme.el (`--emacs`), Geiser, cmuscheme and Neovim's Conjure;
   `mechanics --lsp` is a language server, for Neovim and other LSP editors
   (below).
+- SLY: `M-x sly` starts either program, set up as in the zip's README; or
+  `(start-slynk)` at the REPL, then `M-x sly-connect`.
 
 SLIME does not ask whether to go on with a swank of another version when
 it starts Scheme with the `:init` that `src/runtime/swank.scm` suggests, or
@@ -72,7 +74,7 @@ with any generator and configuration: `cmake -B build` and
 `cmake --build build` put the programs in `build\bin`.
 
     .\build.cmd msvc smoke      a quick test of both programs, their messages and the REPL
-    .\build.cmd msvc editors    what SLIME, xscheme.el, the editors that use pipes and LSP clients get
+    .\build.cmd msvc editors    what SLIME, SLY, xscheme.el, the editors that use pipes and LSP clients get
     .\build.cmd msvc check      MIT Scheme's own tests (about a minute), then repl and editors
     .\build.cmd msvc bench      timings, in build\msvc\bench\bench.txt
     .\build.cmd msvc package    build\msvc\mit-scheme-12.1-windows-x86-64.zip

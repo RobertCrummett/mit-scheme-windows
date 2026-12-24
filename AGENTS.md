@@ -5,7 +5,7 @@ Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
     .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
     .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 10 s)
-    .\build.cmd msvc editors          what SLIME (SWANK), xscheme.el, Conjure, Geiser and LSP clients get (tests\editors, Python 3, 25 s)
+    .\build.cmd msvc editors          what SLIME (SWANK), SLY (slynk), xscheme.el, Conjure, Geiser and LSP clients get (tests\editors, Python 3, 1 min)
     .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
     .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
     .\build.cmd msvc package          the zip
@@ -46,6 +46,11 @@ Things that are not obvious:
   its own from a pipe is an interrupt, as at the console (ntconsole.c):
   Conjure's SIGINT would end the process. conjure.py and geiser.py talk
   as Conjure and geiser-mit do.
+  src/runtime/slynk.scm is SLY's server, in swank.scm's package (it uses
+  its packets, debugger state and inspector), with its own loop: one
+  thread, and a 200 ms timer while code runs, for output and C-c C-c;
+  tests/editors/sly.py is a SLY stand-in. Both are the same in the macOS
+  port, but for the end of each.
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix

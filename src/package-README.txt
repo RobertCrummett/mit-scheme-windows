@@ -231,6 +231,26 @@ Scheme on Windows.
     return stdio
   end
 
+Emacs with SLY: with this in your init file (the paths are where you
+unpacked the zip), M-x sly starts mechanics, and C-u M-x sly asks which
+of the two.
+
+  (defun sly-mit-scheme-init (port-file _coding-system)
+    (format "(start-slynk %S)\n" port-file))
+  (setq sly-lisp-implementations
+        '((mechanics ("C:/sicm/mechanics.exe") :init sly-mit-scheme-init)
+          (mit-scheme ("C:/sicm/mit-scheme.exe") :init sly-mit-scheme-init)))
+  (add-hook 'scheme-mode-hook 'sly-editing-mode)
+
+Or (start-slynk) at the REPL, then M-x sly-connect, to 127.0.0.1 and
+the port it names (4005, or the next free one).  SLY's REPL (with
+scmutils' simplified values in mechanics), C-x C-e, C-c C-c on a
+definition, C-c C-l and C-c C-k, completion, the arglist as you type,
+M-. (into the runtime's and scmutils' sources too), describe, apropos,
+the debugger, the inspector, and C-c C-c in the REPL (C-c C-b in a
+file) to interrupt work.  Stickers, the trace dialog, stepping and
+who-calls are not supported, and SLY says so.
+
 mechanics --lsp (or mit-scheme --lsp) is a language server, for Neovim
 and other editors that speak LSP.  It reads the files and never runs
 them; it shows reader errors, names that are not defined and calls with
