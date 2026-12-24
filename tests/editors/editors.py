@@ -367,6 +367,9 @@ def swank(program, work, mech):
     items = ok_value(ret)
     check(name + ' swank: apropos',
           isinstance(items, list) and items and plist(items[0]).get(Sym(':designator')), ret)
+    # ide.scm's parts, as editors' servers use them.
+    ret, ev = listener("(ide-arity-text '(2 . 3))")
+    check(name + ' swank: ide-arity-text', '"2 or 3 arguments"' in output(ev), (ret, ev))
     ret, ev = s.rex('(swank:swank-expand-1 "(let* ((a 1) (b a)) b)")')
     check(name + ' swank: macroexpand', 'let' in str(ok_value(ret)), ret)
 

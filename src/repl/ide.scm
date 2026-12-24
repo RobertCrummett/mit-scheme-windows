@@ -16,6 +16,7 @@
 ;;; (ide-frame-location frame)     => (file line column), or #f
 ;;; (ide-note-file! file)          the definitions in FILE are found too
 ;;; (ide-references symbol env calls?) => ((file line column caller) ...)
+;;; (ide-arity-text arity)         => "2 or 3 arguments", or #f
 ;;;
 ;;; Lines and columns count from 0, columns in characters; a file is an
 ;;; absolute namestring of a file that exists, as ide-true-name writes it
@@ -1054,6 +1055,29 @@
 		     (loop j)))))))
     (reverse! places)))
 
+;;;; Arities
+
+;;; What a procedure-arity (as procedure-arity gives, or (MIN . MAX)
+;;; with MAX #f for no limit) allows, for "f takes ...": "no
+;;; arguments", "1 argument", "2 or 3 arguments", "at least 2
+;;; arguments", "1 to 4 arguments".  #f if ARITY is not one.
+(define (ide-arity-text arity)
+  (safely
+   (lambda ()
+     (let ((low (procedure-arity-min arity))
+	   (high (procedure-arity-max arity)))
+       (define (arguments n)
+	 (cond ((= n 0) "no arguments")
+	       ((= n 1) "1 argument")
+	       (else (string-append (number->string n) " arguments"))))
+       (cond ((not high) (string-append "at least " (arguments low)))
+	     ((= low high) (arguments low))
+	     ((= high (+ low 1))
+	      (string-append (number->string low) " or " (arguments high)))
+	     (else
+	      (string-append (number->string low) " to " (arguments high))))))
+   #f))
+
 ;;;; Completions and apropos
 
 (define (environment-chain env)
@@ -1190,5 +1214,5 @@
 
 (define ide-exports
   '(ide-definitions ide-source-text ide-arglist ide-documentation
-    ide-completions ide-apropos ide-frame-location ide-note-file!
-    ide-references))
+    ide-completions ide-apropos ide-arity-text ide-frame-location
+    ide-note-file! ide-references))
