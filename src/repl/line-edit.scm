@@ -373,10 +373,11 @@
 ;;; repl-settings.scm in the user's folder for MIT Scheme (or the file named
 ;;; by MITSCHEME_REPL_SETTINGS) is evaluated in an environment of its own that
 ;;; has the procedures `colors', `style', `keywords', `indent-body',
-;;; `history-size', `error-levels', `show-time', `float-digits' and
-;;; `math-display'.  It is read when the editor starts, and again before a
-;;; prompt whenever it has changed.  If it signals an error, that is
-;;; reported in one line and the defaults are used until it is fixed.
+;;; `history-size', `error-levels', `show-time', `float-digits',
+;;; `math-display' and `unicode-math'.  It is read when the editor starts,
+;;; and again before a prompt whenever it has changed.  If it signals an
+;;; error, that is reported in one line and the defaults are used until it
+;;; is fixed.
 
 (define default-styles
   '((prompt bold magenta)
@@ -449,7 +450,8 @@
 	(cons 'error-levels #f)
 	(cons 'show-time 2)
 	(cons 'float-digits #f)
-	(cons 'math-display #f)))
+	(cons 'math-display #f)
+	(cons 'unicode-math #t)))
 
 (define (apply-settings! s)
   (define (get key) (cdr (assq key s)))
@@ -467,7 +469,8 @@
   (set! error-levels? (get 'error-levels))
   (set! show-time-ms (let ((s (get 'show-time))) (and s (* 1000 s))))
   (set! float-digits (get 'float-digits))
-  (set-math-display! (get 'math-display))
+  (set-scmutils-switch! 'scmutils/math-display? (get 'math-display))
+  (set-scmutils-switch! 'scmutils/unicode-display? (get 'unicode-math))
   (set-farewell-style! (style-code 'note)))
 
 ;; The goodbye at exit ("Moriturus te salutat."), which the microcode
@@ -476,15 +479,16 @@
   ((make-primitive-procedure 'set-farewell-style! 1)
    (string-for-primitive (or code ""))))
 
-;; The switch is in scmutils' REPL printer (its kernel/custom-repl.scm, as
-;; changed for Windows), when scmutils is loaded.
-(define (set-math-display! on?)
+;; The switches are in scmutils' REPL printer and 2-D display (its
+;; kernel/custom-repl.scm and display/exdisplay.scm, as changed for
+;; Windows), when scmutils is loaded.
+(define (set-scmutils-switch! name on?)
   (quietly
    (lambda ()
      (let ((env (environment-lookup user-initial-environment
 				    'scmutils-base-environment)))
-       (if (environment-bound? env 'scmutils/math-display?)
-	   (environment-assign! env 'scmutils/math-display? on?))))))
+       (if (environment-bound? env name)
+	   (environment-assign! env name on?))))))
 
 ;; The environment the settings file runs in; its procedures change S.
 (define (settings-environment s)
@@ -519,6 +523,7 @@
     (setting! 'colors boolean? "#t or #f")
     (setting! 'error-levels boolean? "#t or #f")
     (setting! 'math-display boolean? "#t or #f")
+    (setting! 'unicode-math boolean? "#t or #f")
     (setting! 'history-size exact-positive-integer? "a positive whole number")
     (setting! 'show-time (lambda (x) (or (not x) (and (real? x) (>= x 0))))
 	      "a number of seconds or #f")

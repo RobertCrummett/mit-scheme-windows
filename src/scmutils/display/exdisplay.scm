@@ -69,6 +69,9 @@ USA.
 ;;; ----- + |  ---------  |     
 ;;;   2      \    d e    /      
 
+;;; Windows port: on a console it draws with Unicode characters instead
+;;; (see "Unicode 2D displays" below, and scmutils/unicode-display?).
+
 ;;; Unlike Jaffer's code, this version does not handle line breaks.  We
 ;;; can extend it some day.
 
@@ -98,6 +101,16 @@ USA.
 (define last-tex-string-generated)
 
 (define enable-tex-display #t)
+
+;;; Windows port: whether 2d-show-expression draws with Unicode
+;;; characters (Greek letters, partial signs, raised digits, drawn lines)
+;;; or in ASCII: #t, #f, or auto, which is Unicode when the output is a
+;;; console and ASCII when it is a file or a pipe.  The line editor sets
+;;; it from (unicode-math #f) in repl-settings.scm.
+(define scmutils/unicode-display? 'auto)
+
+;;; The columns STRING takes on a terminal: a combining mark takes none.
+(define scmutils/display-columns)
 
 (let ()					;package all stuff internally
 
@@ -215,7 +228,20 @@ USA.
 (define (box-width box)
   (if (explicit-box? box)
       (list-ref box 2)
-      (string-length box)))
+      (string-columns box)))
+
+;;; Windows port: a dot over a letter may be a character of its own.
+(define (string-columns string)
+  (let ((n (string-length string)))
+    (let loop ((i 0) (columns 0))
+      (if (= i n)
+	  columns
+	  (loop (+ i 1)
+		(if (<= #x300 (char->integer (string-ref string i)) #x36F)
+		    columns
+		    (+ columns 1)))))))
+
+(set! scmutils/display-columns string-columns)
 
 (define (box-binding-power box)
   (if (explicit-box? box)
@@ -827,6 +853,16 @@ USA.
 
 ;;; matrix list is a list of rows where each row is a list
 (define (2d:unparse-matrix uptable matrix-list)
+  (define (bracket string)
+    (lambda (box)
+      (strings->vbox (box-voffset box)
+		     (make-list (box-nlines box) string))))
+  (2d:layout-matrix matrix-list #t (bracket "[") (bracket "]")))
+
+;;; Windows port: separated from 2d:unparse-matrix, for the Unicode
+;;; display.  SPACED? puts blank lines between the rows; LEFT and RIGHT
+;;; make the brackets for a box.
+(define (2d:layout-matrix matrix-list spaced? left right)
   ;;first pad all elements in each column to the max width in the
   ;;column
   (define (transpose matrix-lists)
@@ -853,18 +889,16 @@ USA.
 	       matrix-with-lengthened-rows))
 	 ;;glue the rows together, with separated by blank lines
 	 (separated-row-boxes
-	  (interpolate (make-empty-box (box-width (car row-boxes)) 1)
-		       row-boxes))
+	  (if spaced?
+	      (interpolate (make-empty-box (box-width (car row-boxes)) 1)
+			   row-boxes)
+	      row-boxes))
 	 (all-elts
 	  (glue-vert separated-row-boxes))
 	 ;;surround matrix by brackets
 	 (with-brackets
 	  (glue-horiz
-	   (list (strings->vbox (box-voffset all-elts)
-				(make-list (box-nlines all-elts) "["))
-		 all-elts
-		 (strings->vbox (box-voffset all-elts)
-				(make-list (box-nlines all-elts) "]"))))))
+	   (list (left all-elts) all-elts (right all-elts)))))
     ;;center matrix vertically
     (shift-top-to
      (floor->exact (/ (box-nlines with-brackets) 2))
@@ -1064,29 +1098,35 @@ USA.
 
 (define (unparse exp symbol-substs uptable)
   (let ((exp (unparse-special-convert exp))
-	(up (lambda (exp) (unparse exp symbol-substs uptable))))
+	(up (lambda (exp) (unparse exp symbol-substs uptable)))
+	;; Windows port: an element of a tuple or matrix.
+	(cell
+	 (lambda (exp)
+	   (if (eq? uptable uni:unparse-table)
+	       (uni:unparse-cell exp)
+	       (unparse exp symbol-substs uptable)))))
     (cond ((null? exp) "")
 	  ((number? exp) (unparse-number exp symbol-substs uptable))
 	  ((symbol? exp) (unparse-symbol exp symbol-substs uptable))
 	  ((up-maker? exp)
 	   ((cadr (assq 'column uptable))
 	    uptable
-	    (map list (map up (cdr exp)))))
+	    (map list (map cell (cdr exp)))))
 	  ((down-maker? exp)
 	   ((cadr (assq 'row uptable))
 	    uptable
 	    ;; For horizontal format
 	    ;;(list (map up (cdr exp)))
 	    ;; For vertical format
-	    (map list (map up (cdr exp)))))
+	    (map list (map cell (cdr exp)))))
 	  ((vector-maker? exp)
 	   ((cadr (assq 'vector uptable))
 	    uptable
-	    (map up (cdr exp))))
+	    (map cell (cdr exp))))
 	  ((matrix-by-rows-maker? exp)
 	   ((cadr (assq 'matrix uptable))
 	    uptable
-	    (map (lambda (row) (cdr (map up row)))
+	    (map (lambda (row) (map cell (cdr row)))
 		 (cdr exp))))
 	  ((eq? (car exp) '+)
 	   (process-sum exp symbol-substs uptable))
@@ -1315,6 +1355,334 @@ USA.
 		processed-terms
 		)))))))
 
+;;;; Unicode 2D displays (Windows port)
+
+;;; The same layout as the ASCII display, with
+;;;   Greek letters for their names, and the signs for hbar, infty, nabla;
+;;;   a dot (or two) over a letter for xdot (xdotdot), and primes;
+;;;   raised and lowered digits, on the line, for whole-number exponents
+;;;   and subscripts;
+;;;   the partial sign with its index lowered, and the root sign;
+;;;   a fraction of numbers on the line, if nothing beside it is tall;
+;;;   drawn fraction bars, parentheses and brackets.  An up is in
+;;;   parentheses and a down in brackets, as in the book.
+;;; Every character takes one column.  The tall parentheses are of the
+;;; box-drawing characters, which more fonts have, and join without
+;;; gaps, than the pieces of parentheses at U+239B.
+
+(define (one-line? box)
+  (= (box-nlines box) 1))
+
+(define (box->string box)		;a one-line box's text
+  (apply string-append (line-elements (car (box-lines box)))))
+
+;;; BOX's text in the characters of TABLE, an alist; #f if BOX is taller
+;;; than a line or TABLE does not have them all.
+(define (translate-box box table)
+  (and (one-line? box)
+       (let ((chars
+	      (map (lambda (char) (assv char table))
+		   (string->list (box->string box)))))
+	 (and (pair? chars)
+	      (every pair? chars)
+	      (list->string (map cdr chars))))))
+
+(define superscripts
+  (map cons (string->list "0123456789\x2212;") (string->list "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")))
+
+(define subscripts
+  (map cons (string->list "0123456789\x2212;") (string->list "₀₁₂₃₄₅₆₇₈₉₋")))
+
+(define (ends-raised? box)		;so another exponent would run on
+  (and (one-line? box)
+       (let* ((string (box->string box))
+	      (n (string-length string)))
+	 (and (> n 0)
+	      (any (lambda (entry)
+		     (char=? (cdr entry) (string-ref string (- n 1))))
+		   superscripts)))))
+
+;;; A column of characters as high as BOX and beside it: TOP and BOTTOM at
+;;; the ends and MIDDLE between, or ONE if BOX is one line high.
+(define (tall-delimiter one top middle bottom)
+  (lambda (box)
+    (let ((n (box-nlines box)))
+      (if (= n 1)
+	  one
+	  (strings->vbox (box-voffset box)
+			 (append (list top)
+				 (make-list (- n 2) middle)
+				 (list bottom)))))))
+
+(define left-paren (tall-delimiter "(" "╭ " "│ " "╰ "))
+(define right-paren (tall-delimiter ")" " ╮" " │" " ╯"))
+(define left-bracket (tall-delimiter "[" "┌ " "│ " "└ "))
+(define right-bracket (tall-delimiter "]" " ┐" " │" " ┘"))
+
+(define (uni:parenthesize uptable box)
+  (make-box-with-bp max-bp
+		    (glue-horiz (list (left-paren box) box (right-paren box)))))
+
+(define (uni:unparse-difference uptable args)
+  (let ((args (map (lambda (a) (insure-bp uptable 100 a)) args)))
+    (make-box-with-bp 100 (glue-horiz (interpolate " − " args)))))
+
+(define (uni:unparse-negation uptable args)
+  (make-box-with-bp 99
+		    (glue-horiz
+		     (list "−" (insure-bp uptable 101 (car args))))))
+
+(define (uni:unparse-signed-sum uptable signs terms)
+  (let ((args (map (lambda (a) (insure-bp uptable 100 a)) terms)))
+    (make-box-with-bp
+     100
+     (glue-horiz
+      (append (if (eq? (car signs) '-) (list "−") '())
+	      (list (car args))
+	      (append-map (lambda (sign arg)
+			    (list (if (eq? sign '-) " − " " + ") arg))
+			  (cdr signs)
+			  (cdr args)))))))
+
+;;; A negative first factor needs no parentheses, and -1 is only a sign.
+(define (uni:unparse-product uptable args)
+  (define (product args)
+    (interpolate " " (map (lambda (a) (insure-bp uptable 120 a)) args)))
+  (if (and (pair? args)
+	   (pair? (cdr args))
+	   (= (box-binding-power (car args)) 99))
+      (make-box-with-bp
+       99
+       (glue-horiz
+	(if (and (one-line? (car args))
+		 (string=? (box->string (car args)) "−1"))
+	    (cons "−" (product (cdr args)))
+	    (cons* (car args) " " (product (cdr args))))))
+      (2d:unparse-product uptable args)))
+
+;;; A fraction of numbers is drawn small, on the line, in an expression that
+;;; is otherwise not tall, and with a bar in one that is, to match.  The
+;;; elements of a tuple are each such an expression.
+
+(define small-fractions? #f)		;whether to draw them so
+(define small-fraction-drawn? #f)	;what has been drawn
+(define tall-drawn? #f)
+
+(define (uni:unparse-cell exp)
+  (define (draw small?)
+    (fluid-let ((small-fractions? small?))
+      (unparse exp uni:symbol-substs uni:unparse-table)))
+  (if (or (up-maker? exp) (down-maker? exp)
+	  (vector-maker? exp) (matrix-by-rows-maker? exp))
+      (draw #f)
+      (fluid-let ((small-fraction-drawn? #f) (tall-drawn? #f))
+	(let ((box (draw #t)))
+	  (if (and small-fraction-drawn? tall-drawn?)
+	      (draw #f)
+	      box)))))
+
+(define fraction-characters
+  '(("1/2" . "½") ("1/3" . "⅓") ("2/3" . "⅔") ("1/4" . "¼") ("3/4" . "¾")
+    ("1/8" . "⅛") ("3/8" . "⅜") ("5/8" . "⅝") ("7/8" . "⅞")))
+
+;;; 1/2 as one character, if it is one that fonts have, or else 3/16 with
+;;; its numbers raised and lowered; #f for a fraction that is not small.
+(define (small-fraction numerator denominator)
+  (define (number? box)
+    (and (one-line? box)
+	 (<= 1 (box-width box) 3)
+	 (every char-numeric? (string->list (box->string box)))))
+  (and (number? numerator)
+       (number? denominator)
+       (let ((entry
+	      (assoc (string-append (box->string numerator)
+				    "/"
+				    (box->string denominator))
+		     fraction-characters)))
+	 (if entry
+	     (cdr entry)
+	     (string-append (translate-box numerator superscripts)
+			    "/"
+			    (translate-box denominator subscripts))))))
+
+(define (uni:unparse-quotient uptable args)
+  (let ((small
+	 (and small-fractions? (small-fraction (car args) (cadr args)))))
+    (if small
+	(begin
+	  (set! small-fraction-drawn? #t)
+	  (make-box-with-bp 120 small))
+	(begin
+	  (set! tall-drawn? #t)
+	  (uni:stacked-quotient args)))))
+
+;;; The bar of a fraction of fractions is wider than theirs.
+(define (uni:stacked-quotient args)
+  (let* ((box1 (car args))
+	 (box2 (cadr args))
+	 (width (max (box-width box1) (box-width box2)))
+	 (bar (make-string (if (and (one-line? box1) (one-line? box2))
+			       width
+			       (+ width 2))
+			   #\─)))
+    (make-box-with-bp 120 (glue-below (glue-above box1 bar) box2))))
+
+(define (uni:unparse-expt uptable args)
+  (let ((raised (translate-box (cadr args) superscripts))
+	(base (insure-bp uptable 140 (car args))))
+    (if (and raised (one-line? base))
+	(make-box-with-bp
+	 130
+	 (glue-horiz (list (if (ends-raised? base)
+			       (uni:parenthesize uptable base)
+			       base)
+			   raised)))
+	(2d:unparse-expt uptable args))))
+
+(define (uni:unparse-superscript uptable args)
+  (let ((raised (translate-box (cadr args) superscripts))
+	(top (insure-bp uptable 140 (car args))))
+    (if (and raised (one-line? top))
+	(make-box-with-bp 140 (glue-horiz (list top raised)))
+	(2d:unparse-superscript uptable args))))
+
+(define (uni:unparse-subscript uptable args)
+  (let ((lowered (translate-box (cadr args) subscripts))
+	(top (insure-bp uptable 140 (car args))))
+    (if (and lowered (one-line? top))
+	(make-box-with-bp 140 (glue-horiz (list top lowered)))
+	(2d:unparse-subscript uptable args))))
+
+(define (uni:unparse-second-derivative uptable args)
+  (uni:unparse-nth-derivative uptable (list (car args) "2")))
+
+(define (uni:unparse-nth-derivative uptable args)
+  (make-box-with-bp
+   140
+   (glue-horiz (list (uni:unparse-expt uptable (list "D" (cadr args)))
+		     (insure-bp uptable 140 (car args))))))
+
+(define (uni:unparse-partial uptable indices)
+  (uni:unparse-subscript uptable
+			 (list "∂"
+			       (make-box-with-bp
+				max-bp
+				(glue-horiz (interpolate "," indices))))))
+
+(define (uni:unparse-partial-derivative uptable args)
+  (make-box-with-bp
+   140
+   (glue-horiz (list (uni:unparse-partial uptable (cdr args))
+		     (insure-bp uptable 140 (car args))))))
+
+(define (uni:unparse-sqrt uptable args)
+  (make-box-with-bp
+   130
+   (glue-horiz (list "√" (insure-bp uptable 140 (car args))))))
+
+;;; A mark goes over a single letter; a longer name has the ASCII form.
+;;; string->nfc makes one character of letter and mark where there is one
+;;; (x and r, not theta, phi or q).
+(define (mark-over mark otherwise)
+  (lambda (uptable args)
+    (let ((box (car args)))
+      (if (and (one-line? box) (= (box-width box) 1))
+	  (string->nfc (string-append (box->string box) mark))
+	  (otherwise uptable args)))))
+
+(define uni:unparse-dotted
+  (mark-over "\x307;" 2d:unparse-dotted))
+
+(define uni:unparse-dotdotted
+  (mark-over "\x308;" 2d:unparse-dotdotted))
+
+(define (primed-with primes)
+  (lambda (uptable args)
+    (let ((box (insure-bp uptable 140 (car args))))
+      (make-box-with-bp 140
+			(glue-horiz
+			 (list box (shift-top-to (box-voffset box) primes)))))))
+
+;;; Blank lines between the rows only if some row is more than a line.
+(define (uni:matrix-unparser left right)
+  (lambda (uptable matrix-list)
+    (if (and (pair? matrix-list) (pair? (cdr matrix-list)))
+	(set! tall-drawn? #t))
+    (make-box-with-bp
+     max-bp
+     (if (null? matrix-list)
+	 (glue-horiz (list (left "") (right "")))
+	 (2d:layout-matrix matrix-list
+			   (any (lambda (row) (not (every one-line? row)))
+				matrix-list)
+			   left
+			   right)))))
+
+(define uni:unparse-up (uni:matrix-unparser left-paren right-paren))
+(define uni:unparse-down (uni:matrix-unparser left-bracket right-bracket))
+
+(define uni:unparse-table
+  `((parenthesize ,uni:parenthesize)
+    (default ,unparse-default)
+    (= ,unparse-equality)
+    (+ ,unparse-sum)
+    (sum ,unparse-sum)
+    (- ,uni:unparse-difference)
+    (* ,uni:unparse-product)
+    (negation ,uni:unparse-negation)
+    (/ ,uni:unparse-quotient)
+    (signed-sum ,uni:unparse-signed-sum)
+    (expt ,uni:unparse-expt)
+    (,derivative-symbol ,unparse-derivative)
+    (derivative ,unparse-derivative)
+    (second-derivative ,uni:unparse-second-derivative)
+    (nth-derivative ,uni:unparse-nth-derivative)
+    (partial-derivative ,uni:unparse-partial-derivative)
+    (partial ,uni:unparse-partial)
+    (subscript ,uni:unparse-subscript)
+    (superscript ,uni:unparse-superscript)
+    (vector ,(lambda (uptable args)
+	       (uni:unparse-down uptable (map list args))))
+    (row ,uni:unparse-down)
+    (column ,uni:unparse-up)
+    (down ,uni:unparse-down)
+    (up ,uni:unparse-up)
+    (matrix ,uni:unparse-down)
+    (sqrt ,uni:unparse-sqrt)
+    (dotted ,uni:unparse-dotted)
+    (dotdotted ,uni:unparse-dotdotted)
+    (primed ,(primed-with "′"))
+    (primeprimed ,(primed-with "″"))
+    ))
+
+;;; As in TeX, no capitals that look like Latin ones (Alpha, Beta ...).
+;;; The names are strings because this file is compiled with the reader
+;;; folding case.
+(define uni:symbol-substs
+  (map (lambda (entry)
+	 (list (string->symbol (car entry)) (cadr entry)))
+       '(("derivative" "D")
+	 ("alpha" "α") ("beta" "β") ("gamma" "γ") ("delta" "δ")
+	 ("epsilon" "ε") ("zeta" "ζ") ("eta" "η") ("theta" "θ")
+	 ("iota" "ι") ("kappa" "κ") ("lambda" "λ") ("mu" "μ")
+	 ("nu" "ν") ("xi" "ξ") ("omicron" "ο") ("pi" "π")
+	 ("rho" "ρ") ("sigma" "σ") ("tau" "τ") ("upsilon" "υ")
+	 ("phi" "φ") ("chi" "χ") ("psi" "ψ") ("omega" "ω")
+	 ("varepsilon" "ϵ") ("vartheta" "ϑ") ("varpi" "ϖ")
+	 ("varrho" "ϱ") ("varsigma" "ς") ("varphi" "ϕ")
+	 ("Gamma" "Γ") ("Delta" "Δ") ("Theta" "Θ") ("Lambda" "Λ")
+	 ("Xi" "Ξ") ("Pi" "Π") ("Sigma" "Σ") ("Upsilon" "Υ")
+	 ("Phi" "Φ") ("Psi" "Ψ") ("Omega" "Ω")
+	 ("hbar" "ℏ") ("infty" "∞") ("nabla" "∇"))))
+
+(define (unicode-display?)
+  (if (eq? scmutils/unicode-display? 'auto)
+      (and (channel-type=terminal?
+	    ((access tty-output-channel
+		     (->environment '(runtime console-i/o-port)))))
+	   (not (equal? (get-environment-variable "TERM") "dumb")))
+      scmutils/unicode-display?))
+
 (set! internal-show-expression
   (lambda (exp)
     (set! last-tex-string-generated (expression->tex-string exp))
@@ -1333,7 +1701,9 @@ USA.
 (set! 2d-show-expression
       (lambda (exp)
 	(2d-display-box
-	 (unparse exp 2d:symbol-substs 2d:unparse-table))))
+	 (if (unicode-display?)
+	     (uni:unparse-cell exp)
+	     (unparse exp 2d:symbol-substs 2d:unparse-table)))))
 
 
 (set! expression->tex-string

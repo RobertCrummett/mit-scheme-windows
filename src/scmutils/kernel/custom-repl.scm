@@ -116,7 +116,8 @@ USA.
   (let ((lines (and scmutils/math-display? (scmutils/2d-lines val))))
     (if (and lines
 	     (let ((width (output-port/x-size port)))
-	       (every (lambda (line) (< (string-length line) width)) lines)))
+	       (every (lambda (line) (< (scmutils/display-columns line) width))
+		      lines)))
 	(for-each (lambda (line) (write-string line port) (newline port))
 		  lines)
 	(pp val port))))

@@ -1,0 +1,20 @@
+# Mathematics on a console is drawn in Unicode, by show-expression and
+# with (math-display #t) for values; the dot over phi takes no column.
+#program mechanics
+#settings (math-display #t)
+wait ]=>
+send (show-expression '(up (/ phidot 2) (* -1 (Omega x_1))))\r
+wait No return
+send (* 'omega_0 (expt 'xdot 2))\r
+wait ω₀
+send (set! scmutils/unicode-display? #f)\r
+wait ]=>
+send (2d-show-expression '(* omega (/ 1 b)))\r
+wait omega -
+send (exit)\r
+#> ╭  ½ φ̇   ╮
+#> ╰ −Ω(x₁) ╯
+#= \nω₀ ẋ²\n
+#>       1
+#> omega -
+#>       b

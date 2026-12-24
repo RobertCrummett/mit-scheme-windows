@@ -71,6 +71,9 @@ Things that are not obvious:
   compiler cannot see; a MinGW build with `-flto -Werror=lto-type-mismatch`
   finds them.
 - **The C stack is 1 MB**: C must not recurse down a list.
+- **Unicode mathematics** (display/exdisplay.scm) is drawn on a console;
+  files and pipes get upstream's ASCII. That file is compiled with the
+  reader folding case, so names with capitals are written as strings.
 - **Messages.** A mistake on the command line or at startup is one line
   on stderr, `mit-scheme: what is wrong`, with a non-zero exit and no
   banner or goodbye: the microcode's are in option.c, the runtime's in

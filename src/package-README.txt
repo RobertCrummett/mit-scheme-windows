@@ -34,6 +34,13 @@ In mechanics.exe:
 
   (source 'Lagrange-equations)    ; how scmutils defines it
 
+show-expression draws with Greek letters, raised and lowered digits, dots
+over letters and drawn fraction bars (1/2 is one character where nothing
+beside it is tall): name things 'phi, 'Omega, 'x_1, 'thetadot,
+'thetadotdot, 'xprime.  An up is in round brackets and a down in square
+ones.  Written to a file or a pipe it is plain ASCII, unless
+(set! scmutils/unicode-display? #t).
+
 (source 'name) shows the definition of any of scmutils' procedures, as
 written in its source, with the file and line.
 
@@ -85,6 +92,7 @@ which is read again whenever it changes; for example:
   (error-levels #t)
   (float-digits 6)     ; values like 3.14159 instead of 3.141592653589793
   (math-display #t)    ; in mechanics, values laid out as mathematics
+  (unicode-math #f)    ; mathematics in ASCII: phi, not the Greek letter
   (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
 
 (line-editor #f) turns the editor off for the session, and setting the
