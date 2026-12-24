@@ -175,7 +175,108 @@ USA.
 	'())))
 
 (define (process-one-message socket level)
-  (dispatch (decode-message socket (read-packet socket)) socket level))
+  (dispatch (decode-message socket (next-packet socket)) socket level))
+
+;;;; Interrupts from Emacs
+
+;;; SLIME's C-c C-c sends (:emacs-interrupt THREAD), since swank reports
+;;; the :sigio style: while Scheme computes for SLIME, swank looks every
+;;; 0.2 s at what Emacs has sent, and keeps for later any other message.
+;;; (Not SIGINT, the other way, by which Emacs on Windows types Ctrl-C
+;;; into Scheme's hidden console window, bringing it to the front.)
+
+(define pending-packets '())		;read while Scheme computed
+(define reading-packet? #f)
+
+(define (next-packet socket)
+  (if (pair? pending-packets)
+      (let ((packet (car pending-packets)))
+	(set! pending-packets (cdr pending-packets))
+	packet)
+      (fluid-let ((reading-packet? #t))
+	(read-packet socket))))
+
+(define (look-at-emacs socket)
+  (if (not reading-packet?)
+      (let ((interrupt? #f))
+	(fluid-let ((reading-packet? #t))
+	  (do () ((not (u8-ready? socket)))
+	    (let ((packet (read-packet socket)))
+	      (if (string-prefix? "(:emacs-interrupt " packet)
+		  (set! interrupt? #t)
+		  (set! pending-packets (append pending-packets (list packet)))))))
+	(if interrupt? (interrupt-from-emacs)))))
+
+(define (with-interrupts-from-emacs socket thunk)
+  (let ((record #f)
+	(on? #f))
+    (define (look)
+      (set! record #f)
+      (if on?
+	  (begin
+	    (set! record (register-timer-event 200 look))
+	    (look-at-emacs socket))))
+    (dynamic-wind
+     (lambda ()
+       (set! on? #t)
+       (set! record (register-timer-event 200 look)))
+     thunk
+     (lambda ()
+       (set! on? #f)
+       (if record (deregister-timer-event record))
+       (set! record #f)))))
+
+(define emacs-interrupt #f)		;the condition of the last one
+
+(define (interrupt-from-emacs)
+  (with-simple-restart 'continue "Continue from interrupt."
+    (lambda ()
+      (bind-condition-handler (list condition-type:error)
+	  (lambda (condition)
+	    (set! emacs-interrupt condition))
+	(lambda ()
+	  (error "Keyboard Interrupt."))))))
+
+;;; Its backtrace starts where the timer interrupt came in, below the
+;;; frames of swank and of the timer: at the first subproblem after the
+;;; restore-interrupt-mask frame of the interrupt, or of the one before
+;;; it, when the timer's events were run by another interrupt's handler
+;;; (after a garbage collection).
+(define (frame-below-interrupt top)
+  (let loop ((frame (frame-below-mark top)))
+    (cond ((not frame) top)
+	  ((interrupt-handler-frame? frame)
+	   (let ((below (frame-below-mark frame)))
+	     (if below (loop below) frame)))
+	  (else frame))))
+
+(define (frame-below-mark frame)
+  (let ((mark (microcode-return/name->type 'restore-interrupt-mask)))
+    (let loop ((frame frame))
+      (cond ((or (not (stack-frame? frame))
+		 (stack-frame/repl-eval-boundary? frame))
+	     #f)
+	    ((eq? (stack-frame/type frame) mark)
+	     (let ((below (ignore-errors
+			   (lambda () (stack-frame/next-subproblem frame)))))
+	       (and (stack-frame? below)
+		    (not (stack-frame/repl-eval-boundary? below))
+		    below)))
+	    (else
+	     (loop (ignore-errors (lambda () (stack-frame/next frame)))))))))
+
+(define (interrupt-handler-frame? frame)	;in the runtime's interrupt.scm
+  (and (stack-frame/compiled-code? frame)
+       (let ((file
+	      (ignore-errors
+	       (lambda ()
+		 (call-with-values
+		     (lambda ()
+		       (compiled-entry/filename-and-index
+			(stack-frame/return-address frame)))
+		   (lambda (file . rest) rest file))))))
+	 (and (or (string? file) (pathname? file))
+	      (equal? (pathname-name file) "interrupt")))))
 
 ;;; A packet is its length in bytes of UTF-8, as 6 hexadecimal digits,
 ;;; then the message in UTF-8.
@@ -308,7 +409,9 @@ USA.
 	       (set! condition c)
 	       (invoke-sldb socket (+ level 1) c))
 	   (lambda ()
-	     (set! value (emacs-rex socket sexp pstring id level))
+	     (with-interrupts-from-emacs socket
+	       (lambda ()
+		 (set! value (emacs-rex socket sexp pstring id level))))
 	     (set! done? #t)
 	     unspecific)))
        (lambda ()
@@ -326,10 +429,14 @@ USA.
 (define-deferred *rex-level*		;the debugger's level, 0 at the top
   (make-unsettable-parameter 0))
 
+(define-deferred *in-rex?*		;whether a request is being handled
+  (make-unsettable-parameter #f))
+
 (define (emacs-rex socket sexp pstring id level)
   (parameterize ((*buffer-pstring* pstring)
 		 (*index* id)
-		 (*rex-level* level))
+		 (*rex-level* level)
+		 (*in-rex?* #t))
     (eval (cons* (car sexp) socket (map quote-special (cdr sexp)))
 	  swank-env)))
 
@@ -629,14 +736,13 @@ USA.
     socket level thread
     (note-emacs-reply! tag value)))
 
-;;; C-c C-c while swank reads, as in SLIME's REPL reading a line: as a
-;;; keyboard interrupt.
+;;; C-c C-c while swank reads, as in SLIME's REPL reading a line, or the
+;;; debugger: as a keyboard interrupt; at the top level, nothing.
 (define-message-handler '(':emacs-interrupt datum)
   (lambda (socket level thread)
     socket level thread
-    (with-simple-restart 'continue "Continue from interrupt."
-      (lambda ()
-	(error "Keyboard Interrupt.")))))
+    (if (*in-rex?*)
+	(interrupt-from-emacs))))
 
 (define (swank:pprint-eval socket string)
   socket
@@ -857,6 +963,7 @@ USA.
        :name "mit-scheme"
        :version ,(get-subsystem-version-string "release"))
       :version ,(swank-version)
+      :style :sigio
       :encoding
       (:coding-systems
        ("utf-8-unix" "iso-latin-1-unix")))))
@@ -1204,10 +1311,10 @@ swank:xref
   (sldb-backtrace (sldb-state.condition (*sldb-state*)) from to))
 
 (define (sldb-backtrace condition from to)
-  (sldb-backtrace-aux (condition/continuation condition) from to))
+  (sldb-backtrace-frames (condition-frames condition) from to))
 
-(define (sldb-backtrace-aux k from to)
-  (let ((l (map frame->string (substream (continuation->frames k) from to))))
+(define (sldb-backtrace-frames frames from to)
+  (let ((l (map frame->string (substream frames from to))))
     (let loop ((i from) (l l))
       (if (null? l)
 	  '()
@@ -1216,8 +1323,16 @@ swank:xref
 ;; Stack parser fails for this:
 ;; (map (lambda (x) x) "/tmp/x.x")
 
-(define (continuation->frames k)
-  (let loop ((frame (continuation->stack-frame k)))
+(define (condition-frames condition)
+  (continuation->frames (condition/continuation condition)
+			(eq? condition emacs-interrupt)))
+
+(define (continuation->frames k #!optional interrupted?)
+  (let loop ((frame
+	      (let ((top (continuation->stack-frame k)))
+		(if (and (not (default-object? interrupted?)) interrupted?)
+		    (frame-below-interrupt top)
+		    top))))
     (if (or (not frame)
 	    (stack-frame/repl-eval-boundary? frame))
 	(stream)
@@ -1301,9 +1416,7 @@ swank:xref
 	':id 0))
 
 (define (sldb-get-frame index)
-  (stream-ref (continuation->frames
-	       (condition/continuation
-		(sldb-state.condition (*sldb-state*))))
+  (stream-ref (condition-frames (sldb-state.condition (*sldb-state*)))
 	      index))
 
 (define (frame-var-value frame var)

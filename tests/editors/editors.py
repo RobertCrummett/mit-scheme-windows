@@ -499,8 +499,36 @@ def swank(program, work, mech):
         check(name + ' swank: scmutils autodoc, from its sources',
               'Lagrange-equations Lagrangian' in str(ok_value(ret)), ret)
 
+    # C-c C-c: with the :sigio style, SLIME sends (:emacs-interrupt THREAD).
+    check(name + ' swank: the :sigio style', info.get(Sym(':style')) == Sym(':sigio'), info)
+    # Not in a tail position, so that the loop has a frame below the interrupt.
+    rid = s.start('(swank-repl:listener-eval "(+ 1 (let loop () (loop)))")', ':repl-thread')
+    time.sleep(0.5)
+    s.send('(:emacs-interrupt :repl-thread)')
+    ev = s.until(lambda m: head(m) == ':debug-activate')
+    d = debug_of(ev)
+    check(name + ' swank: :emacs-interrupt interrupts', d and 'nterrupt' in d[3][0], ev)
+    if d:
+        # The backtrace starts in the loop, not in swank's timer.
+        check(name + " swank: an interrupt's backtrace starts where it came in",
+              d[5] and 'loop' in d[5][0][1], d[5] if d else d)
+        names = [r[0] for r in d[4]]
+        s.start('(swank:invoke-nth-restart-for-emacs %d %d)' % (d[2], names.index('continue')), d[1])
+        time.sleep(0.5)
+        s.send('(:emacs-interrupt :repl-thread)')   # and continuing goes on computing
+        ev = s.until(lambda m: head(m) == ':debug-activate')
+        d = debug_of(ev)
+        check(name + ' swank: continue goes on, and can be interrupted again', d, ev)
+        if d:
+            s.start('(swank:throw-to-toplevel)', d[1])
+        s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+    s.send('(:emacs-interrupt :repl-thread)')       # at the top level: nothing
+    ret, ev = listener('(+ 3 3)')
+    check(name + ' swank: the REPL after an interrupt', value(6) in output(ev)
+          and not debug_of(ev), (ret, ev))
+
     if os.name != 'nt':
-        # C-c C-c: SLIME (with :style nil) sends SIGINT.
+        # C-c C-c in *inferior-lisp*: SIGINT.
         rid = s.start('(swank-repl:listener-eval "(let loop () (loop))")', ':repl-thread')
         time.sleep(0.5)
         os.kill(proc.pid, signal.SIGINT)
