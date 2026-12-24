@@ -590,6 +590,7 @@ USA.
     (else (error "Unknown coder name:" coder-name))))
 
 (define binary-decoder)
+(define ascii-decoders)			;those that read a byte below #x80 as itself
 (define binary-encoder)
 (define binary-normalizer)
 (define binary-denormalizer)
@@ -643,6 +644,8 @@ USA.
        (initialize-name-map coding)
        (initialize-name-map line-ending)))
    (set! binary-decoder (name->decoder 'binary))
+   (set! ascii-decoders
+	 (list (name->decoder 'utf-8) (name->decoder 'iso-8859-1)))
    (set! binary-encoder (name->encoder 'binary))
    (set! binary-normalizer (name->normalizer 'binary))
    (set! binary-denormalizer (name->denormalizer 'binary))
@@ -714,6 +717,9 @@ USA.
 
 ;; Next two for use only in normalizers.
 
+;; An ASCII byte, which UTF-8 and ISO 8859-1 read as itself, is taken
+;; here, without the decoder's second look and its bytevector: half of
+;; what a character of a text file cost.
 (define (decode-char ib)
   (let ((chars (input-buffer-decoded-chars ib)))
     (if (pair? chars)
@@ -721,9 +727,12 @@ USA.
 	  (set-input-buffer-decoded-chars! ib (cdr chars))
 	  char)
 	(let ((u8 (peek-byte ib)))
-	  (if (fix:fixnum? u8)
-	      ((input-buffer-decoder ib) ib)
-	      u8)))))
+	  (cond ((not (fix:fixnum? u8)) u8)
+		((and (fix:< u8 #x80)
+		      (memq (input-buffer-decoder ib) ascii-decoders))
+		 (read-byte ib)
+		 (integer->char u8))
+		(else ((input-buffer-decoder ib) ib)))))))
 
 (define (unread-decoded-char ib char)
   (set-input-buffer-decoded-chars!
