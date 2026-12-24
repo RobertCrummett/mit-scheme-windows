@@ -27,7 +27,13 @@ Things that are not obvious:
 - **Editors.** src/runtime/swank.scm is MIT's SWANK server for SLIME,
   made to answer what SLIME 2.32 sends (lengths in UTF-8 bytes, replies
   Emacs can read, a :return for every request); tests/editors/editors.py
-  is a SLIME stand-in. The line editor stays off on pipes, with --emacs,
+  is a SLIME stand-in. What the editors' servers share (definitions,
+  arglists, documentation, completions) is src/repl/ide.scm, the same on
+  macOS; ide-system.scm is this system's part (the cache of the
+  library's sources, file names in their own case). swank reports the
+  :sigio style, so that SLIME interrupts with a message, which swank
+  looks for every 0.2 s while Scheme computes (not SIGINT, which Emacs
+  on Windows delivers by typing Ctrl-C into Scheme's console window). The line editor stays off on pipes, with --emacs,
   TERM=dumb or emacs, and INSIDE_EMACS=...,comint (src/repl/line-edit.scm).
   --lsp is the language server, src/repl/lsp.scm (JSON-RPC, documents,
   requests) with src/repl/ide-check.scm (its own reader and a static

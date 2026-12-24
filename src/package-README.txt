@@ -150,18 +150,26 @@ Editors
 -------
 
 Emacs with SLIME: (start-swank) at the REPL listens on port 4005 of this
-computer only (127.0.0.1), for M-x slime-connect.  SLIME asks once
-whether to go on, as the protocol versions differ: answer y, or set
-slime-protocol-version to 'ignore.  The REPL, C-x C-e, C-c C-k,
-completion, parameter hints, the debugger (backtrace, a frame's
-variables, evaluation in a frame, restarts) and the inspector work, with
-scmutils in mechanics.  M-x run-scheme with xscheme.el (which starts
-mit-scheme -emacs), Geiser (geiser-mit), cmuscheme, and Neovim's Conjure
-(its Scheme client) work too, and vim-slime sends to Scheme in a
-terminal pane.  Where Scheme's output is not a console (a pipe, as for
-Conjure, Geiser and cmuscheme), mechanics writes a value as mit-scheme
-does, ";Value: (* 2 x)", simplified; where its input is a pipe, C-c on a
-line of its own interrupts either program, as C-c does in a console.
+computer only (127.0.0.1), for M-x slime-connect.  Swank reports the
+version of the SLIME it finds in Emacs's packages (.emacs.d\elpa), so
+SLIME does not ask whether to go on; if it does, answer y, or set
+slime-protocol-version to 'ignore.  These work, with scmutils in
+mechanics: the REPL, and (read-line) in it; C-x C-e, C-c C-c and C-c C-k
+in a buffer; completion and parameter hints; C-c C-c at the REPL, to
+interrupt; M-., to your files and to the sources of Scheme and scmutils
+(read-only copies under %LOCALAPPDATA%\MIT-Scheme\sources); C-c C-w c
+and C-c C-w r, who calls and who refers to a name; the debugger
+(backtrace, a frame's variables and source, evaluation in a frame, r and
+R to restart a frame or return from it, and restarts, with use-value
+asking for its value); and the inspector.
+
+M-x run-scheme with xscheme.el (which starts mit-scheme -emacs), Geiser
+(geiser-mit), cmuscheme, and Neovim's Conjure (its Scheme client) work
+too, and vim-slime sends to Scheme in a terminal pane.  Where Scheme's
+output is not a console (a pipe, as for Conjure, Geiser and cmuscheme),
+mechanics writes a value as mit-scheme does, ";Value: (* 2 x)",
+simplified; where its input is a pipe, C-c on a line of its own
+interrupts either program, as C-c does in a console.
 
 For Geiser, set geiser-mit-binary to "mechanics"; completion, parameter
 hints and values then know scmutils' names and yours, and show values

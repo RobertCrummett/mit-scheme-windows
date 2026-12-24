@@ -15,9 +15,17 @@ Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
 - Native x86-64 compiled code, as on Linux; `cf` compiles your files.
 - scmutils' graphics open ordinary windows, with the mouse, and
   `show-expression` prints the book's notation.
-- Editors: SLIME (`(start-swank)`, then `M-x slime-connect`), xscheme.el
-  (`--emacs`), Geiser, cmuscheme and Neovim's Conjure; `mechanics --lsp` is
-  a language server, for Neovim and other LSP editors (below).
+- Editors: SLIME (`(start-swank)`, then `M-x slime-connect`; `M-.` finds
+  definitions in your files and in Scheme's and scmutils' sources),
+  xscheme.el (`--emacs`), Geiser, cmuscheme and Neovim's Conjure;
+  `mechanics --lsp` is a language server, for Neovim and other LSP editors
+  (below).
+
+SLIME does not ask whether to go on with a swank of another version when
+it starts Scheme with the `:init` that `src/runtime/swank.scm` suggests, or
+when one SLIME is installed in Emacs's packages (`.emacs.d\elpa`); a wrong
+guess only brings the question back, and `(setq slime-protocol-version
+'ignore)` in `.emacs` is the sure way.
 
 The zip's [README](src/package-README.txt) has examples and details.
 
