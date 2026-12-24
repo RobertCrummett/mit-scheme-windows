@@ -844,13 +844,20 @@
   (log-line "exit" code)
   (%exit code))
 
-;;; Handle MESSAGE, with whatever Scheme writes kept off the channel, and
-;;; with any error, or an abort (as when the stack overflows), answered.
+;;; Handle MESSAGE quietly, with an error answered.
 (define (handle-quietly message)
-  (let ((output (open-output-string))
-	(id (and (pair? message) (json-ref message "id")))
+  (let ((id (and (pair? message) (json-ref message "id")))
 	(method (and (pair? message) (json-ref message "method"))))
     (log-line "<-" (or method "reply") (or id ""))
+    (let ((failure (call-quietly (lambda () (handle message)))))
+      (if (and failure id method)
+	  (send-error id -32603 failure)))))
+
+;;; Call THUNK with whatever Scheme writes kept off the channel.  Any
+;;; error, or an abort (as when the stack overflows), is logged, and its
+;;; report returned; else #f.
+(define (call-quietly thunk)
+  (let ((output (open-output-string)))
     (let ((failure
 	   (call-with-current-continuation
 	     (lambda (k)
@@ -868,15 +875,12 @@
 				      (notification-output-port output)
 				      (trace-output-port output)
 				      (param:suppress-loading-message? #t))
-			 (handle message))
+			 (thunk))
 		       #f))))))))
       (let ((written (get-output-string output)))
 	(if (not (string-null? written)) (log-line "output:" written)))
-      (if failure
-	  (begin
-	    (log-line "failed:" failure)
-	    (if (and id method)
-		(send-error id -32603 failure)))))))
+      (if failure (log-line "failed:" failure))
+      failure)))
 
 (define (handle message)
   (cond ((and (pair? message) (eq? (car message) 'bad))
@@ -920,8 +924,8 @@
 			   (<= (document-deadline document) now))
 		      (begin
 			(set-document-deadline! document #f)
-			(handle-quietly `(("method" . "$/publish")
-					  ("params" . (("uri" . ,(document-uri document))))))))))
+			(call-quietly
+			 (lambda () (publish-diagnostics! document)))))))
 	      documents)))
 
 ;;; Not again if nothing changed, as when another file's names did.
@@ -997,7 +1001,7 @@
 
 (define (warm-up!)
   (set! warm 'done)
-  (handle-quietly '(("method" . "$/warm-up"))))
+  (call-quietly (lambda () (ide-definitions 'car environment))))
 
 (define (did-save params)
   (let ((uri (json-ref params "textDocument" "uri")))
@@ -1042,10 +1046,6 @@
       (if path (read-workspace-file! path #t)))
     (send-notification "textDocument/publishDiagnostics"
 		       `(("uri" . ,uri) ("diagnostics" . #())))))
-
-(define (publish params)		;from publish-due-diagnostics!
-  (let ((document (find-document (json-ref params "uri"))))
-    (if document (publish-diagnostics! document))))
 
 ;;; The document, its analysis and the offset that PARAMS name.
 (define (at-position params receiver)
@@ -1611,9 +1611,7 @@
     ("exit" . ,exit-notification)
     ("textDocument/didOpen" . ,did-open)
     ("textDocument/didChange" . ,did-change)
-    ("textDocument/didClose" . ,did-close)
-    ("$/publish" . ,publish)
-    ("$/warm-up" . ,(lambda (params) params (ide-definitions 'car environment)))))
+    ("textDocument/didClose" . ,did-close)))
 
 (define program-name (access program-name (->environment '(runtime command-line))))
 
