@@ -441,36 +441,28 @@
 (define (slynk-buffer-env)
   (slynk-package-env (*buffer-pstring*)))
 
-(define (slynk-env-name env)
-  (env->pstring env))
-
 ;;; The name in the REPL's prompt: user for (user), mechanics for
 ;;; scmutils' environment.
 (define (slynk-env-nickname env)
   (let ((name (environment-name env)))
     (cond ((and (pair? name) (list? name))
-	   (slynk-join (map (lambda (part)
-			      (if (symbol? part)
-				  (symbol->string part)
-				  (write-to-string part)))
-			    name)
-		       " "))
+	   (decorated-string-append "" " " ""
+				    (map (lambda (part)
+					   (if (symbol? part)
+					       (symbol->string part)
+					       (write-to-string part)))
+					 name)))
 	  ((null? name) "system-global")
-	  ((slynk-scmutils-env? env) "mechanics")
+	  ((eq? env (slynk-scmutils-env)) "mechanics")
 	  (else (env->pstring env)))))
 
-(define (slynk-scmutils-env? env)
-  (and (environment-bound? system-global-environment 'user-generic-environment)
-       (environment-assigned? system-global-environment 'user-generic-environment)
-       (eq? env (environment-lookup system-global-environment
-				    'user-generic-environment))))
-
-(define (slynk-join strings separator)
-  (if (pair? strings)
-      (apply string-append
-	     (car strings)
-	     (append-map (lambda (s) (list separator s)) (cdr strings)))
-      ""))
+;;; scmutils' environment in mechanics, #f in mit-scheme (as ide.scm
+;;; tells).
+(define (slynk-scmutils-env)
+  (let ((name 'user-generic-environment))
+    (and (environment-bound? system-global-environment name)
+	 (environment-assigned? system-global-environment name)
+	 (environment-lookup system-global-environment name))))
 
 ;;;; Output and input
 
@@ -624,11 +616,8 @@
 
 ;;; The REPL writes no values in batch mode (--quiet): not so here.
 (define (slynk-without-batch-mode thunk)
-  (let ((batch-mode? (make-primitive-procedure 'batch-mode? 0))
-	(set-batch-mode! (make-primitive-procedure 'set-batch-mode! 1)))
-    (if (and (implemented-primitive-procedure? batch-mode?)
-	     (implemented-primitive-procedure? set-batch-mode!)
-	     (batch-mode?))
+  (let ((set-batch-mode! (make-primitive-procedure 'set-batch-mode! 1)))
+    (if ((make-primitive-procedure 'batch-mode? 0))
 	(dynamic-wind
 	 (lambda () (set-batch-mode! #f))
 	 thunk
@@ -657,15 +646,15 @@
 	   (lines (if (string-prefix? prefix line) lines (cons line lines))))
       (if nl
 	  (loop (+ nl 1) lines)
-	  (slynk-join (reverse! lines) "\n")))))
+	  (decorated-string-append "" "\n" "" (reverse! lines))))))
 
 ;;; What C-x C-e shows: "; No value", or the values.
 (define (slynk-echo results)
   (let ((texts (filter-map cdr results)))
     (cond ((null? texts) "; No value")
 	  ((any (lambda (s) (string-search-forward "\n" s 0)) texts)
-	   (slynk-join texts "\n"))
-	  (else (slynk-join texts ", ")))))
+	   (decorated-string-append "" "\n" "" texts))
+	  (else (decorated-string-append "" ", " "" texts)))))
 
 (define (slynk-user-eval string env)
   (slynk-with-debugger (lambda () (slynk-eval-string string env))))
@@ -695,7 +684,7 @@
 
 (define (slynk-prompt-arguments repl #!optional condition)
   (let ((env (mrepl-env repl)))
-    `(,(slynk-env-name env)
+    `(,(env->pstring env)
       ,(slynk-env-nickname env)
       ,(length (mrepl-errors repl))
       ,(mrepl-count repl)
@@ -791,11 +780,8 @@
 (define (slynk-banner)
   (string-append "; SLY " slynk-protocol-version " on MIT/GNU Scheme "
 		 (get-subsystem-version-string "release")
-		 (if (slynk-scmutils?) ", with scmutils" "")
+		 (if (slynk-scmutils-env) ", with scmutils" "")
 		 "\n"))
-
-(define (slynk-scmutils?)
-  (and (member "ScmUtils" (get-subsystem-names)) #t))
 
 ;;;; The debugger (sly-db)
 
@@ -879,7 +865,7 @@
       :encoding (:coding-systems ("utf-8-unix" "iso-latin-1-unix"))
       :lisp-implementation
       (:type "MIT/GNU Scheme"
-       :name ,(if (slynk-scmutils?) "mechanics" "mit-scheme")
+       :name ,(if (slynk-scmutils-env) "mechanics" "mit-scheme")
        :version ,(get-subsystem-version-string "release")
        :program ,((make-primitive-procedure 'scheme-program-name 0)))
       :machine (:instance ,(machine-name)
@@ -887,7 +873,7 @@
 		:version ,(os-version))
       :features ()
       :modules ,slynk-modules
-      :package (:name ,(slynk-env-name env) :prompt ,(slynk-env-nickname env))
+      :package (:name ,(env->pstring env) :prompt ,(slynk-env-nickname env))
       :version ,slynk-protocol-version)))
 
 (define (slynk:slynk-add-load-paths . paths)
@@ -928,7 +914,9 @@
 (define (slynk:pprint-eval string . options)
   options
   (let ((texts (filter-map cdr (slynk-user-eval string (slynk-buffer-env)))))
-    (if (null? texts) "; No value" (slynk-join texts "\n"))))
+    (if (null? texts)
+	"; No value"
+	(decorated-string-append "" "\n" "" texts))))
 
 ;;; C-c C-c: the definition is evaluated (not compiled, so that the
 ;;; debugger shows its code).  Its file is noted for M-.
@@ -980,7 +968,7 @@
 (define (slynk:set-package name)
   (let ((env (slynk-package-env name)))
     (set-repl/environment! (nearest-repl) env)
-    (list (slynk-env-name env) (slynk-env-nickname env))))
+    (list (env->pstring env) (slynk-env-nickname env))))
 
 (define (slynk:list-all-package-names . options)
   options
@@ -1271,10 +1259,12 @@
 (define (slynk:pprint-eval-string-in-frame string index . options)
   options
   (let ((texts (filter-map cdr (slynk-user-eval string (frame-environment index)))))
-    (if (null? texts) "; No value" (slynk-join texts "\n"))))
+    (if (null? texts)
+	"; No value"
+	(decorated-string-append "" "\n" "" texts))))
 
 (define (slynk:frame-package-name index)
-  (slynk-env-name (frame-environment index)))
+  (env->pstring (frame-environment index)))
 
 (define (slynk:frame-source-location index)
   (let ((location
@@ -1404,7 +1394,7 @@
 	(set-working-directory-pathname! directory))
     (if (string? package)
 	(set-mrepl-env! repl (slynk-package-env package)))
-    (values (slynk-env-name (mrepl-env repl))
+    (values (env->pstring (mrepl-env repl))
 	    (->namestring (working-directory-pathname)))))
 
 (define (slynk-mrepl:inspect-entry remote entry value)
