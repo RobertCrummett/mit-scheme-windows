@@ -6,7 +6,9 @@
 #rows 40
 wait ]=>
 send (begin\x0a  'r01\x0a  'r02\x0a  'r03\x0a  'r04\x0a  'r05\x0a  'r06\x0a  'r07\x0a  'r08\x0a  'r09\x0a  'r10\x0a  'r11\x0a  'r12\x0a  'r13\x0a  'r14\x0a  'r15\x0a  'r16\x0a  'r17\x0a  'r18\x0a  'r19\x0a  'r20\x0a  'r21\x0a  'r22\x0a  'r23\x0a  'r24\x0a  'r25\x0a  'r26\x0a  'r27\x0a  'r28\x0a  'r29\x0a  'r30\x0a  'r31\x0a  'r32\x0a  'r33\x0a  'r34\x0a  'r35\x0a  'r36\x0a  'r37\x0a  'r38\x0a  'r39\x0a  'r40\x0a  'r41\x0a  'r42\x0a  'r43\x0a  'r44\x0a  'r45\x0a  'r46\x0a  'r47\x0a  'r48\x0a  'r49\x0a  'r50\x0a  'r51\x0a  'r52\x0a  'r53\x0a  'r54\x0a  'r55\x0a  'r56\x0a  'r57\x0a  'r58\x0a  'r59\x0a  'r60\x0a  'r61\x0a  'r62\x0a  'r63\x0a  'r64\x0a  'r65\x0a  'r66\x0a  'r67\x0a  'r68\x0a  'r69\x0a  'r70\x0a  'r71\x0a  'r72\x0a  'r73\x0a  'r74\x0a  'r75\x0a  'r76\x0a  'r77\x0a  'r78\x0a  'r79
-line 'r79
+# The paste is drawn at once, uncoloured: wait for its colours, or the
+# first Up's drawing would colour all the rows.
+line {36}'r79
 send \e[A
 line 'r78
 send \e[A
