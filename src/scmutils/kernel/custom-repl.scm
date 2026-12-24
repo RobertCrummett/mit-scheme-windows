@@ -14,7 +14,8 @@ a value can be shown laid out as mathematics
 (scmutils/math-display?), and ";No return value." and the comment
 brackets around a value are notes (with-note-style), grey at the line
 editor; ";No return value." starts on a fresh line, not after an empty
-one.
+one; and the debugger shows scmutils' objects as the REPL writes them,
+but without simplifying them (scmutils/debugger-form).
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -142,10 +143,67 @@ USA.
 	    (reverse (drop-blank (reverse (drop-blank lines))))))))))
 
 (define (start-scmutils-print)
-  (set! hook/repl-write scmutils/repl-write))
+  (set! hook/repl-write scmutils/repl-write)
+  (set! debugger:object-form scmutils/debugger-form))
 
 (define (stop-scmutils-print)
-  (set! hook/repl-write saved-repl-write))
+  (set! hook/repl-write saved-repl-write)
+  (set! debugger:object-form #f))
+
+;;; Windows port: what the debugger shows for an object (a binding's
+;;; value, an argument, a constant in an expression; see
+;;; debugger:object-form in the runtime).  scmutils' objects are shown as
+;;; the REPL writes them, but not simplified, which can be slow or fail in
+;;; the middle of an error: an up as (up ...), a down as (down ...), a
+;;; literal number as its expression, a literal function or an operator by
+;;; its name, a differential, a matrix or a quantity with units as
+;;; `expression' gives it.  The rest is left as it is, and so is an object
+;;; `expression' fails on.  CODE?: OBJECT is an expression, in which a
+;;; quoted object of scmutils' is shown without the quote.  Only so many
+;;; pieces are looked at: the debugger shows the start of a line anyway,
+;;; and an object may be circular.
+
+(define (scmutils/debugger-form object code?)
+  (let ((budget 5000))
+    (define (spent?)
+      (set! budget (- budget 1))
+      (< budget 0))
+    (define (own? x)
+      (or (vector? x)
+	  (down? x)
+	  (literal-number? x)
+	  (differential? x)
+	  (abstract-function? x)
+	  (operator? x)
+	  (matrix? x)
+	  (quaternion? x)
+	  (with-units? x)
+	  (and (pair? x) (memq (car x) abstract-type-tags) #t)))
+    (define (leaf x)
+      (call-with-current-continuation
+	(lambda (k)
+	  (bind-condition-handler (list condition-type:error)
+	      (lambda (condition) condition (k x))
+	    (lambda () (expression x))))))
+    (define (datum x)
+      (cond ((spent?) x)
+	    ((up? x) (cons 'up (map datum (vector->list x))))
+	    ((down? x) (cons 'down (map datum (vector->list (s:->vector x)))))
+	    ((own? x) (leaf x))
+	    ((pair? x) (cons (datum (car x)) (datum (cdr x))))
+	    (else x)))
+    (define (code x)
+      (cond ((spent?) x)
+	    ((and (pair? x)
+		  (eq? (car x) 'quote)
+		  (pair? (cdr x))
+		  (null? (cddr x)))
+	     (if (own? (cadr x))
+		 (datum (cadr x))
+		 (list 'quote (datum (cadr x)))))
+	    ((pair? x) (cons (code (car x)) (code (cdr x))))
+	    (else (datum x))))
+    (if code? (code object) (datum object))))
 
 #|
 (define edwin/write-result

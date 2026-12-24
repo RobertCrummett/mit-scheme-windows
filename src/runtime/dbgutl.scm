@@ -72,16 +72,19 @@ USA.
 	(else
 	 (write name port))))
 
+;; Windows port: the value is written as the REPL writes values (in
+;; mechanics, as scmutils does), when the REPL writes to this port.
 (define (debug/read-eval-print-1 environment port)
-  (let ((value
-	 (debug/eval (prompt-for-expression "Evaluate expression" port)
-		     environment)))
-    (if (undefined-value? value)
-	(debugger-message port "No value")
-	(debugger-presentation port
-	  (lambda ()
-	    (note port "Value: ")
-	    (write-styled (write-to-string value) 'value port))))))
+  (let* ((expression (prompt-for-expression "Evaluate expression" port))
+	 (value (debug/eval expression environment)))
+    (cond ((let ((repl (nearest-repl)))
+	     (and repl (eq? port (cmdl/port repl))))
+	   (fresh-line port)
+	   (repl-write (list value) expression))
+	  ((undefined-value? value)
+	   (debugger-message port "No value"))
+	  (else
+	   (debugger-message port "Value: " value)))))
 
 (define (output-to-string length thunk)
   (let ((thunk
@@ -189,7 +192,7 @@ USA.
 	       (write-styled
 		(output-to-string (max (- x-size (string-length s)) 0)
 				  (lambda ()
-				    (write (cadr binding))))
+				    (write (debugger-form (cadr binding) #f))))
 		'value
 		port))))))
   (newline port))

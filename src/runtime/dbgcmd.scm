@@ -114,6 +114,33 @@ USA.
 		      (write object port)))
 		objects))))
 
+;;; Windows port: how the debugger shows an object it writes (a binding's
+;;; value, an argument, a constant in an expression), or #f to show it as
+;;; it is.  scmutils sets it, in mechanics, to a procedure of the object
+;;; and CODE?, true if the object is an expression whose constants are to
+;;; be shown so.  If that fails, the object is shown as it is.
+(define debugger:object-form #f)
+
+(define (debugger-form object code?)
+  (if debugger:object-form
+      (call-with-current-continuation
+       (lambda (k)
+	 (bind-condition-handler (list condition-type:error)
+	     (lambda (condition) condition (k object))
+	   (lambda ()
+	     (debugger:object-form object code?)))))
+      object))
+
+;; EXPRESSION (scode, or an expression already unsyntaxed) to be printed
+;; as code.
+(define (debugger-code expression)
+  (if debugger:object-form
+      (debugger-form (if (scode-constant? expression)
+			 expression
+			 (unsyntax expression))
+		     #t)
+      expression))
+
 (define (standard-exit-command state port)
   state					;ignore
   (continue)

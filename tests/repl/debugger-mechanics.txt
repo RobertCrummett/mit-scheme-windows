@@ -1,0 +1,42 @@
+# In mechanics the debugger shows scmutils' objects as the REPL writes
+# them, not simplified: here an up of literal numbers, as an argument, a
+# binding's value and a constant in the expression.  v's value is
+# written (and simplified) as at the REPL.
+#program mechanics
+#settings (error-levels #t)
+wait ]=>
+send (define ((L-free-rectangular m) local) (let ((vx (velocities local 0)) (vy (velocities local 1))) (* 1/2 m (+ (square vx) (square vy)))))\r
+wait |#
+wait ]=>
+send (define (L-free-polar m) (compose (L-free-rectangular m) (F->C p->r)))\r
+wait |#
+wait ]=>
+send ((L-free-polar 'm) (up 't (up 'r 'phi) (up 'rdot 'phidot)))\r
+wait restart 1
+wait error>
+send (debug)\r
+wait for commands
+wait debug>
+send u
+wait 2 reductions
+wait debug>
+send c
+wait bindings
+wait debug>
+send h
+wait Procedure-name
+wait debug>
+send v
+wait xpression
+send local\r
+wait |#
+wait debug>
+send q
+wait error>
+send (exit)\r
+#= \n{90}Expression \(from stack\):\n    \(#\[compiled-procedure [^\n]*\]\n     \({1}up({} | {})t\n
+#= \n({90} | {90})applied to: {}\(\({36}up t[^\n]*{36}\*[^\n]*{33}0[^\n]*{36}rdot
+#= \nlocal = \(up t \(up \(\* \(\+ r \(\* 0 rdot\)\) \(cos \(\+ phi \(\* 0 phidot\)\)\)\)
+#= \n{90}#\|\n\(up\n t\n \(up \(\* r \(cos phi\)\) \(\* r \(sin phi\)\)\)\n
+#! \*number\*
+#! #\(t

@@ -287,7 +287,7 @@ USA.
 	      ((not (debugging-info/undefined-expression? expression))
 	       (call-with-styled-output port 'code
 		 (lambda (port)
-		   (pretty-print expression port #t 0))))
+		   (pretty-print (debugger-code expression) port #t 0))))
 	      ((debugging-info/noise? expression)
 	       (note port ";" ((debugging-info/noise expression) #f)))
 	      (else
@@ -424,8 +424,10 @@ USA.
 		(write-styled
 		 (cdr
 		  (write-to-string
-		   arguments
-		   (- (output-port/x-size port) 11)))
+		   (map (lambda (argument) (debugger-form argument #f))
+			arguments)
+		   ;; Within the line (" applied to: " is 13 columns).
+		   (- (output-port/x-size port) 14)))
 		 'datum
 		 port)))))))
 
@@ -478,7 +480,7 @@ USA.
 			50
 			(lambda ()
 			  (parameterize ((param:print-primitives-by-name? #t))
-			    (write (unsyntax expression)))))
+			    (write (debugger-code (unsyntax expression))))))
 		       'code
 		       port))
 	((debugging-info/noise? expression)
@@ -968,7 +970,7 @@ using the read-eval-print environment instead.")
 		  debugger:string-length-limit))
     (call-with-styled-output port 'code
       (lambda (port)
-	(pretty-print expression port #t indentation)))))
+	(pretty-print (debugger-code expression) port #t indentation)))))
 
 (define expression-indentation 4)
 

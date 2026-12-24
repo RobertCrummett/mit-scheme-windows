@@ -99,6 +99,8 @@ the stack, l shows the expression, c the bindings, h a summary of the
 stack, e opens a REPL in the frame's environment (Ctrl-U comes back), ?
 lists the rest and q quits.  Its expressions are coloured as input is, and
 the <!> that marks the part being evaluated is in the debug-mark style.
+In mechanics it shows ups, downs, literal numbers and functions as the
+REPL writes them, (up t (up r phi) ...), but not simplified.
 
 Earlier inputs are kept in %APPDATA%\MIT-Scheme\repl-history.  Colours
 and the like can be set in %APPDATA%\MIT-Scheme\repl-settings.scm,

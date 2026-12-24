@@ -1,7 +1,8 @@
 # The debugger, after an error with error levels on: its prompt and its
 # own words are notes, expressions are coloured as input is, the <!> that
 # marks the subexpression is in the debug-mark style, #[...] objects are
-# plain, and the hint after e names the key that comes back (Ctrl-U).
+# plain, the hint after e names the key that comes back (Ctrl-U), and v
+# writes its value as the REPL does.
 #
 # After a key, a wait for "debug>" could match the line the terminal
 # draws again with the key on it, so each wait is first for a word of
@@ -52,7 +53,7 @@ wait debug>
 send v
 wait xpression
 send (list "s" x 'k 1.5)\r
-wait Value
+wait ;Value
 wait debug>
 send q
 wait error>
@@ -75,6 +76,6 @@ send (exit)\r
 #= \n   {1;34}U[^\n]*{90} *move \(Up\) to the next subproblem \(earlier in time\)\n
 #= \n{90};Type Ctrl-U to return to the debugger\.\n
 #= \n{90};Up!\n
-#= \n{90}Value:( {}|{} )\("s" \(1 2\) k 1\.5\)\n
+#= \n{90};Value:( {}|{} )\("s" \(1 2\) k 1\.5\)\n
 #= \n{1;31};The procedure #\[compiled-procedure
 #! C-c C-u
