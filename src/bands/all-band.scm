@@ -1,8 +1,8 @@
 ;;; Typed into runtime.com: all.com, the band of mit-scheme.exe, is the
 ;;; runtime with the compiler, sf, the load options that need no files
 ;;; at run time, the REPL line editor (src/repl, copied to ../repl; it
-;;; switches itself on when Scheme starts on a terminal) and what the
-;;; editors' servers ask (ide.scm).
+;;; switches itself on when Scheme starts on a terminal), what the
+;;; editors' servers ask (ide.scm) and the language server (lsp.scm).
 (load-option 'compiler)
 (load-option 'sf)
 (for-each load-option
@@ -14,6 +14,8 @@
 (cf "../repl/names")
 (cf "../repl/ide-system")
 (cf "../repl/ide")
+(cf "../repl/ide-check")
+(cf "../repl/lsp")
 (load "../repl/install")
 ;;; runtime-sources.fasl, in which ide.scm finds the runtime's definitions:
 ;;; ((file-name . text) ...) for the runtime's source files.

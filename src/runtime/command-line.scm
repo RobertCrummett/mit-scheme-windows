@@ -447,12 +447,25 @@ USA.
       "  --quiet            no banner and no goodbye"
       "  --heap BLOCKS      memory for objects, in blocks of 1024 words (8 KB)"
       "  --version          the version"
+      "  --lsp              a language server for editors, on stdin and stdout"
       "Also: --band FILE, --library DIR, --stack BLOCKS, --args ARG ..., -- ARG ..."
       "--heap, --quiet, --band, --library and --stack come before the others."
       ""
       "In the REPL, (help) shows ways to explore: (pp x), (pa f), (apropos \"name\")."))
     (flush-output port))
   (exit-quietly 0))
+
+;;; mit-scheme --lsp: the language server (src/repl/lsp.scm), on stdin
+;;; and stdout, for the REPL's environment.  It never returns.
+(define (serve-lsp)
+  (let ((env (->environment '(runtime emacs-interface))))
+    (if (environment-bound? env 'lsp-serve)
+	(run-in-nearest-repl
+	 (lambda (repl)
+	   ((environment-lookup env 'lsp-serve) (repl/environment repl))))
+	(exit-with-message
+	 (string-append (program-name) ": --lsp needs the band with the REPL's"
+			" editor (all.com or mechanics.com)")))))
 
 ;;; mit-scheme --version
 (define (show-version)
@@ -646,6 +659,13 @@ USA.
      (lambda (command-line)
        (declare (ignore command-line))
        (show-version)))
+
+   ;; Before the banner, which batch mode leaves out: stdout is the
+   ;; editor's.
+   (set-command-line-parser! "lsp"
+     (lambda (command-line)
+       ((ucode-primitive set-batch-mode! 1) #t)
+       (values (cdr command-line) serve-lsp)))
 
    (set-command-line-parser! "args" collect-args
      (command-line-option-description
