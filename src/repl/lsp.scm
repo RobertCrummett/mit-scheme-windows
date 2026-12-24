@@ -326,20 +326,25 @@
 (define (send-notification method params)
   (send-message `(("jsonrpc" . "2.0") ("method" . ,method) ("params" . ,params))))
 
+(define (without-errors thunk default) ;THUNK's value, or DEFAULT if it fails
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (condition) condition (k default))
+	thunk))))
+
 (define log-file #f)
 
 (define (log-line . items)
   (if log-file
-      (call-with-current-continuation
-	(lambda (k)
-	  (with-exception-handler
-	      (lambda (condition) condition (k #f))
-	    (lambda ()
-	      (call-with-append-file log-file
-		(lambda (port)
-		  (for-each (lambda (item) (display item port) (write-char #\space port))
-			    items)
-		  (newline port)))))))))
+      (without-errors
+       (lambda ()
+	 (call-with-append-file log-file
+	   (lambda (port)
+	     (for-each (lambda (item) (display item port) (write-char #\space port))
+		       items)
+	     (newline port))))
+       #f)))
 
 ;;;; Documents
 
@@ -404,7 +409,7 @@
 	(known (hash-table-ref/default loaded-files path #f)))
     (if (and known (eqv? (car known) time))
 	(cdr known)
-	(let* ((text (read-file-text path))
+	(let* ((text (ide-source-text path))
 	       (definitions
 		 (and text
 		      (let ((parsed (parse-text text)))
@@ -419,22 +424,6 @@
 			     (file-definitions parsed))))))
 	  (hash-table-set! loaded-files path (cons time definitions))
 	  definitions))))
-
-(define (read-file-text path)		;UTF-8, else Latin-1; or #f
-  (call-with-current-continuation
-    (lambda (k)
-      (with-exception-handler
-	  (lambda (condition) condition (k #f))
-	(lambda ()
-	  (let ((bytes (call-with-port (open-binary-input-file path)
-			 (lambda (port)
-			   (let ((bytes (read-bytevector (file-length path) port)))
-			     (if (eof-object? bytes) (bytevector) bytes))))))
-	    (call-with-current-continuation
-	      (lambda (k2)
-		(with-exception-handler
-		    (lambda (condition) condition (k2 (iso8859-1->string bytes)))
-		  (lambda () (utf8->string bytes)))))))))))
 
 ;;; Apply a didChange's change: a range and its new text, or a whole text.
 (define (apply-change text change)
@@ -575,13 +564,6 @@
 		(workspace-changed! #f))
 	    (loop))))))
 
-(define (without-errors thunk default)
-  (call-with-current-continuation
-    (lambda (k)
-      (with-exception-handler
-	  (lambda (condition) condition (k default))
-	thunk))))
-
 (define (scheme-file-name? name)
   (and (> (string-length name) 4) (string-suffix-ci? ".scm" name)))
 
@@ -604,26 +586,20 @@
 	      workspace-roots))))
 
 (define (folder-names folder)		;sorted, or () if it cannot be read
-  (call-with-current-continuation
-    (lambda (k)
-      (with-exception-handler
-	  (lambda (condition) condition (k '()))
-	(lambda ()
-	  (let ((channel (directory-channel-open (path-join folder ""))))
-	    (let loop ((names '()))
-	      (let ((name (directory-channel-read channel)))
-		(if name
-		    (loop (if (member name '("." "..")) names (cons name names)))
-		    (begin
-		      (directory-channel-close channel)
-		      (sort names string<?)))))))))))
+  (without-errors
+   (lambda ()
+     (let ((channel (directory-channel-open (path-join folder ""))))
+       (let loop ((names '()))
+	 (let ((name (directory-channel-read channel)))
+	   (if name
+	       (loop (if (member name '("." "..")) names (cons name names)))
+	       (begin
+		 (directory-channel-close channel)
+		 (sort names string<?)))))))
+   '()))
 
 (define (safe-file-length path)
-  (call-with-current-continuation
-    (lambda (k)
-      (with-exception-handler
-	  (lambda (condition) condition (k #f))
-	(lambda () (file-length path))))))
+  (without-errors (lambda () (file-length path)) #f))
 
 ;;; PATH's definitions, as saved, unless it is open.  FRESH?: read it
 ;;; again even if its time has not changed (it counts seconds).
@@ -727,7 +703,7 @@
 				      (let ((other (uri->path (car entry))))
 					(and other (same-path? other (car location)))))
 				    documents)))
-		(if document (document-text (cdr document)) (read-file-text (car location))))))
+		(if document (document-text (cdr document)) (ide-source-text (car location))))))
     (and text
 	 (let* ((start (line-start-index text (cadr location)))
 		(form (find (lambda (form) (> (node-end form) (caddr location)))
@@ -1040,14 +1016,11 @@
 				  (or (json-ref item "version") 0) #f #f
 				  (real-time-clock) #f)))
     (set! documents (cons (cons uri document)
-			  (del-ass uri documents)))
+			  (del-assoc uri documents)))
     (note-file! uri)
     (let ((path (uri->path uri)))
       (if (and path (not client-roots?))
 	  (add-workspace-root! (path-directory path) #f)))))
-
-(define (del-ass key alist)
-  (remove (lambda (entry) (equal? (car entry) key)) alist))
 
 (define (did-change params)
   (let ((document (find-document (json-ref params "textDocument" "uri"))))
@@ -1064,7 +1037,7 @@
 
 (define (did-close params)
   (let ((uri (json-ref params "textDocument" "uri")))
-    (set! documents (del-ass uri documents))
+    (set! documents (del-assoc uri documents))
     (let ((path (uri->path uri)))	;what it defines is what is saved
       (if path (read-workspace-file! path #t)))
     (send-notification "textDocument/publishDiagnostics"
@@ -1097,7 +1070,7 @@
   (at-position params
     (lambda (document check offset)
       (let* ((text (check-text-string check))
-	     (start (name-start text offset))
+	     (start (token-start text offset))
 	     (prefix (fold-name (substring text start offset))))
 	(if (in-code? text offset)
 	    (let* ((locals
@@ -1163,15 +1136,6 @@
 
 (define (fold-name name)
   (if (param:reader-fold-case?) (string-foldcase name) name))
-
-(define (name-char? c)
-  (not (or (char-whitespace? c)
-	   (memv c '(#\( #\) #\[ #\] #\" #\; #\' #\` #\, #\|)))))
-
-(define (name-start text offset)
-  (if (and (> offset 0) (name-char? (string-ref text (- offset 1))))
-      (name-start text (- offset 1))
-      offset))
 
 (define (in-code? text offset)		;not in a string or comment
   (eq? 'code (car (scan text offset))))
@@ -1390,16 +1354,16 @@
       '()
       (let ((n (string-length label)))
 	(let loop ((i (let skip ((i 1))	;past the name
-			(if (and (< i n) (name-char? (string-ref label i)))
+			(if (and (< i n) (symbol-char? (string-ref label i)))
 			    (skip (+ i 1))
 			    i)))
 		   (mode 'required)
 		   (found '()))
 	  (cond ((>= i n) (reverse! found))
-		((not (name-char? (string-ref label i))) (loop (+ i 1) mode found))
+		((not (symbol-char? (string-ref label i))) (loop (+ i 1) mode found))
 		(else
 		 (let* ((end (let skip ((j i))
-			       (if (and (< j n) (name-char? (string-ref label j)))
+			       (if (and (< j n) (symbol-char? (string-ref label j)))
 				   (skip (+ j 1))
 				   j)))
 			(word (substring label i end)))
@@ -1541,7 +1505,7 @@
   (let ((name (json-ref params "newName")))
     (cond ((not (and (string? name)
 		     (> (string-length name) 0)
-		     (every name-char? (string->list name))
+		     (every symbol-char? (string->list name))
 		     (not (string->number name))))
 	   (error "Not a name:" name))
 	  ((let ((node (renamable? params))) (or (not node) (eq? node 'null)))
