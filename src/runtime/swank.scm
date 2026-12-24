@@ -33,7 +33,10 @@ USA.
 ;;;; SWANK module for MIT/GNU Scheme
 ;;; package: (runtime swank)
 
-;;; Suggested for .emacs:
+;;; Suggested for .emacs, for M-x slime to start mit-scheme (or, with
+;;; (start-swank) at its REPL, M-x slime-connect).  SLIME asks whether to
+;;; go on with a swank of another protocol version: y, or set
+;;; slime-protocol-version to 'ignore.
 #|
 \(when (require 'slime nil t)
 
@@ -66,25 +69,47 @@ USA.
 
 (add-boot-deps! '(runtime dynamic) '(runtime port))
 
-(define (start-swank #!optional port-file)
-  (let ((port-number 4005)
-	(socket))
+;;; (start-swank) listens on 127.0.0.1 port 4005, SLIME's default for
+;;; M-x slime-connect, and (start-swank 4006) on port 4006.  Given a
+;;; file name, as by SLIME's :init, it takes the first free port from
+;;; 4005 and writes its number in the file.
+(define (start-swank #!optional port)
+  (let* ((file
+	  (and (not (default-object? port))
+	       (not (exact-nonnegative-integer? port))
+	       port))
+	 (number&socket
+	  (let loop ((number (if (and (not (default-object? port)) (not file))
+				 port
+				 4005)))
+	    (let ((open
+		   (lambda ()
+		     (open-tcp-server-socket number (host-address-loopback)))))
+	      (if (and file (< number 4100))
+		  (let ((socket (ignore-errors open)))
+		    (if (condition? socket)
+			(loop (+ number 1))
+			(cons number socket)))
+		  (cons number (open))))))
+	 (number (car number&socket))
+	 (socket (cdr number&socket)))
     (dynamic-wind
+	(lambda () unspecific)
 	(lambda ()
-	  (set! socket
-		(open-tcp-server-socket port-number
-					(host-address-loopback)))
-	  unspecific)
-	(lambda ()
-	  (if (not (default-object? port-file))
-	      (call-with-output-file port-file
+	  (if file
+	      (call-with-output-file file
 		(lambda (p)
-		  (write port-number p))))
-	  (serve (tcp-server-connection-accept socket #t #f)))
+		  (write number p))))
+	  (let ((port (notification-output-port)))
+	    (fresh-line port)
+	    (write-string ";Swank on 127.0.0.1 port " port)
+	    (write number port)
+	    (if (not file)
+		(write-string " (M-x slime-connect in Emacs)" port))
+	    (newline port))
+	  (serve (tcp-server-binary-connection-accept socket #t #f)))
 	(lambda ()
-	  (close-tcp-server-socket socket)
-	  (set! socket)
-	  unspecific))))
+	  (close-tcp-server-socket socket)))))
 
 (define (serve socket)
   (with-simple-restart 'disconnect "Close connection."
@@ -147,18 +172,23 @@ USA.
 (define (process-one-message socket level)
   (dispatch (decode-message socket (read-packet socket)) socket level))
 
+;;; A packet is its length in bytes of UTF-8, as 6 hexadecimal digits,
+;;; then the message in UTF-8.
 (define (read-packet in)
-  (if (eof-object? (peek-char in))
-      (disconnect))
-  (let* ((end
-	  (let ((buffer (make-string 6)))
-	    (read-string! buffer in)
-	    (string->number buffer 16 #t)))
-	 (buffer (make-string end)))
-    (let loop ((start 0))
-      (if (< start end)
-	  (loop (+ start (read-string! buffer in start end)))
-	  buffer))))
+  (let ((read-bytes
+	 (lambda (n)
+	   (let ((bytes (make-bytevector n)))
+	     (let loop ((start 0))
+	       (if (< start n)
+		   (let ((k (read-bytevector! bytes in start n)))
+		     (if (eof-object? k)
+			 (disconnect))
+		     (loop (+ start k)))
+		   bytes))))))
+    (if (eof-object? (peek-u8 in))
+	(disconnect))
+    (utf8->string
+     (read-bytes (string->number (utf8->string (read-bytes 6)) 16 #t)))))
 
 (define (decode-message socket packet)
   (bind-condition-handler (list condition-type:serious-condition)
@@ -171,24 +201,81 @@ USA.
       (read-from-string packet))))
 
 (define (write-message message out)
-  (write-packet (write-to-string message) out))
+  (write-packet (call-with-output-string
+		  (lambda (port)
+		    (write-elisp message port)))
+		out))
 
 (define (write-packet packet out)
-  (let ((s (number->string (string-length packet) 16)))
+  (let* ((bytes (string->utf8 packet))
+	 (s (number->string (bytevector-length bytes) 16)))
     (if (> (string-length s) 6)
 	(error "Expression length exceeds 24 bits:" s))
-    (write-string (string-pad-left s 6 #\0) out))
-  (write-string packet out)
+    (write-bytevector (string->utf8 (string-pad-left s 6 #\0)) out)
+    (write-bytevector bytes out))
   (flush-output-port out))
 
+;;; A message as Emacs reads it.  SLIME accepts only lists, symbols,
+;;; numbers and strings: #t is t, #f and () are nil, and any other
+;;; object is sent as the string WRITE makes of it.
+(define (write-elisp object port)
+  (cond ((or (null? object) (not object))
+	 (write-string "nil" port))
+	((eq? object #t)
+	 (write-string "t" port))
+	((pair? object)
+	 (write-char #\( port)
+	 (let loop ((object object))
+	   (write-elisp (car object) port)
+	   (cond ((pair? (cdr object))
+		  (write-char #\space port)
+		  (loop (cdr object)))
+		 ((not (null? (cdr object)))
+		  (write-string " . " port)
+		  (write-elisp (cdr object) port))))
+	 (write-char #\) port))
+	((string? object)
+	 (write-char #\" port)
+	 (string-for-each (lambda (char)
+			    (if (or (char=? char #\") (char=? char #\\))
+				(write-char #\\ port))
+			    (write-char char port))
+			  object)
+	 (write-char #\" port))
+	((symbol? object)
+	 (let ((name (symbol->string object)))
+	   (if (string-null? name)
+	       (write-string "##" port)
+	       (begin
+		 (if (string->number name)
+		     (write-char #\\ port))
+		 (string-for-each
+		  (lambda (char)
+		    (if (and (char-ascii? char)
+			     (not (char-alphanumeric? char))
+			     (not (memv char elisp-symbol-chars)))
+			(write-char #\\ port))
+		    (write-char char port))
+		  name)))))
+	((exact-integer? object)
+	 (write-string (number->string object 10) port))
+	((and (flo:flonum? object) (flo:finite? object))
+	 (write-string (number->string object 10) port))
+	(else
+	 (write-elisp (write-to-string object) port))))
+
+(define elisp-symbol-chars
+  (string->list "-+*/_~!@$%^&=:<>{}"))
+
+;;; A message no handler takes (one for a SLIME feature this server
+;;; lacks) is ignored, not an error that would stop the server.
 (define (dispatch message socket level)
   (let ((p
 	 (find (lambda (p)
 		 (syntax-match? (car p) message))
 	       message-handlers)))
-    (if (not p)
-	(error "Unknown message:" message))
-    (apply (cdr p) socket level (cdr message))))
+    (if p
+	(apply (cdr p) socket level (cdr message)))))
 
 (define (define-message-handler pattern handler)
   (set! message-handlers
@@ -200,25 +287,34 @@ USA.
 
 ;;;; Message handlers
 
+;;; Every request gets its :return, as from swank.lisp's eval-for-emacs:
+;;; (:ok VALUE) when it returns, else (:abort REPORT) when a restart
+;;; leaves it.  An error enters the debugger (sldb), whose restarts are
+;;; the ones bound here.
 (define-message-handler '(':emacs-rex form datum datum index)
   (lambda (socket level sexp pstring thread id)
     thread
-    (call-with-current-continuation
-     (lambda (k)
-       (bind-condition-handler (list condition-type:serious-condition)
-	   (lambda (condition)
-	     (dynamic-wind
-	      (lambda () #f)
-	      (lambda () (invoke-sldb socket (+ level 1) condition))
-	      (lambda ()
-		(write-message
-		 `(:return (:abort ,(condition/report-string condition)) ,id)
-		 socket))
-	      (k unspecific)))
-	 (lambda ()
-	   (write-message `(:return (:ok ,(emacs-rex socket sexp pstring id))
-				    ,id)
-			  socket)))))))
+    (let ((value) (done? #f) (condition #f))
+      (dynamic-wind
+       (lambda () unspecific)
+       (lambda ()
+	 (bind-condition-handler (list condition-type:serious-condition)
+	     (lambda (c)
+	       (set! condition c)
+	       (invoke-sldb socket (+ level 1) c))
+	   (lambda ()
+	     (set! value (emacs-rex socket sexp pstring id))
+	     (set! done? #t)
+	     unspecific)))
+       (lambda ()
+	 (write-message
+	  (if done?
+	      `(:return (:ok ,value) ,id)
+	      `(:return (:abort ,(if condition
+				     (condition/report-string condition)
+				     "nil"))
+			,id))
+	  socket))))))
 (define-deferred *index*
   (make-unsettable-parameter unspecific))
 
@@ -268,14 +364,21 @@ USA.
 
 ;;;; Evaluation
 
-(define (swank:interactive-eval socket string)
+;;; SLIME also passes options, such as the echo area's size.
+(define (swank:interactive-eval socket string . options)
+  options
   (interactive-eval (read-from-string string) socket #f))
 
-(define (swank:interactive-eval-region socket string)
-  (for-each-sexp (lambda (sexp) (interactive-eval sexp socket #f))
-		 string))
+(define (swank:interactive-eval-region socket string . options)
+  options
+  (let ((value ""))
+    (for-each-sexp (lambda (sexp)
+		     (set! value (interactive-eval sexp socket #f)))
+		   string)
+    value))
 
-(define (swank:listener-eval socket string)
+(define (swank:listener-eval socket string . options)
+  options
   (write-message `(:write-string ,(interactive-eval (read-from-string string)
 						    socket
 						    #t)
@@ -283,12 +386,21 @@ USA.
 		 socket)
   'nil)
 
-(define (interactive-eval sexp socket nl?)
-  (receive vals (repl-eval sexp socket)
+;;; SLIME's REPL (contrib/slime-repl.el) calls these.
+(define (swank-repl:listener-eval socket string . options)
+  (apply swank:listener-eval socket string options))
+
+(define (swank-repl:create-repl socket . args)
+  (apply swank:create-repl socket args))
+
+;;; Values are written as the console's REPL writes them (in mechanics,
+;;; simplified, as scmutils' REPL does).
+(define (interactive-eval sexp socket nl? #!optional env)
+  (receive vals (repl-eval sexp socket env)
     (call-with-output-string
       (lambda (port)
-	(port/write-values port sexp vals)
-	(if nl? (newline port))))))
+	(hook/repl-write vals sexp (make-repl (nearest-repl) port (buffer-env)))
+	(if nl? (fresh-line port))))))
 
 (define (for-each-sexp procedure string)
   (let ((input (open-input-string string)))
@@ -299,12 +411,12 @@ USA.
 	      (procedure sexp)
 	      (loop)))))))
 
-(define (repl-eval sexp socket)
+(define (repl-eval sexp socket #!optional env)
   (with-output-to-repl socket
     (lambda ()
       (with-repl-eval-boundary 'swank
 	(lambda ()
-	  (eval sexp (buffer-env)))))))
+	  (eval sexp (if (default-object? env) (buffer-env) env)))))))
 
 (define (with-output-to-repl socket thunk)
   (let ((p (make-textual-port repl-port-type socket)))
@@ -335,6 +447,8 @@ USA.
 
 ;;;; Compilation
 
+;;; SLIME's compilation-result: (:compilation-result NOTES SUCCESSP
+;;; SECONDS LOADP FASLFILE).  SLIME loads FASLFILE if LOADP.
 (define (swank:compile-string-for-emacs socket string . x)
   socket x
   (let ((sexps (snarf-string string)))
@@ -344,7 +458,9 @@ USA.
 	 (scode-eval ((environment-lookup #f 'compile-scode)
 		      (syntax `(begin ,@sexps) env)
 		      #t)
-		     env))))))
+		     env)))
+     #f
+     #f)))
 
 (define (snarf-string string)
   (let ((port (open-input-string string)))
@@ -354,29 +470,32 @@ USA.
 	    '()
 	    (cons e (loop)))))))
 
-(define (call-compiler fun)
-  (let ((time #f))
+(define (call-compiler fun load? fasl)
+  (let ((time 0))
     (with-timings fun
       (lambda (run-time gc-time real-time)
 	run-time gc-time
 	(set! time real-time)
 	unspecific))
-    (list 'nil (string (internal-time/ticks->seconds time)))))
+    `(:compilation-result () #t
+			  ,(exact->inexact (internal-time/ticks->seconds time))
+			  ,load? ,fasl)))
 
-(define (swank:compile-file-for-emacs socket file load?)
+(define (swank:compile-file-for-emacs socket file load? . options)
+  options
   (call-compiler
    (lambda ()
      (with-output-to-repl socket
        (lambda ()
-	 ((environment-lookup #f 'compile-file) file)))))
-  (if (elisp-true? load?)
-      (swank:load-file socket
-		       (pathname-new-type file "com"))))
+	 ((environment-lookup #f 'compile-file) file))))
+   (elisp-true? load?)
+   (->namestring (pathname-new-type file "com"))))
 
 (define (swank:load-file socket file)
   (with-output-to-repl socket
     (lambda ()
-      (load file (buffer-env)))))
+      (load file (buffer-env))))
+  #t)
 
 (define (swank:disassemble-symbol socket string)
   socket
@@ -411,13 +530,16 @@ USA.
 	      #f)))
     (string-append
      (format #f "~a in package ~a~a of type ~a.~%~%"
-	     (string-upcase (symbol->string symbol))
+	     (symbol->string symbol)
 	     package
-	     (if (and binding
-		      (procedure? binding))
-		 (format #f " [originally defined in package ~a]"
-			 (env->pstring (procedure-environment binding)))
-		 "")
+	     (let ((env
+		    (and (procedure? binding)
+			 (ignore-errors
+			  (lambda () (procedure-environment binding))))))
+	       (if (and env (environment? env))
+		   (format #f " [originally defined in package ~a]"
+			   (env->pstring env))
+		   ""))
 	     (if binding-type binding-type type))
      (if binding
 	 (format #f "Bound to ~a.~%" binding)
@@ -432,6 +554,9 @@ USA.
 
 (define (swank:describe-function socket function)
   (swank:describe-symbol socket function))
+
+(define (swank:documentation-symbol socket name)
+  (swank:describe-symbol socket name))
 
 (define (swank:describe-definition-for-emacs socket name type)
   type
@@ -470,10 +595,17 @@ USA.
     (let ((pstring (env->pstring env)))
       (list pstring pstring))))
 
+;;; The REPL evaluates where the console's REPL does, as SLIME's other
+;;; commands do for a file with no package: so in mechanics, with
+;;; scmutils.
 (define (swank:create-repl socket . args)
   socket args
-  (let ((pstring (env->pstring (make-top-level-environment))))
+  (let ((pstring (env->pstring (get-current-environment))))
     (list pstring pstring)))
+
+(define (swank:init-presentations socket)
+  socket
+  'nil)
 
 (define (swank:swank-macroexpand-all socket string)
   socket
@@ -485,6 +617,8 @@ USA.
 
 (define swank:swank-macroexpand-1 swank:swank-macroexpand-all)
 (define swank:swank-macroexpand swank:swank-macroexpand-all)
+(define swank:swank-expand-1 swank:swank-macroexpand-all)
+(define swank:swank-expand swank:swank-macroexpand-all)
 
 (define (swank:operator-arglist socket name pstring)
   socket
@@ -508,10 +642,11 @@ USA.
 (define (swank:connection-info socket)
   socket
   (let ((pstring (env->pstring (buffer-env))))
-    `(:pid ,(unix/current-pid)
+    `(:pid ,((ucode-primitive current-pid 0))
       :package (:name ,pstring :prompt ,pstring)
       :lisp-implementation
       (:type "MIT/GNU Scheme"
+       :name "mit-scheme"
        :version ,(get-subsystem-version-string "release"))
       :version "2012-05-02"
       :encoding
@@ -540,16 +675,17 @@ USA.
   (let ((type (environment-reference-type env symbol)))
     (let ((ans (if (eq? type 'normal)
 		   (let ((binding (environment-lookup env symbol)))
-		     (if (and binding
-			      (procedure? binding))
-			 (cons symbol
-			       (read-from-string
-				(string-trim
-				 (call-with-output-string
-				   (lambda (port)
-				     (parameterize ((current-output-port port))
-				       (pa binding)))))))
-			 #f))
+		     ;; pa writes the parameters, or (when the code has no
+		     ;; debugging information, as scmutils') a sentence.
+		     (and (procedure? binding)
+			  (let ((text
+				 (string-trim
+				  (call-with-output-string
+				    (lambda (port)
+				      (parameterize ((current-output-port port))
+					(pa binding)))))))
+			    (and (string-prefix? "(" text)
+				 (cons symbol (read-from-string text))))))
 		   (let ((extra (assq symbol swank-extra-documentation)))
 		     (if extra
 			 extra
@@ -572,10 +708,28 @@ USA.
   (let ((op-string (find-string-before-swank-cursor-marker expr)))
     (if op-string
 	(let* ((op (string->symbol op-string))
-	       (ans (procedure-parameters op (buffer-env)))
-	       (answer (if ans (write-to-string ans) ':not-available)))
-	  (list answer 't))
+	       (env (buffer-env))
+	       (ans (procedure-parameters op env)))
+	  (list (cond (ans (write-to-string ans))
+		      ((and (eq? 'normal (environment-reference-type env op))
+			    (procedure? (environment-lookup env op)))
+		       (string-append "(" op-string " ...): "
+				      (arity-text
+				       (procedure-arity
+					(environment-lookup env op)))))
+		      (else ':not-available))
+		't))
 	(list ':not-available 't))))
+
+(define (arity-text arity)
+  (let ((low (procedure-arity-min arity))
+	(high (procedure-arity-max arity)))
+    (define (arguments n)
+      (string-append (number->string n)
+		     (if (= n 1) " argument" " arguments")))
+    (cond ((not high) (string-append "at least " (arguments low)))
+	  ((= low high) (arguments low))
+	  (else (string-append (number->string low) " to " (arguments high))))))
 
 (define (swank:quit-lisp socket)
   socket
@@ -673,7 +827,7 @@ swank:xref
 		      socket)
        (sldb-loop level socket))
      (lambda ()
-       (write-message `(:debug-return 0 ,(- level 1) 'nil) socket)))))
+       (write-message `(:debug-return 0 ,level nil) socket)))))
 
 (define (sldb-loop level socket)
   (write-message `(:debug-activate 0 ,level) socket)
@@ -713,8 +867,7 @@ swank:xref
   (continue (sldb-state.restarts (*sldb-state*))))
 
 (define (swank:invoke-nth-restart-for-emacs socket sldb-level n)
-  sldb-level
-  (write-message `(:return (:abort "NIL") ,(*index*)) socket)
+  socket sldb-level
   (invoke-restart (list-ref (sldb-state.restarts (*sldb-state*)) n)))
 
 (define (swank:debugger-info-for-emacs socket from to)
@@ -799,13 +952,21 @@ swank:xref
 	(environment>frame-vars environment)
 	'())))
 
+;;; The frame's own bindings, and those of the procedures and lets
+;;; around it, up to a top-level environment (one with a name, the
+;;; REPL's, or an unnamed one made by extend-top-level-environment).
 (define (environment>frame-vars environment)
-  (let loop ((e environment))
-    (if (top-level-environment? e)
+  (let loop ((e environment) (first? #t))
+    (if (or (system-global-environment? e)
+	    (environment-has-name? e)
+	    (eq? e (get-current-environment))
+	    (and (not first?)
+		 (eq? (environment-procedure-name e)
+		      scode-lambda-name:unnamed)))
 	'()
 	(append (environment-bindings e)
 		(if (environment-has-parent? e)
-		    (loop (environment-parent e))
+		    (loop (environment-parent e) #f)
 		    '())))))
 
 (define (frame-var>elisp b)
@@ -829,6 +990,43 @@ swank:xref
   socket
   (reset-inspector)
   (inspect-object (frame-var-value (sldb-get-frame frame) var)))
+
+;;; sldb's e, and with a prefix argument its pretty-printed value.
+(define (swank:eval-string-in-frame socket string index pstring . options)
+  pstring options
+  (interactive-eval (read-from-string string) socket #f
+		    (frame-environment index)))
+
+(define (swank:pprint-eval-string-in-frame socket string index pstring . options)
+  socket pstring options
+  (pprint-to-string (eval (read-from-string string)
+			  (frame-environment index))))
+
+(define (frame-environment index)
+  (receive (expression environment subexpression)
+      (stack-frame/debugging-info (sldb-get-frame index))
+    expression subexpression
+    (if (environment? environment)
+	environment
+	(buffer-env))))
+
+(define (swank:frame-source-location socket index)
+  socket index
+  '(:error "No source location: MIT Scheme's frames do not record one."))
+
+(define (swank:inspect-current-condition socket)
+  socket
+  (reset-inspector)
+  (inspect-object (sldb-state.condition (*sldb-state*))))
+
+;;; sldb's D and R, which SLIME shows as text.
+(define (swank:sldb-disassemble socket index)
+  socket index
+  "MIT Scheme cannot disassemble a frame; C-c M-d disassembles a procedure by its name.")
+
+(define (swank:restart-frame socket index)
+  socket index
+  "MIT Scheme cannot restart a frame; e evaluates in it, and a restart goes on.")
 
 ;;;; Completion
 
@@ -852,6 +1050,19 @@ swank:xref
        unspecific))
     completions))
 
+;;; Completions by prefix, as SLIME's fuzzy completion takes them:
+;;; (COMPLETION SCORE CHUNKS FLAGS).
+(define (swank:fuzzy-completions socket string pstring . options)
+  socket options
+  (list (map (lambda (completion)
+	       (list completion 1 (list (list 0 string)) ""))
+	     (sort (all-completions string (pstring->env pstring)) string<?))
+	'nil))
+
+(define (swank:fuzzy-completion-selected socket original completion)
+  socket original completion
+  'nil)
+
 (define (longest-common-prefix strings)
   (reduce (lambda (s1 s2)
 	    (substring s1 0 (string-match-forward s1 s2)))
@@ -860,6 +1071,8 @@ swank:xref
 
 ;;;; Apropos
 
+;;; A list of plists, (:designator NAME :function DOC), as SLIME's
+;;; apropos buffer takes them.
 (define (swank:apropos-list-for-emacs socket text external-only? case-sensitive?
 				      pstring)
   socket case-sensitive?
@@ -868,16 +1081,20 @@ swank:xref
 	     system-global-environment
 	     (pstring->env pstring))))
     (map (lambda (symbol)
-	   `((:designator ,(string symbol " " pstring))
+	   `(:designator ,(symbol->string symbol)
 	     ,@(case (environment-reference-type env symbol)
 		 ((unbound) '())
-		 ((unassigned) `((:variable nil)))
-		 ((macro) `((:macro nil)))
+		 ((unassigned) '(:variable "unassigned"))
+		 ((macro) '(:macro "syntax"))
 		 (else
 		  (let ((v (environment-lookup env symbol)))
-		    `((,(cond ((procedure? v) ':function)
-			      (else ':variable))
-		       ,v)))))))
+		    (if (procedure? v)
+			(let ((params
+			       (ignore-errors
+				(lambda () (procedure-parameters symbol env)))))
+			  `(:function ,(write-to-string
+					(if (pair? params) params v))))
+			`(:variable ,(->line v))))))))
 	 (apropos-list text env #t))))
 
 (define (swank:list-all-package-names socket . args)
@@ -902,8 +1119,8 @@ swank:xref
   (set! istate #f)
   unspecific)
 
-(define (swank:init-inspector socket string)
-  socket
+(define (swank:init-inspector socket string . options)
+  socket options
   (reset-inspector)
   (inspect-object (eval (read-from-string string)
 			(buffer-env))))
@@ -958,7 +1175,42 @@ swank:xref
 
 (define (swank:quit-inspector socket)
   socket
-  (reset-inspector))
+  (reset-inspector)
+  'nil)
+
+;;; The inspector's g and v: the object again.
+(define (swank:inspector-reinspect socket)
+  socket
+  (set! istate
+	(let ((o (istate-object istate)))
+	  (make-istate o (make-strong-eqv-hash-table) #f
+		       (istate-previous istate) (inspect o))))
+  (istate->elisp istate))
+
+(define swank:inspector-toggle-verbose swank:inspector-reinspect)
+
+;;; The inspector's history: this object, and those it came from.
+(define (swank:inspector-history socket)
+  socket
+  (call-with-output-string
+    (lambda (port)
+      (let loop ((state istate) (i 0))
+	(if state
+	    (begin
+	      (write-string (string-pad-left (number->string i) 3) port)
+	      (write-string ": " port)
+	      (write-string (->line (istate-object state)) port)
+	      (newline port)
+	      (loop (istate-previous state) (+ i 1))))))))
+
+(define (swank:describe-inspectee socket)
+  socket
+  (pprint-to-string (istate-object istate)))
+
+(define (swank:pprint-inspector-part socket index)
+  socket
+  (pprint-to-string
+   (hash-table-ref/default (istate-parts istate) index 'no-such-part)))
 
 (define (swank:inspector-pop socket)
   socket
