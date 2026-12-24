@@ -34,14 +34,17 @@ USA.
 ;;; package: (runtime swank)
 
 ;;; Suggested for .emacs, for M-x slime to start mit-scheme (or, with
-;;; (start-swank) at its REPL, M-x slime-connect).  SLIME asks whether to
-;;; go on with a swank of another protocol version: y, or set
-;;; slime-protocol-version to 'ignore.
+;;; (start-swank) at its REPL, M-x slime-connect).  start-swank is told
+;;; SLIME's version, which swank then reports, so that SLIME does not ask
+;;; whether to go on with a swank of another version.  (After M-x
+;;; slime-connect, swank reports the version of the SLIME installed in
+;;; Emacs's packages, in .emacs.d/elpa or the like, if it finds one.)
 #|
 \(when (require 'slime nil t)
 
   (defun mit-scheme-start-swank (file encoding)
-    (format "%S\n\n" `(start-swank ,file)))
+    (format "%S\n\n"
+	    `(start-swank ,file ,(format "%s" slime-protocol-version))))
 
   (defun mit-scheme-find-buffer-package ()
     (save-excursion
@@ -72,8 +75,10 @@ USA.
 ;;; (start-swank) listens on 127.0.0.1 port 4005, SLIME's default for
 ;;; M-x slime-connect, and (start-swank 4006) on port 4006.  Given a
 ;;; file name, as by SLIME's :init, it takes the first free port from
-;;; 4005 and writes its number in the file.
-(define (start-swank #!optional port)
+;;; 4005 and writes its number in the file.  VERSION is SLIME's.
+(define (start-swank #!optional port version)
+  (if (and (not (default-object? version)) (string? version))
+      (set! slime-version version))
   (let* ((file
 	  (and (not (default-object? port))
 	       (not (exact-nonnegative-integer? port))
@@ -704,14 +709,78 @@ USA.
       (:type "MIT/GNU Scheme"
        :name "mit-scheme"
        :version ,(get-subsystem-version-string "release"))
-      :version "2012-05-02"
+      :version ,(swank-version)
       :encoding
       (:coding-systems
        ("utf-8-unix" "iso-latin-1-unix")))))
 
+;;; The version of SLIME, as start-swank was told it, else as slime.el
+;;; says where Emacs keeps its packages, if that has one version of
+;;; SLIME, else the date of the protocol this swank follows.  (Looked
+;;; for when SLIME connects, in a few folders, reading only; a wrong
+;;; guess brings back SLIME's question whether to go on.)
+(define slime-version #f)
+
+(define (swank-version)
+  (or slime-version
+      (installed-slime-version)
+      "2012-05-02"))
+
+(define (installed-slime-version)
+  (let ((versions
+	 (delete-duplicates
+	  (filter-map (lambda (file)
+			(ignore-errors* (lambda () (slime.el-version file))))
+		      (append-map slime.el-files (emacs-directories))))))
+    (and (= (length versions) 1)
+	 (car versions))))
+
 (define (ignore-errors* thunk)		;THUNK's value, or #f on an error
   (let ((value (ignore-errors thunk)))
     (and (not (condition? value)) value)))
+
+(define (emacs-directories)		;where Emacs may keep its packages
+  (append-map (lambda (variable)
+		(let ((home (get-environment-variable variable)))
+		  (if (and home (not (string-null? home)))
+		      (let ((home (pathname-as-directory home)))
+			(list (merge-pathnames ".emacs.d/" home)
+			      (merge-pathnames ".config/emacs/" home)))
+		      '())))
+	      emacs-home-variables))
+
+(define (slime.el-files directory)
+  (if (file-directory? directory)
+      (filter file-regular?
+	      (append
+	       (map (lambda (repos)
+		      (merge-pathnames "slime/slime.el"
+				       (merge-pathnames repos directory)))
+		    '("straight/repos/" "elpaca/repos/"))
+	       (let ((elpa (merge-pathnames "elpa/" directory)))
+		 (if (file-directory? elpa)
+		     (filter-map (lambda (pathname)
+				   (and (string-prefix? "slime-"
+							(file-namestring pathname))
+					(merge-pathnames
+					 "slime.el"
+					 (pathname-as-directory pathname))))
+				 (directory-read elpa #f))
+		     '()))))
+      '()))
+
+;;; As SLIME's own swank-loader.lisp finds it: the first ";; Version: ",
+;;; which is in the header, at the top.
+(define (slime.el-version file)
+  (call-with-input-file file
+    (lambda (port)
+      (let loop ((n 0))
+	(let ((line (read-line port)))
+	  (and (string? line)
+	       (< n 50)
+	       (if (string-prefix? ";; Version: " line)
+		   (string-trim (string-tail line (string-length ";; Version: ")))
+		   (loop (+ n 1)))))))))
 
 (define (swank:swank-require socket packages)
   socket
@@ -1496,3 +1565,11 @@ swank:xref
 	 x)))
 
 (define swank:completions swank:simple-completions)
+
+;;;; This system: Windows
+
+;;; Where Emacs's home may be, in which it keeps its packages
+;;; (emacs-directories): HOME if it is set, else APPDATA (or the
+;;; user's profile folder).
+(define emacs-home-variables
+  '("HOME" "APPDATA" "USERPROFILE"))

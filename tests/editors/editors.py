@@ -214,8 +214,16 @@ def swank(program, work, mech):
     console = []
     threading.Thread(target=lambda: console.extend(iter(lambda: proc.stdout.read(1), b'')),
                      daemon=True).start()
+    # A SLIME installed where Emacs keeps its packages, whose version
+    # swank reports when it is not told one.
+    elpa = os.path.join(work, '.emacs.d', 'elpa', 'slime-20250101.1200')
+    os.makedirs(elpa, exist_ok=True)
+    with open(os.path.join(elpa, 'slime.el'), 'w') as f:
+        f.write(';;; slime.el --- Superior Lisp Interaction Mode for Emacs\n'
+                ';; Package-Requires: ((emacs "24.3"))\n;; Version: 2.31\n')
     # As mit-scheme-start-swank, swank.scm's suggestion for SLIME's :init.
-    proc.stdin.write(('(start-swank %s)\n' % elisp(portfile.replace(os.sep, '/'))).encode())
+    proc.stdin.write(('(start-swank %s "2.32.git")\n'
+                      % elisp(portfile.replace(os.sep, '/'))).encode())
     proc.stdin.flush()
     port = wait_for_file(portfile)
     check(name + ' swank: start-swank writes its port', port, b''.join(console)[-300:])
@@ -232,6 +240,9 @@ def swank(program, work, mech):
     check(name + ' swank: connection-info',
           isinstance(info.get(Sym(':pid')), int) and plist(info.get(Sym(':package'))).get(Sym(':name')),
           ret)
+    # SLIME asks whether to go on unless :version is its own version.
+    check(name + " swank: SLIME's version, as start-swank was told it",
+          info.get(Sym(':version')) == '2.32.git', info.get(Sym(':version')))
     package = plist(info.get(Sym(':package')))
     names = (('user-generic-environment', 'user-generic') if mech else ('(user)', '(user)'))
     check(name + ' swank: the package and prompt are named',
@@ -379,6 +390,9 @@ def swank(program, work, mech):
     check(name + ' swank: throw-to-toplevel', d and ev[-1][1][0] == Sym(':abort'), ev)
     ret, ev = listener('(+ 1 1)')
     check(name + ' swank: the REPL after sldb', value(2) in output(ev), (ret, ev))
+
+    ret, ev = listener("((access installed-slime-version (->environment '(runtime swank))))")
+    check(name + " swank: the version of an installed SLIME", '"2.31"' in output(ev), (ret, ev))
 
     # The inspector.
     ret, ev = s.rex('(swank:init-inspector "(list 1 \\"two\\")")')
