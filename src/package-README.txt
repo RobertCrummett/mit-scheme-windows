@@ -99,6 +99,8 @@ the stack, l shows the expression, c the bindings, h a summary of the
 stack, e opens a REPL in the frame's environment (Ctrl-U comes back), ?
 lists the rest and q quits.  Its expressions are coloured as input is, and
 the <!> that marks the part being evaluated is in the debug-mark style.
+For code loaded from a file it shows the file and line ("at lag.scm:6"),
+and (source-location procedure) gives (file line column), from 0.
 In mechanics it shows ups, downs, literal numbers and functions as the
 REPL writes them, (up t (up r phi) ...), but not simplified.
 

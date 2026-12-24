@@ -105,13 +105,18 @@ USA.
 	 (char (%read-char db)))
     (if (eof-object? char)
 	char
-	(let ((object ((get-initial-handler char) db ctx char)))
+	(let* ((start (source-start db char))
+	       (object ((get-initial-handler char) db ctx char)))
 	  (cond ((eq? object continue-reading) (dispatch db ctx))
 		((eq? object restart-reading) object)
 		(else
 		 (if line
 		     (set-port-property! (db-port db) 'datum-line line))
 		 (record-object-position! position object db)
+		 (if (and start (pair? object))
+		     (hash-table-set! (source-reader-table (db-source db))
+				      object
+				      start))
 		 object))))))
 
 ;;; The line (from 0) where the datum READ last returned from PORT
@@ -119,6 +124,57 @@ USA.
 ;;; messages, "file.scm:12: ...".
 (define (datum-line port)
   (port-property port 'datum-line #f))
+
+;;; Windows port: READ-WITH-POSITIONS reads a datum from PORT as READ
+;;; does, and returns it with a table of where each list in it starts,
+;;; (line . column) from 0, the column in characters.  load uses it to
+;;; tell the syntaxer where code came from, for the debugger.  The
+;;; column is counted as the reader takes characters, so only while PORT
+;;; is read with READ-WITH-POSITIONS, from its start.
+(define (read-with-positions port)
+  (let ((table (make-strong-eq-hash-table))
+	(source (port-property port 'source-reader #f)))
+    (if source
+	(set-source-reader-table! source table)
+	(set-port-property! port 'source-reader (make-source-reader port table)))
+    (let ((datum (read-top-level port)))
+      (values datum table))))
+
+(define-record-type <source-reader>
+    (%make-source-reader table read-char column)
+    source-reader?
+  (table source-reader-table set-source-reader-table!)
+  (read-char source-reader-read-char)	;PORT's, counting columns
+  (column source-reader-column))	;the next character's column
+
+(define (make-source-reader port table)
+  (let ((read-char (textual-port-operation port 'read-char))
+	(column 0))
+    (%make-source-reader table
+			 (lambda ()
+			   (let ((char (read-char port)))
+			     (if (char? char)
+				 (set! column
+				       (if (char=? char #\newline)
+					   0
+					   (fix:+ column 1))))
+			     char))
+			 (lambda ()
+			   column))))
+
+;;; Where a list starting with CHAR, just read, starts, (line . column);
+;;; #f if not wanted.
+(define (source-start db char)
+  (let ((source (db-source db)))
+    (and source
+	 (or (char=? char #\()
+	     (char=? char #\')
+	     (char=? char #\`)
+	     (char=? char #\,)
+	     (char=? char #\#))
+	 (let ((line ((db-input-line db))))
+	   (and line
+		(cons line (fix:- ((source-reader-column source)) 1)))))))
 
 ;; Causes the dispatch to be re-run.
 ;; Used to discard things like whitespace and comments.
@@ -909,7 +965,7 @@ USA.
 
 (define-record-type <db>
     (make-db port datum-labels position-mapping discretionary-write-char
-	     get-position input-line peek-char read-char)
+	     get-position input-line peek-char read-char source)
     db?
   (port db-port)
   (datum-labels db-datum-labels)
@@ -919,23 +975,29 @@ USA.
   (get-position db-get-position)
   (input-line db-input-line)
   (peek-char db-peek-char)
-  (read-char db-read-char))
+  (read-char db-read-char)
+  ;; Windows port: a <source-reader> from read-with-positions, or #f.
+  (source db-source))
 
 (define (initial-db port)
-  (make-db port
-	   (make-datum-labels)
-	   '()
-	   (let ((operation
-		  (textual-port-operation port 'discretionary-write-char)))
-	     (if operation
-		 (lambda (char) (operation port char))
-		 (lambda (char) char unspecific)))
-	   (if (get-param:reader-associate-positions?)
-	       (optional-unary-port-operation port 'position #f)
-	       (lambda () #f))
-	   (optional-unary-port-operation port 'input-line #f)
-	   (required-unary-port-operation port 'peek-char)
-	   (required-unary-port-operation port 'read-char)))
+  (let ((source (port-property port 'source-reader #f)))
+    (make-db port
+	     (make-datum-labels)
+	     '()
+	     (let ((operation
+		    (textual-port-operation port 'discretionary-write-char)))
+	       (if operation
+		   (lambda (char) (operation port char))
+		   (lambda (char) char unspecific)))
+	     (if (get-param:reader-associate-positions?)
+		 (optional-unary-port-operation port 'position #f)
+		 (lambda () #f))
+	     (optional-unary-port-operation port 'input-line #f)
+	     (required-unary-port-operation port 'peek-char)
+	     (if source
+		 (source-reader-read-char source)
+		 (required-unary-port-operation port 'read-char))
+	     source)))
 
 (define (required-unary-port-operation port operator)
   (let ((operation (textual-port-operation port operator)))

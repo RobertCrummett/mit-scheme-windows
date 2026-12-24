@@ -35,6 +35,22 @@
 (check "compiler"
        (and (compiled-procedure? cube) (= (cube 7) 343)))
 (check "load option" (eq? (load-option 'sos) 'sos))
+(call-with-output-file "smoke-where.scm"
+  (lambda (port)
+    (write-string ";;; Written by smoke.scm\n" port)
+    (write-string "(define (where x)\n  (car x))\n" port)
+    (write-string "(define (here)\n  (list (call-with-current-continuation\n" port)
+    (write-string "\t (lambda (k) (source-location k)))))\n" port)))
+(load "smoke-where")
+(check "source locations"
+       (let ((file (->namestring (merge-pathnames "smoke-where.scm"))))
+	 (and (equal? (source-location where) (list file 1 0))
+	      ;; A continuation's: where its first subproblem is.
+	      (equal? (here) (list (list file 4 8)))
+	      ;; Code not read from a file has none.
+	      (not (source-location (eval (list 'lambda '(x) 'x)
+					  system-global-environment)))
+	      (not (source-location car)))))
 
 (if mechanics?
     (let ()

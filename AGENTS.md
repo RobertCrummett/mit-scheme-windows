@@ -121,6 +121,16 @@ Things that are not obvious:
   and scrollback are erased and the record replayed. Neither may lose or
   change a character, so everything that reaches the console must be
   recorded.
+- **Source positions** (syntax.scm, "Source positions"): load reads each
+  form with read-with-positions (reader.scm: where each list starts) and
+  syntaxes it inside with-source-positions. Each piece of scode gets the
+  position of the list it came from (a list a macro or classifier makes,
+  its origin's), carried through the renaming pass, which makes all the
+  scode again; they are kept in weak lists per file, since a table keyed
+  by address is hashed again after every GC. source-location (dbgutl.scm)
+  looks them up for procedures, scode and frames, and the debugger shows
+  ` at file.scm:12`. Code typed at the REPL has none, nor .bin and .com
+  files (sf and the compiler are MIT's, compiled).
 - **Styles from the runtime**: the runtime's own words go through
   `with-note-style`, and the debugger's text through `write-styled` and
   `call-with-styled-output` (usrint.scm), which a port without the

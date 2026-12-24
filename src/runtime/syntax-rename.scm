@@ -240,12 +240,21 @@ USA.
 
 ;;;; Alpha substitution
 
-(define alpha-substitute)
+;;; Windows port: the scode made again has the position the old had,
+;;; while load gives positions ("Source positions" in syntax.scm).
+(define (alpha-substitute substitution expression)
+  (let ((expression* (%alpha-substitute substitution expression))
+	(positions (syntax-positions)))
+    (if positions
+	(note-renamed-position! positions expression expression*))
+    expression*))
+
+(define %alpha-substitute)
 (add-boot-init!
  (lambda ()
 
    (define (define-as-handler predicate handler)
-     (define-predicate-dispatch-handler alpha-substitute
+     (define-predicate-dispatch-handler %alpha-substitute
        (list any-object? predicate)
        handler))
 
@@ -273,7 +282,7 @@ USA.
 	       (alpha-substitute substitution expression))
 	     (get-subexpressions expression)))))
 
-   (set! alpha-substitute
+   (set! %alpha-substitute
 	 (cached-standard-predicate-dispatcher 'alpha-substitute 2
 	   (lambda (substitution expression)
 	     (declare (ignore substitution))

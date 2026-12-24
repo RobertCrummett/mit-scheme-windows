@@ -49,11 +49,33 @@ USA.
    (lambda ()
      (define-predicate-dispatch-handler compile-item
        (list predicate)
-       compiler)
+       (positioned compiler))
      (if expr-compiler
 	 (define-predicate-dispatch-handler compile-expr-item
 	   (list predicate)
-	   (if (default-object? expr-compiler) compiler expr-compiler))))))
+	   (positioned
+	    (if (default-object? expr-compiler) compiler expr-compiler)))))))
+
+;;; Windows port: COMPILER, whose code has the position of the item's
+;;; form while load gives positions ("Source positions" in syntax.scm).
+(define (positioned compiler)
+  (lambda (item)
+    (let ((positions (syntax-positions)))
+      (if (and positions (not (var-item? item)))
+	  (compile-positioned positions
+			      (item-form item)
+			      (lambda () (compiler item)))
+	  (compiler item)))))
+
+(define (item-form item)
+  (let ((ctx
+	 (cond ((expr-item? item) (expr-item-ctx item))
+	       ((defn-item? item) (defn-item-ctx item))
+	       ((seq-item? item) (seq-item-ctx item))
+	       ((body-item? item) (body-item-ctx item))
+	       (else #f))))
+    (and (serror-ctx? ctx)
+	 (serror-ctx-form ctx))))
 
 (define (define-item-renderer predicate renderer)
   (add-boot-init!

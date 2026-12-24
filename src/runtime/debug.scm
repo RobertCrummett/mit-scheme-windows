@@ -287,7 +287,8 @@ USA.
 	      ((not (debugging-info/undefined-expression? expression))
 	       (call-with-styled-output port 'code
 		 (lambda (port)
-		   (pretty-print (debugger-code expression) port #t 0))))
+		   (pretty-print (debugger-code expression) port #t 0)))
+	       (show-source-location expression #f port))
 	      ((debugging-info/noise? expression)
 	       (note port ";" ((debugging-info/noise expression) #f)))
 	      (else
@@ -352,7 +353,8 @@ USA.
 				     port)
 		       (write-string "):" port)))
 		   (newline port)
-		   (debugger-pp subexpression expression-indentation port)))))
+		   (debugger-pp subexpression expression-indentation port)))
+	     (show-source-location expression subexpression port)))
 	  ((debugging-info/noise? expression)
 	   (note port ((debugging-info/noise expression) #t)))
 	  (else
@@ -405,7 +407,8 @@ USA.
 (define (print-reduction-expression reduction port)
   (note port "Expression (from execution history):")
   (newline port)
-  (debugger-pp (reduction-expression reduction) expression-indentation port))
+  (debugger-pp (reduction-expression reduction) expression-indentation port)
+  (show-source-location (reduction-expression reduction) #f port))
 
 (define (print-reduction-environment reduction port)
   (print-environment (reduction-environment reduction) port))

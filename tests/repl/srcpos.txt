@@ -1,0 +1,45 @@
+# Where a frame's code came from: an error in a procedure loaded from a
+# file (srcpos.scm), and the debugger's u shows the file and line of the
+# subexpression being executed, l those of the frame's expression, both
+# as notes.  Code typed at the REPL has none.  (Each wait after a key is
+# for text not on the screen before: ConPTY sends only the cells that
+# changed, so text drawn again where it was may never come.)
+#settings (error-levels #t)
+wait ]=>
+send (load "srcpos.scm")\r
+wait ;Value
+wait ]=>
+send ((L-free-rectangular 3) (vector 1))\r
+wait restart 1
+wait error>
+send (debug)\r
+wait for commands
+wait debug>
+send u
+wait srcpos.scm:7
+wait debug>
+send l
+wait srcpos.scm:6
+wait debug>
+send q
+wait error>
+send (source-location (lambda (x) x))\r
+wait ;Value
+wait error>
+send (exit)\r
+#> 3 debug> u
+#> Subproblem level: 1
+#> Expression (from stack):
+#>     (let ((vx (velocities local 0)) (vy <!>))
+#>       (* 1/2 m (+ (square vx) (square vy))))
+#>  subproblem being executed (marked by <!>):
+#>     (velocities local 1)
+#>  at srcpos.scm:7
+#> Environment created by a LAMBDA special form
+#= \n({90} | {90})at srcpos\.scm:7\n
+#> 3 debug> l
+#> (let ((vx (velocities local 0)) (vy (velocities local 1)))
+#>   (* 1/2 m (+ (square vx) (square vy))))
+#>  at srcpos.scm:6
+#= \n({90} | {90})at srcpos\.scm:6\n
+#> ;Value: #f

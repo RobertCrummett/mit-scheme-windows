@@ -112,6 +112,11 @@ message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"af
 # What the line editor colours names as
 message_check(mit-scheme "names.scm plain" - 0 "names ok")
 message_check(mechanics "names.scm mechanics" - 0 "names ok")
+# The debugger, plain: upstream's text and the line of the code loaded
+file(COPY "${SOURCE}/../repl/srcpos.scm" DESTINATION "${WORK}")
+message_check(mit-scheme "--no-init-file"
+  "(load \"srcpos.scm\")\n((L-free-rectangular 3) (vector 1))\n(debug)\nu\nl\nq\n" 14
+  ".*\n3 debug> u\nSubproblem level: 1\nExpression \\(from stack\\):\n    \\(let \\(\\(vx \\(velocities local 0\\)\\) \\(vy <!>\\)\\)\n      \\(\\* 1/2 m \\(\\+ \\(square vx\\) \\(square vy\\)\\)\\)\\)\n subproblem being executed \\(marked by <!>\\):\n    \\(velocities local 1\\)\n at srcpos\\.scm:7\nEnvironment created by a LAMBDA special form\n\n applied to: \\(#\\(1\\)\\)\n.*\n3 debug> l\n\\(let [^\n]*\n  [^\n]*\n at srcpos\\.scm:6\n.*")
 # The REPL
 message_check(mit-scheme "--no-init-file" "(fold-lft + 0 '(1 2))\n(help)\n" 14
   ".*\n;Unbound variable: fold-lft\n;Did you mean fold-left\\?\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 3 options\\.\n.*\n\\(pp x\\) .*\nEnd of input stream reached\\.\n[^\n]+\n")

@@ -176,16 +176,20 @@ USA.
 	      (eval-r7rs-source source)
 	      (call-with-input-file pathname
 		(lambda (port)
-		  (let loop ((value unspecific))
-		    (set-cdr! where #f)	;no line for a mistake in reading
-		    (let ((sexp (read port)))
-		      (if (eof-object? sexp)
-			  value
-			  (begin
-			    (set-cdr! where
-				      (let ((line (datum-line port)))
-					(and line (+ line 1))))
-			    (loop (repl-eval sexp environment))))))))))))))
+		  (let ((file (->namestring (pathname-simplify pathname))))
+		    (let loop ((value unspecific))
+		      (set-cdr! where #f) ;no line for a mistake in reading
+		      (receive (sexp positions) (read-with-positions port)
+			(if (eof-object? sexp)
+			    value
+			    (begin
+			      (set-cdr! where
+					(let ((line (datum-line port)))
+					  (and line (+ line 1))))
+			      (loop
+			       (with-source-positions file positions
+				 (lambda ()
+				   (repl-eval sexp environment)))))))))))))))))
 
 ;;; The source file being loaded and the line where its form being
 ;;; evaluated starts, (name . line) (line #f if unknown), or #f: for

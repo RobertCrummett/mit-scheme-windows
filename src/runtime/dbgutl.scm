@@ -210,3 +210,71 @@ USA.
 
 (define (debugger-presentation port thunk)
   (port/debugger-presentation port thunk))
+
+;;;; Source locations
+
+;;; Windows port: where OBJECT's code was read from, (FILE LINE COLUMN),
+;;; FILE's name absolute (as ->namestring writes it), LINE and COLUMN
+;;; from 0, in characters; or #f, never an error.  OBJECT is a compound
+;;; procedure, scode, or a stack frame or continuation (where its
+;;; subexpression being executed is, else its expression).  Code has a
+;;; location when load read it from a source file that is still there
+;;; ("Source positions" in syntax.scm).
+(define (source-location object)
+  (let ((position
+	 (without-errors (lambda () (object-source-position object)))))
+    (and position
+	 (list (vector-ref position 0)
+	       (vector-ref position 1)
+	       (vector-ref position 2)))))
+
+(define (without-errors thunk)
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (condition)
+	    (declare (ignore condition))
+	    (k #f))
+	thunk))))
+
+(define (object-source-position object)
+  (cond ((compound-procedure? object)
+	 (scode-position (procedure-lambda object)))
+	((stack-frame? object)
+	 (receive (expression environment subexpression)
+	     (stack-frame/debugging-info object)
+	   (declare (ignore environment))
+	   (code-source-position expression subexpression)))
+	((continuation? object)
+	 (let ((frame (continuation/first-subproblem object)))
+	   (and frame
+		(object-source-position frame))))
+	(else
+	 (scode-position object))))
+
+(define (code-source-position expression subexpression)
+  (or (scode-position subexpression)
+      (scode-position expression)))
+
+(define (scode-position scode)
+  (let ((position (scode-source-position scode)))
+    (and position
+	 (file-exists? (vector-ref position 0))
+	 position)))
+
+;;; For the debugger, on a line of its own, " at FILE:LINE": where
+;;; SUBEXPRESSION, else EXPRESSION, came from, FILE from the working
+;;; directory and LINE from 1.  Nothing if neither has a location.
+(define (show-source-location expression subexpression port)
+  (let ((position
+	 (without-errors
+	  (lambda ()
+	    (code-source-position expression subexpression)))))
+    (if position
+	(begin
+	  (newline port)
+	  (note port
+		" at "
+		(enough-namestring (vector-ref position 0))
+		":"
+		(+ (vector-ref position 1) 1))))))

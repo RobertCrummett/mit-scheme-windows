@@ -62,9 +62,11 @@ USA.
 	     (runtime-environment->syntactic environment))))
     (with-syntax-tracing
      (lambda ()
-       (with-identifier-renaming
-	(lambda ()
-	  (syntax-internal forms senv)))))))
+       (with-syntax-positions forms
+	 (lambda ()
+	   (with-identifier-renaming
+	    (lambda ()
+	      (syntax-internal forms senv)))))))))
 
 (define (syntax-library-forms forms env)
   (guarantee list? forms 'syntax-library-forms)
@@ -215,6 +217,9 @@ USA.
 			       (lambda ()
 				 (impl form senv hist))))))
 		      (trace-end-subproblem key form*)
+		      (let ((positions (syntax-positions)))
+			(if positions
+			    (note-expansion-position! positions form form*)))
 		      (reclassify form* senv hist))))
 		 (else
 		  (let ((ctx (serror-ctx form senv hist)))
@@ -230,7 +235,12 @@ USA.
 
 (define (apply-classifier-item item form senv hist)
   (trace-reduce `(classify ,item ,form ,senv))
-  ((classifier-item-impl item) form senv hist))
+  (let ((positions (syntax-positions)))
+    (if positions
+	(classify-positioned positions form
+	  (lambda ()
+	    ((classifier-item-impl item) form senv hist)))
+	((classifier-item-impl item) form senv hist))))
 
 (define (classify-forms forms senv hist)
   (smap (lambda (expr hist)
@@ -459,6 +469,215 @@ USA.
 ;;; External signaller for macros.
 (define (syntax-error message . irritants)
   (error:syntax (error-context) message irritants))
+
+;;;; Source positions
+
+;;; Windows port: where code read from a file came from, for the debugger
+;;; (source-location, in dbgutl.scm).  load evaluates each form of a file
+;;; inside WITH-SOURCE-POSITIONS, with the reader's table of where each
+;;; list in the form starts (read-with-positions).  Syntaxing a form from
+;;; that table, the syntaxer notes for each piece of scode it makes the
+;;; position of the list it was made from; a list that a macro or a
+;;; classifier makes has the position of the one it was made from, or
+;;; else of the code around it.  The renaming at the end makes the scode
+;;; again (alpha-substitute), and the new scode's positions are kept.
+
+;;; Kept for each file: (NAME . ENTRIES), NAME absolute as ->namestring
+;;; writes it, ENTRIES weak pairs (SCODE . (LINE . COLUMN)), from 0.  Weak
+;;; lists, not a hash table: a table keyed by address is hashed again
+;;; after every garbage collection, which made loading a large file 5%
+;;; slower.  Only the debugger and editors look positions up.
+(define located-files '())
+(define located-count 0)		;entries, some of them broken
+(define located-pruned 0)		;entries after the last pruning
+
+;;; #(FILE LINE COLUMN), or #f.
+(define (scode-source-position scode)
+  (and (object-pointer? scode)
+       (let loop ((files located-files))
+	 (and (pair? files)
+	      (let find ((entries (cdar files)))
+		(cond ((not (pair? entries))
+		       (loop (cdr files)))
+		      ((eq? scode (weak-car (car entries)))
+		       (let ((position (weak-cdr (car entries))))
+			 (vector (caar files) (car position) (cdr position))))
+		      (else
+		       (find (cdr entries)))))))))
+
+(define (add-located! file scode position)
+  (set-cdr! file (cons (weak-cons scode position) (cdr file)))
+  (set! located-count (+ located-count 1))
+  (if (> located-count (* 2 (max located-pruned 10000)))
+      (prune-located!)))
+
+(define (prune-located!)
+  (set! located-count 0)
+  (for-each (lambda (file)
+	      (set-cdr! file
+			(filter (lambda (entry)
+				  (weak-pair/car? entry))
+				(cdr file)))
+	      (set! located-count (+ located-count (length (cdr file)))))
+	    located-files)
+  (set! located-pruned located-count))
+
+(define (located-file name)
+  (or (assoc name located-files)
+      (let ((file (list name)))
+	(set! located-files (cons file located-files))
+	file)))
+
+;;; The positions in a saved band are of files that may have changed
+;;; since, or be on another machine (the build's).
+(add-boot-init!
+ (lambda ()
+   (add-event-receiver! event:after-restore
+     (lambda ()
+       (set! located-files '())
+       (set! located-count 0)
+       (set! located-pruned 0)))))
+
+(define (with-source-positions file forms thunk)
+  (parameterize ((param:source-forms (cons (located-file file) forms)))
+    (thunk)))
+
+(define-deferred param:source-forms
+  (make-unsettable-parameter #f))
+
+;;; THUNK's value, syntaxing FORMS: with positions if they are the forms
+;;; of a file being loaded, else (code typed in an error REPL during the
+;;; load, say) without.
+(define (with-syntax-positions forms thunk)
+  (let ((source (param:source-forms)))
+    (if source
+	(let ((positions
+	       (and (pair? forms)
+		    (hash-table-ref/default (cdr source) (car forms) #f)
+		    (make-syntax-positions (car source)
+					   (cdr source)
+					   (make-strong-eq-hash-table)
+					   #f))))
+	  (dynamic-wind
+	   (lambda ()
+	     (set! positioning (fix:+ positioning 1)))
+	   (lambda ()
+	     (parameterize ((param:syntax-positions positions))
+	       (thunk)))
+	   (lambda ()
+	     (set! positioning (fix:- positioning 1)))))
+	(thunk))))
+
+(define-deferred param:syntax-positions
+  (make-unsettable-parameter #f))
+
+;;; The syntax's notes, or #f.  Looking a parameter up takes long enough
+;;; to slow down a syntax by a tenth, so it is looked up only while some
+;;; syntax, in any thread, could be noting positions.
+(define (syntax-positions)
+  (and (not (fix:= positioning 0))
+       (param:syntax-positions)))
+
+(define positioning 0)
+
+;;; The notes for a syntax: FILE, its entry in LOCATED-FILES; FORMS, the
+;;; reader's table, to which lists made from its lists are added; MADE,
+;;; the position of each piece of scode made, until the renaming makes it
+;;; again; and CURRENT, the position of the form being classified or
+;;; compiled, or #f.  A position is (LINE . COLUMN).
+(define-record-type <syntax-positions>
+    (make-syntax-positions file forms made current)
+    syntax-positions?
+  (file syntax-positions-file)
+  (forms syntax-positions-forms)
+  (made syntax-positions-made)
+  (current syntax-positions-current set-syntax-positions-current!))
+
+(define (form-position positions form)
+  (hash-table-ref/default (syntax-positions-forms positions) form #f))
+
+;;; FORM's position if it has none.
+(define (note-form-position! positions form position)
+  (if (and (pair? form)
+	   (not (hash-table-ref/default (syntax-positions-forms positions)
+					form
+					#f)))
+      (hash-table-set! (syntax-positions-forms positions) form position)))
+
+;;; THUNK's value, with POSITION current while it runs.
+(define (with-current-position positions position thunk)
+  (let ((outer (syntax-positions-current positions)))
+    (set-syntax-positions-current! positions position)
+    (let ((value (thunk)))
+      (set-syntax-positions-current! positions outer)
+      value)))
+
+;;; THUNK's value, a classifier's item for FORM, which has its own
+;;; position or else the current one.  The items of the syntax parser's
+;;; classifiers have FORM's tail, past the keyword, as their form.
+(define (classify-positioned positions form thunk)
+  (let* ((own (form-position positions form))
+	 (position (or own (syntax-positions-current positions))))
+    (if (and position (pair? form))
+	(begin
+	  (if (not own)
+	      (hash-table-set! (syntax-positions-forms positions) form position))
+	  (note-form-position! positions (cdr form) position)))
+    (if own
+	(with-current-position positions own thunk)
+	(thunk))))
+
+;;; A macro's output FORM* has the position of its use FORM.
+(define (note-expansion-position! positions form form*)
+  (let ((position
+	 (or (form-position positions form)
+	     (syntax-positions-current positions))))
+    (if position
+	(note-form-position! positions
+			     (let loop ((form* form*))
+			       (if (syntactic-closure? form*)
+				   (loop (syntactic-closure-form form*))
+				   form*))
+			     position))))
+
+;;; THUNK's value, the scode compiled from an item for FORM (#f if not
+;;; known), which gets FORM's position, or else the current one.
+(define (compile-positioned positions form thunk)
+  (let* ((own (and (pair? form) (form-position positions form)))
+	 (position (or own (syntax-positions-current positions))))
+    (let ((scode
+	   (if own
+	       (with-current-position positions own thunk)
+	       (thunk))))
+      (if (and position (positioned-scode? scode))
+	  (let ((made (syntax-positions-made positions)))
+	    (define (note! scode)
+	      (if (not (hash-table-ref/default made scode #f))
+		  (hash-table-set! made scode position)))
+	    (note! scode)
+	    ;; output/definition makes a lambda again, with the name.
+	    (if (scode-definition? scode)
+		(let ((value (scode-definition-value scode)))
+		  (if (scode-lambda? value)
+		      (note! value))))))
+      scode)))
+
+(define (positioned-scode? object)
+  (and (scode-expression? object)
+       (not (scode-variable? object))
+       (not (scode-the-environment? object))))
+
+;;; The renaming made SCODE again, as SCODE*.
+(define (note-renamed-position! positions scode scode*)
+  (if (positioned-scode? scode)
+      (let ((position
+	     (hash-table-ref/default (syntax-positions-made positions)
+				     scode
+				     #f)))
+	(if position
+	    (add-located! (syntax-positions-file positions)
+			  scode*
+			  position)))))
 
 ;;;; Utilities
 
