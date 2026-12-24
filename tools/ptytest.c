@@ -18,7 +18,9 @@
 
    SCRIPT has one directive per line:
      send TEXT     type TEXT; escapes: \r \n \t \e \\ \xHH (a byte)
-     wait TEXT     wait until the output, since the last wait, has TEXT
+     wait TEXT     wait until the screen, or what scrolled off it, shows
+                   TEXT (as -s would write it, without colours), written
+                   since what the last wait found
      line TEXT     wait until the line the cursor is on, as -s would write
                    it (a newline at its end), has TEXT
      sleep MS      pause
@@ -57,7 +59,7 @@ static CRITICAL_SECTION lock;
 static char * output;
 static size_t output_length;
 static size_t output_size;
-static size_t wait_from;	/* output already matched by a wait */
+static size_t wait_from;	/* see screen_find */
 static int screen_only;		/* -s */
 
 static DWORD WINAPI
@@ -205,12 +207,20 @@ typedef unsigned long long attributes;
 #define A_SET_FG(a, c) (((a) & ~(A_COLOUR << 8)) | (((attributes) (c)) << 8))
 #define A_SET_BG(a, c) (((a) & ~(A_COLOUR << 33)) | (((attributes) (c)) << 33))
 
-struct cell { char text [5]; attributes attr; };
+/* AT: where in the output the cell's character was written, plus 1, or
+   0; WRAPPED, in a row's last cell: the line went on in the next row.  */
+struct cell { char text [5]; attributes attr; size_t at; char wrapped; };
 
 static int s_rows, s_cols;
 static struct cell * s_cells;
 static char * s_back;		/* lines scrolled off the top, rendered */
 static size_t s_back_length, s_back_size;
+/* Those lines as plain text, for wait, a line that wrapped joined to
+   the next; and for each byte, its cell's AT.  */
+static char * t_text;
+static size_t * t_at;
+static size_t t_length, t_size;
+static int t_wrapped;		/* the last line went on */
 static int s_cursor_row;
 static struct cell * s_main;	/* the screen, while the alternate one is shown */
 static int s_start_rows, s_start_cols;
@@ -241,6 +251,8 @@ blank (struct cell * c, int n)
     {
       strcpy ((c -> text), " ");
       (c -> attr) = A_PLAIN;
+      (c -> at) = 0;
+      (c -> wrapped) = 0;
       c += 1;
     }
 }
@@ -336,11 +348,50 @@ render_line (struct cell * line, char ** buffer, size_t * length,
   append (buffer, length, size, "\n", 1);
 }
 
+/* LINE, COLS cells, added to t_text and t_at.  */
+static void
+transcribe (struct cell * line, int cols)
+{
+  int wrapped = ((line [cols - 1]) . wrapped);
+  int end = cols;
+  int i;
+  while ((!wrapped) && (end > 0)
+	 && ((strcmp (((line [end - 1]) . text), " ")) == 0))
+    end -= 1;
+  if (((t_length + 1 + (cols * 4) + 1)) > t_size)
+    {
+      t_size = ((t_length + 1 + (cols * 4) + 1) * 2);
+      t_text = (realloc (t_text, t_size));
+      t_at = (realloc (t_at, (t_size * (sizeof (size_t)))));
+    }
+  if ((t_length > 0) && (!t_wrapped))
+    {
+      (t_text [t_length]) = '\n';
+      (t_at [t_length]) = 0;
+      t_length += 1;
+    }
+  for (i = 0; (i < end); i += 1)
+    {
+      const char * c = ((line [i]) . text);
+      while (*c != '\0')
+	{
+	  (t_text [t_length]) = (*c++);
+	  (t_at [t_length]) = ((line [i]) . at);
+	  t_length += 1;
+	}
+    }
+  (t_text [t_length]) = '\0';
+  t_wrapped = wrapped;
+}
+
 static void
 scroll_up (void)
 {
   if (s_main == 0)		/* the alternate screen keeps nothing */
-    render_line (s_cells, (&s_back), (&s_back_length), (&s_back_size));
+    {
+      render_line (s_cells, (&s_back), (&s_back_length), (&s_back_size));
+      transcribe (s_cells, s_cols);
+    }
   memmove (s_cells, (s_cells + s_cols),
 	   ((s_rows - 1) * s_cols * (sizeof (struct cell))));
   blank ((s_cells + ((s_rows - 1) * s_cols)), s_cols);
@@ -409,8 +460,11 @@ resized (struct cell * cells, int rows, int cols, int * row, int to_back)
   s_cols = cols;		/* for render_line */
   for (r = 0; (r < off); r += 1)
     if (to_back)
-      render_line ((cells + (r * cols)), (&s_back), (&s_back_length),
-		   (&s_back_size));
+      {
+	render_line ((cells + (r * cols)), (&s_back), (&s_back_length),
+		     (&s_back_size));
+	transcribe ((cells + (r * cols)), cols);
+      }
   s_cols = new_cols;
   for (r = off; ((r < rows) && ((r - off) < s_rows)); r += 1)
     memcpy ((cells2 + ((r - off) * s_cols)), (cells + (r * cols)),
@@ -420,10 +474,13 @@ resized (struct cell * cells, int rows, int cols, int * row, int to_back)
   return (cells2);
 }
 
-/* The screen, from all the output so far, in s_cells and s_back.  */
+/* The screen, from all the output so far, in s_cells and s_back: made
+   again only when there is more.  */
 static void
 parse_screen (void)
 {
+  static size_t parsed_length;
+  static int parsed_resizes;
   int row = 0;
   int col = 0;
   int wrap = 0;			/* at the last column, a character pending */
@@ -435,6 +492,11 @@ parse_screen (void)
   attributes attr = A_PLAIN;
   size_t i = 0;
 
+  if ((s_cells != 0) && (output_length == parsed_length)
+      && (n_resizes == parsed_resizes))
+    return;
+  parsed_length = output_length;
+  parsed_resizes = n_resizes;
   s_rows = s_start_rows;
   s_cols = s_start_cols;
   free (s_cells);
@@ -443,6 +505,8 @@ parse_screen (void)
   s_cells = (malloc (s_rows * s_cols * (sizeof (struct cell))));
   blank (s_cells, (s_rows * s_cols));
   s_back_length = 0;
+  t_length = 0;
+  t_wrapped = 0;
   while (1)
     {
       unsigned char ch;
@@ -648,6 +712,7 @@ parse_screen (void)
 	  struct cell * c;
 	  if (wrap)
 	    {
+	      ((s_cells [(row * s_cols) + col]) . wrapped) = 1;
 	      col = 0;
 	      wrap = 0;
 	      if (row == (s_rows - 1)) scroll_up (); else row += 1;
@@ -657,6 +722,8 @@ parse_screen (void)
 	  memcpy ((c -> text), (output + i), n);
 	  ((c -> text) [n]) = '\0';
 	  (c -> attr) = attr;
+	  (c -> at) = (i + 1);
+	  (c -> wrapped) = 0;
 	  i += n;
 	  if (col == (s_cols - 1)) wrap = 1; else col += 1;
 	}
@@ -737,22 +804,55 @@ unescape (const char * s, char * out)
   return (n);
 }
 
+/* wait: TEXT where the screen, or what scrolled off it, shows it, its
+   characters written since what the last wait found (WAIT_FROM).  Not
+   its spaces: ConPTY may move the cursor over a blank rather than write
+   a space there.  Of such places, the one written first; WAIT_FROM is
+   then where its last character was written.  */
+static int
+screen_find (const char * text)
+{
+  size_t length = t_length;
+  int wrapped = t_wrapped;
+  size_t n = (strlen (text));
+  size_t best = 0;
+  const char * p;
+  int r;
+  for (r = 0; (r < s_rows); r += 1)
+    transcribe ((s_cells + (r * s_cols)), s_cols);
+  for (p = (strstr (t_text, text)); (p != 0); p = (strstr ((p + 1), text)))
+    {
+      const size_t * at = (t_at + (p - t_text));
+      size_t newest = 0;
+      size_t k;
+      for (k = 0; (k < n); k += 1)
+	if ((text [k]) != ' ')
+	  {
+	    if ((at [k]) <= wait_from)
+	      break;
+	    if ((at [k]) > newest)
+	      newest = (at [k]);
+	  }
+      if ((k == n) && (newest > 0) && ((best == 0) || (newest < best)))
+	best = newest;
+    }
+  t_length = length;		/* the screen's lines off again */
+  t_wrapped = wrapped;
+  if (best == 0)
+    return (0);
+  wait_from = best;
+  return (1);
+}
+
 static int
 wait_for (const char * text, DWORD deadline, HANDLE process)
 {
   while (1)
     {
-      int found = 0;
+      int found;
       EnterCriticalSection (&lock);
-      if (output != 0)
-	{
-	  char * p = (strstr ((output + wait_from), text));
-	  if (p != 0)
-	    {
-	      wait_from = ((p - output) + (strlen (text)));
-	      found = 1;
-	    }
-	}
+      parse_screen ();
+      found = (screen_find (text));
       LeaveCriticalSection (&lock);
       if (found)
 	return (1);

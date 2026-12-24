@@ -155,7 +155,8 @@ Running things without disturbing the machine's user:
   say what the screen must show (cmake/repl.cmake explains them; `-s`
   makes ptytest write the screen, colours as `{90}`; `#trace=` checks
   the editor's trace instead). Before each key, wait for what the one
-  before shows (`wait TEXT`, or `line TEXT` for the cursor's line), never
+  before shows (`wait TEXT`, or `line TEXT` for the cursor's line; both
+  read the screen, not ConPTY's output, which may skip a space), never
   a fixed time: Ctrl-J typed alone is a new line, in a burst it is
   Enter, and ^G and ^U are taken at once. ConPTY may send a space in any
   colour, so allow `({} | )` where colours meet. Claude Code's shells set
