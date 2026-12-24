@@ -1336,8 +1336,11 @@ swank:xref
 	(buffer-env))))
 
 (define (swank:frame-source-location socket index)
-  socket index
-  '(:error "No source location: MIT Scheme's frames do not record one."))
+  socket
+  (let ((location (ide 'ide-frame-location (sldb-get-frame index))))
+    (if location
+	(location->elisp location)
+	'(:error "No source location for this frame."))))
 
 (define (swank:inspect-current-condition socket)
   socket
@@ -1349,9 +1352,37 @@ swank:xref
   socket index
   "MIT Scheme cannot disassemble a frame; C-c M-d disassembles a procedure by its name.")
 
+;;; sldb's r: evaluate the frame's expression again, and go on from
+;;; there, as the console debugger's j does with $.  Only an interpreted
+;;; frame has an expression and an environment for it.
 (define (swank:restart-frame socket index)
-  socket index
-  "MIT Scheme cannot restart a frame; e evaluates in it, and a restart goes on.")
+  (let ((frame (sldb-get-frame index)))
+    (receive (expression environment subexpression)
+	(stack-frame/debugging-info frame)
+      (if (and (environment? environment)
+	       (not (debugging-info/undefined-expression? expression))
+	       (not (debugging-info/compiled-code? expression)))
+	  ;; The frame's continuation takes the value of what the frame
+	  ;; shows (see print-frame): the subexpression, if there is one.
+	  (let ((shown
+		 (if (or (debugging-info/undefined-expression? subexpression)
+			 (debugging-info/unknown-expression? subexpression))
+		     expression
+		     subexpression)))
+	    ((stack-frame->continuation frame)
+	     (with-output-to-repl socket
+	       (lambda ()
+		 (with-repl-eval-boundary 'swank
+		   (lambda ()
+		     (scode-eval shown environment)))))))
+	  "This frame cannot be restarted: it is compiled code, or has no expression."))))
+
+;;; sldb's R: go on from the frame with the value of STRING, evaluated
+;;; in the frame's environment, as the console debugger's j does.
+(define (swank:sldb-return-from-frame socket index string)
+  (let ((frame (sldb-get-frame index)))
+    ((stack-frame->continuation frame)
+     (repl-eval (read-from-string string) socket (frame-environment index)))))
 
 ;;;; Completion
 

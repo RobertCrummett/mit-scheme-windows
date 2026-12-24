@@ -428,6 +428,45 @@ def swank(program, work, mech):
             ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
             check(name + ' swank: use-value goes on with the value', value(21) in output(ev), ev)
 
+    # Frames of code from a file: where they are; restarting one.
+    errors = os.path.join(work, 'errors.scm')
+    with open(errors, 'w') as f:
+        f.write('(define flag #f)\n\n(define (outer)\n  (+ 1 (inner)))\n\n'
+                '(define (inner)\n  (if flag 10 (car flag)))\n')
+    listener('(load %s)' % elisp(errors.replace(os.sep, '/')))
+    def error_frame():
+        rid = s.start('(swank-repl:listener-eval "(outer)")', ':repl-thread')
+        ev = s.until(lambda m: head(m) == ':debug-activate')
+        d = debug_of(ev)
+        if not d:
+            return rid, None, None
+        ret, _ = s.rex('(swank:backtrace 0 30)', d[1])
+        # outer's (+ 1 (inner)), waiting for (inner): sldb shows the subproblem.
+        frame = next((f[0] for f in ok_value(ret) or [] if f[1] == '(inner)'), None)
+        if frame is None:
+            s.start('(swank:throw-to-toplevel)', d[1])
+            s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+            return rid, ret, None
+        return rid, d, frame
+    rid, d, frame = error_frame()
+    check(name + " swank: the frame of outer's (+ 1 (inner))", frame is not None, d)
+    if frame is not None:
+        ret, ev = s.rex('(swank:frame-source-location %d)' % frame, d[1])
+        location = ok_value(ret)
+        check(name + ' swank: frame-source-location in a file',
+              head(location) == ':location' and location[1][1].endswith('errors.scm')
+              and location[2][1] in (3, 4), ret)
+        s.rex('(swank:eval-string-in-frame "(set! flag #t)" %d nil)' % frame, d[1])
+        s.start('(swank:restart-frame %d)' % frame, d[1])
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        check(name + ' swank: restart-frame evaluates the frame again', value(11) in output(ev), ev)
+    listener('(set! flag #f)')
+    rid, d, frame = error_frame()
+    if frame is not None:
+        s.start('(swank:sldb-return-from-frame %d "5")' % frame, d[1])
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        # (inner) gives 5, so (outer) 6.
+        check(name + ' swank: return-from-frame goes on with a value', value(6) in output(ev), ev)
     ret, ev = listener("((access installed-slime-version (->environment '(runtime swank))))")
     check(name + " swank: the version of an installed SLIME", '"2.31"' in output(ev), (ret, ev))
 
