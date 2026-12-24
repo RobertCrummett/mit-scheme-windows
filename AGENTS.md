@@ -5,6 +5,7 @@ Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
     .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
     .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 10 s)
+    .\build.cmd msvc editors          what SLIME (SWANK), xscheme.el and piped editors get (tests\editors, Python 3, 15 s)
     .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
     .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
     .\build.cmd msvc package          the zip
@@ -22,6 +23,12 @@ build's CMake scripts), `tests/`, `tools/`. Output:
 is the library that is built into the exe.
 
 Things that are not obvious:
+
+- **Editors.** src/runtime/swank.scm is MIT's SWANK server for SLIME,
+  made to answer what SLIME 2.32 sends (lengths in UTF-8 bytes, replies
+  Emacs can read, a :return for every request); tests/editors/editors.py
+  is a SLIME stand-in. The line editor stays off on pipes, with --emacs,
+  TERM=dumb or emacs, and INSIDE_EMACS=...,comint (src/repl/line-edit.scm).
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix

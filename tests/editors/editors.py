@@ -1,0 +1,549 @@
+#!/usr/bin/env python3
+"""What editors and their Lisp modes get from MIT Scheme, checked
+without the editors:
+
+- SWANK, for SLIME (M-x slime-connect, after (start-swank)): a client
+  that sends what SLIME 2.32 sends and reads the replies as Emacs does
+  (6 hex digits of UTF-8 byte length, then an s-expression of conses,
+  symbols, numbers and strings only);
+- --emacs, for xscheme.el (M-x run-scheme): its escape sequences;
+- pipes, as cmuscheme, Geiser and Conjure use them: plain prompts and
+  values, no escape sequences;
+- on Unix, a pty as Emacs's comint makes one (no echo, TERM=dumb or
+  emacs, INSIDE_EMACS=...,comint): no escape sequences.
+
+   python3 editors.py WORK PROGRAM... [--ptytest PTYTEST]
+
+Each PROGRAM is mit-scheme or mechanics (by its name).  On Windows,
+--ptytest also types Ctrl-C into a pseudoconsole while a SLIME request
+runs, as Emacs interrupts there.  Exit status 1 if a check fails.
+"""
+
+import os, re, signal, socket, subprocess, sys, threading, time
+
+sys.stdout.reconfigure(errors='backslashreplace')
+TIMEOUT = 20
+failures = []
+passed = 0
+
+def check(name, ok, detail=''):
+    global passed
+    if ok:
+        passed += 1
+    else:
+        failures.append(name)
+        print('FAIL  %s: %s' % (name, ascii(detail)[:400]))
+        sys.stdout.flush()
+
+# ---- Emacs's reader, as slime-net-read and slime-net-check-object ----
+
+class Sym(str):
+    pass
+
+class ReadError(Exception):
+    pass
+
+def parse(text):
+    pos, n = 0, len(text)
+    def skip():
+        nonlocal pos
+        while pos < n and text[pos] in ' \t\r\n\f':
+            pos += 1
+    def item():
+        nonlocal pos
+        skip()
+        if pos >= n:
+            raise ReadError('end of input')
+        c = text[pos]
+        if c == '(':
+            pos += 1
+            out = []
+            while True:
+                skip()
+                if pos >= n:
+                    raise ReadError('unterminated list')
+                if text[pos] == ')':
+                    pos += 1
+                    return out
+                if text[pos] == '.' and pos + 1 < n and text[pos + 1] in ' \t\r\n()':
+                    pos += 1
+                    out += [Sym('.'), item()]
+                    skip()
+                    if pos >= n or text[pos] != ')':
+                        raise ReadError('bad dotted list')
+                    pos += 1
+                    return out
+                out.append(item())
+        if c == ')':
+            raise ReadError('unexpected )')
+        if c == '"':
+            pos += 1
+            s = []
+            while True:
+                if pos >= n:
+                    raise ReadError('unterminated string')
+                c = text[pos]
+                pos += 1
+                if c == '"':
+                    return ''.join(s)
+                if c == '\\':
+                    c = text[pos]
+                    pos += 1
+                    s.append({'n': '\n', 't': '\t', '\n': ''}.get(c, c))
+                else:
+                    s.append(c)
+        if c == "'":
+            pos += 1
+            return [Sym('quote'), item()]
+        if c in '#[':
+            raise ReadError('%r, which Emacs does not take, at %r' % (c, text[pos:pos + 30]))
+        start = pos
+        while pos < n and text[pos] not in ' \t\r\n()";':
+            pos += 2 if text[pos] == '\\' else 1
+        token = text[start:pos]
+        if re.fullmatch(r'[-+]?\d+', token):
+            return int(token)
+        if re.fullmatch(r'[-+]?(\d+\.\d*|\.\d+|\d+)(e[-+]?\d+)?', token):
+            return float(token)
+        return [] if token == 'nil' else Sym(token)
+    v = item()
+    skip()
+    if pos != n:
+        raise ReadError('text after the message: %r' % text[pos:pos + 40])
+    return v
+
+def elisp(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+def plist(lst):
+    return dict(zip(lst[::2], lst[1::2])) if isinstance(lst, list) else {}
+
+def head(msg):
+    return msg[0] if isinstance(msg, list) and msg else None
+
+# ---- A SLIME connection ----
+
+class Swank:
+    def __init__(self, port):
+        self.sock = socket.create_connection(('127.0.0.1', port), timeout=TIMEOUT)
+        self.buf = b''
+        self.id = 0
+
+    def send(self, text):
+        data = (text + '\n').encode('utf-8')
+        self.sock.sendall(b'%06x' % len(data) + data)
+
+    def read(self, timeout=TIMEOUT):
+        self.sock.settimeout(timeout)
+        while len(self.buf) < 6 or len(self.buf) < 6 + int(self.buf[:6], 16):
+            data = self.sock.recv(65536)
+            if not data:
+                raise EOFError('the connection closed')
+            self.buf += data
+        n = int(self.buf[:6], 16)
+        text = self.buf[6:6 + n].decode('utf-8')
+        self.buf = self.buf[6 + n:]
+        return parse(text)
+
+    def start(self, form, thread='t'):
+        self.id += 1
+        self.send('(:emacs-rex %s nil %s %d)' % (form, thread, self.id))
+        return self.id
+
+    def until(self, done, timeout=TIMEOUT):
+        """Messages up to the first for which DONE is true."""
+        events = []
+        end = time.time() + timeout
+        while True:
+            msg = self.read(max(0.1, end - time.time()))
+            events.append(msg)
+            if done(msg):
+                return events
+
+    def rex(self, form, thread='t'):
+        """(:emacs-rex ...): its reply, and the messages before it; or, if
+        the request entered the debugger, None and the messages up to
+        the :debug-activate."""
+        rid = self.start(form, thread)
+        seen = []
+        def done(m):
+            seen.append(m)
+            return ((head(m) == ':return' and m[-1] == rid)
+                    or (head(m) == ':debug-activate' and any(head(e) == ':debug' for e in seen)))
+        events = self.until(done)
+        last = events[-1]
+        return (last[1] if head(last) == ':return' else None), events[:-1]
+
+def ok_value(ret):
+    return ret[1] if head(ret) == ':ok' else None
+
+def output(events):
+    return ''.join(m[1] for m in events if head(m) == ':write-string')
+
+def debug_of(events):
+    return next((m for m in events if head(m) == ':debug'), None)
+
+def environment(work):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ('NO_COLOR', 'TERM', 'INSIDE_EMACS', 'MITSCHEME_PLAIN_REPL')}
+    env['MITSCHEME_REPL_HISTORY'] = os.path.join(work, 'history')
+    env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
+    env['SICM_NO_X'] = '1'
+    env['APPDATA' if os.name == 'nt' else 'HOME'] = work
+    return env
+
+def wait_for_file(path, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        if os.path.exists(path) and open(path).read().strip():
+            return int(open(path).read())
+        time.sleep(0.05)
+    return None
+
+def swank(program, work, mech):
+    name = os.path.basename(program).split('.')[0]
+    def value(text):
+        return ('#| %s |#' if mech else ';Value: %s') % text
+    portfile = os.path.join(work, 'swank-port')
+    proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, cwd=work, env=environment(work))
+    console = []
+    threading.Thread(target=lambda: console.extend(iter(lambda: proc.stdout.read(1), b'')),
+                     daemon=True).start()
+    # As mit-scheme-start-swank, swank.scm's suggestion for SLIME's :init.
+    proc.stdin.write(('(start-swank %s)\n' % elisp(portfile.replace(os.sep, '/'))).encode())
+    proc.stdin.flush()
+    port = wait_for_file(portfile)
+    check(name + ' swank: start-swank writes its port', port, b''.join(console)[-300:])
+    if not port:
+        proc.kill()
+        return
+    s = Swank(port)
+    def listener(code):
+        return s.rex('(swank-repl:listener-eval %s)' % elisp(code), ':repl-thread')
+
+    # Connecting, as slime-connect with slime-fancy.
+    ret, ev = s.rex('(swank:connection-info)')
+    info = plist(ok_value(ret))
+    check(name + ' swank: connection-info',
+          isinstance(info.get(Sym(':pid')), int) and plist(info.get(Sym(':package'))).get(Sym(':name')),
+          ret)
+    ret, ev = s.rex("(swank:swank-require '(swank-repl swank-arglists swank-fuzzy))")
+    check(name + ' swank: swank-require', head(ret) == ':ok', ret)
+    ret, ev = s.rex('(swank-repl:create-repl nil :coding-system "utf-8-unix")')
+    check(name + ' swank: create-repl', isinstance(ok_value(ret), list) and len(ok_value(ret)) == 2, ret)
+    ret, ev = s.rex('(swank:init-presentations)')
+    check(name + ' swank: init-presentations', head(ret) == ':ok', ret)
+    s.send('(:emacs-pong 0 0)')     # a message MIT does not know: ignored
+
+    # The REPL, and code from a buffer.
+    ret, ev = listener('(begin (display "hello") (+ 1 2))')
+    check(name + ' swank: REPL value and output',
+          head(ret) == ':ok' and 'hello' in output(ev) and value(3) in output(ev), (ret, ev))
+    ret, ev = s.rex('(swank:interactive-eval "(define (sq x) (* x x))")')
+    check(name + ' swank: interactive-eval', 'sq' in str(ok_value(ret)), ret)
+    ret, ev = s.rex('(swank:interactive-eval-region "(define a 20) (+ a 1)")')
+    check(name + ' swank: interactive-eval-region', '21' in str(ok_value(ret)), ret)
+    ret, ev = listener('(sq a)')
+    check(name + ' swank: the REPL sees buffer definitions', value(400) in output(ev), (ret, ev))
+    ret, ev = s.rex('(swank:compile-string-for-emacs "(define (cube x) (* x x x))" "t.scm" '
+                    "'((:position 1) (:line 1 1)) nil nil)")
+    result = ok_value(ret)
+    check(name + ' swank: compile-string-for-emacs',
+          head(result) == ':compilation-result' and result[2] == Sym('t'), ret)
+    ret, ev = s.rex('(swank:interactive-eval "(cube 3)")')
+    check(name + ' swank: compiled definition', '27' in str(ok_value(ret)), ret)
+    source = os.path.join(work, 'twice.scm')
+    with open(source, 'w') as f:
+        f.write('(define (twice x) (* 2 x))\n')
+    ret, ev = s.rex('(swank:compile-file-for-emacs %s t)' % elisp(source.replace(os.sep, '/')))
+    result = ok_value(ret)
+    fasl = result[5] if head(result) == ':compilation-result' and len(result) == 6 else None
+    check(name + ' swank: compile-file-for-emacs', isinstance(fasl, str) and result[2] == Sym('t'), ret)
+    if fasl:
+        ret, ev = s.rex('(swank:load-file %s)' % elisp(fasl))
+        check(name + ' swank: load-file', head(ret) == ':ok', ret)
+        ret, ev = s.rex('(swank:interactive-eval "(twice 21)")')
+        check(name + ' swank: loaded definition', '42' in str(ok_value(ret)), ret)
+
+    # What SLIME shows about names.
+    ret, ev = s.rex('(swank:simple-completions "string-pad" (quote nil))')
+    check(name + ' swank: completions', 'string-pad-left' in str(ok_value(ret)), ret)
+    ret, ev = s.rex("(swank:autodoc '(\"string-pad-left\" \"\" swank::%cursor-marker%) "
+                    ":print-right-margin 80)")
+    check(name + ' swank: autodoc',
+          '(string-pad-left string n' in str(ok_value(ret)), ret)
+    ret, ev = s.rex('(swank:operator-arglist "sq" nil)')
+    check(name + ' swank: operator-arglist', '(x)' in str(ok_value(ret)), ret)
+    ret, ev = s.rex('(swank:describe-symbol "car")')
+    check(name + ' swank: describe-symbol', isinstance(ok_value(ret), str), ret)
+    ret, ev = s.rex('(swank:apropos-list-for-emacs "string-pad" nil nil nil)')
+    items = ok_value(ret)
+    check(name + ' swank: apropos',
+          isinstance(items, list) and items and plist(items[0]).get(Sym(':designator')), ret)
+    ret, ev = s.rex('(swank:swank-expand-1 "(let* ((a 1) (b a)) b)")')
+    check(name + ' swank: macroexpand', 'let' in str(ok_value(ret)), ret)
+
+    # The debugger (sldb).
+    listener('(define (f x) (+ 1 (car x)))')
+    rid = s.start('(swank-repl:listener-eval "(f 1)")', ':repl-thread')
+    ev = s.until(lambda m: head(m) == ':debug-activate')
+    d = debug_of(ev)
+    check(name + ' swank: an error enters sldb (:debug)', d and 'car' in d[3][0], ev)
+    if d:
+        thread, level, restarts, frames = d[1], d[2], d[4], d[5]
+        names = [r[0] for r in restarts]
+        check(name + ' swank: restarts', 'abort' in names, restarts)
+        ret, ev = s.rex('(swank:backtrace 0 20)', thread)
+        check(name + ' swank: backtrace', isinstance(ok_value(ret), list) and ok_value(ret), ret)
+        frame = None
+        for f in ok_value(ret) or frames:
+            ret, ev = s.rex('(swank:frame-locals-and-catch-tags %d)' % f[0], thread)
+            local = ok_value(ret)
+            if local and any(plist(v).get(Sym(':name')) == 'x' for v in local[0]):
+                frame = f[0]
+                break
+        check(name + " swank: frame locals (f's x)", frame is not None, ret)
+        if frame is not None:
+            ret, ev = s.rex('(swank:eval-string-in-frame "(list x 10)" %d nil)' % frame, thread)
+            check(name + ' swank: eval in frame', '(1 10)' in str(ok_value(ret)), ret)
+            ret, ev = s.rex('(swank:frame-source-location %d)' % frame, thread)
+            check(name + ' swank: frame-source-location',
+                  head(ok_value(ret)) in (':location', ':error'), ret)
+        ret, ev = s.rex('(swank:inspect-current-condition)', thread)
+        check(name + ' swank: inspect condition', Sym(':title') in (ok_value(ret) or []), ret)
+        s.start('(swank:invoke-nth-restart-for-emacs %d %d)' % (level, names.index('abort')), thread)
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        check(name + ' swank: abort restart',
+              any(head(m) == ':debug-return' for m in ev) and ev[-1][1][0] == Sym(':abort'), ev)
+    rid = s.start('(swank-repl:listener-eval "(vector-ref (vector) 1)")', ':repl-thread')
+    ev = s.until(lambda m: head(m) == ':debug-activate')
+    d = debug_of(ev)
+    if d:
+        s.start('(swank:throw-to-toplevel)', d[1])
+        ev = s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+    check(name + ' swank: throw-to-toplevel', d and ev[-1][1][0] == Sym(':abort'), ev)
+    ret, ev = listener('(+ 1 1)')
+    check(name + ' swank: the REPL after sldb', value(2) in output(ev), (ret, ev))
+
+    # The inspector.
+    ret, ev = s.rex('(swank:init-inspector "(list 1 \\"two\\")")')
+    check(name + ' swank: init-inspector', Sym(':title') in (ok_value(ret) or []), ret)
+    # SLIME inspects a part by the number its (:value TEXT N) gives.
+    content = plist(ok_value(ret)).get(Sym(':content'), [[]])[0]
+    part = next((v[2] for v in content if head(v) == ':value' and v[1] == '"two"'), 0)
+    ret, ev = s.rex('(swank:inspect-nth-part %d)' % part)
+    check(name + ' swank: inspect-nth-part', '"two"' in str(ok_value(ret)), ret)
+    ret, ev = s.rex('(swank:quit-inspector)')
+    check(name + ' swank: quit-inspector', head(ret) == ':ok', ret)
+
+    # Text that is not ASCII, both ways; the stream stays in step.
+    ret, ev = listener('(begin (display "\u03b8") (string-length "\u03bb\u03bc"))')
+    check(name + ' swank: non-ASCII', '\u03b8' in output(ev) and value(2) in output(ev), (ret, ev))
+    ret, ev = s.rex('(swank:connection-info)')
+    check(name + ' swank: in step after non-ASCII', head(ret) == ':ok', ret)
+
+    if mech:
+        ret, ev = listener("((D square) 'x)")
+        check(name + ' swank: scmutils in the REPL', '(* 2 x)' in output(ev), (ret, ev))
+        ret, ev = s.rex('(swank:interactive-eval "(+ (quote a) 1)")')
+        check(name + ' swank: generic arithmetic', '(+ 1 a)' in str(ok_value(ret)), ret)
+        ret, ev = s.rex('(swank:simple-completions "Lagrange-eq" (quote nil))')
+        check(name + ' swank: scmutils completions', 'Lagrange-equations' in str(ok_value(ret)), ret)
+
+    if os.name != 'nt':
+        # C-c C-c: SLIME (with :style nil) sends SIGINT.
+        rid = s.start('(swank-repl:listener-eval "(let loop () (loop))")', ':repl-thread')
+        time.sleep(0.5)
+        os.kill(proc.pid, signal.SIGINT)
+        ev = s.until(lambda m: head(m) == ':debug-activate')
+        d = debug_of(ev)
+        check(name + ' swank: interrupt', d and 'nterrupt' in d[3][0], ev)
+        if d:
+            s.start('(swank:throw-to-toplevel)', d[1])
+            s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+        ret, ev = listener('(+ 2 2)')
+        check(name + ' swank: the REPL after an interrupt', value(4) in output(ev), (ret, ev))
+
+    # Only this machine can connect.
+    address = None
+    try:
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        u.connect(('192.0.2.1', 9))     # no packet is sent
+        address = u.getsockname()[0]
+        u.close()
+    except OSError:
+        pass
+    if address and not address.startswith('127.'):
+        try:
+            socket.create_connection((address, port), timeout=3).close()
+            reachable = True
+        except OSError:
+            reachable = False
+        check(name + ' swank: listens on 127.0.0.1 only', not reachable, address)
+
+    s.start('(swank:quit-lisp)')
+    try:
+        proc.wait(15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    check(name + ' swank: quit-lisp', proc.returncode is not None, proc.returncode)
+
+def windows_interrupt(program, work, ptytest):
+    """Emacs on Windows interrupts by typing Ctrl-C into the console of
+    the Scheme it started; here, a pseudoconsole on a desktop of its own."""
+    name = os.path.basename(program).split('.')[0]
+    portfile = os.path.join(work, 'swank-port-pty')
+    script = os.path.join(work, 'interrupt.txt')
+    with open(script, 'w') as f:
+        f.write('wait ]=>\nsend (start-swank %s)\\r\nwait spinning\nsleep 300\nsend \\x03\n'
+                % elisp(portfile.replace(os.sep, '/')))
+    pty = subprocess.Popen([ptytest, '-t', '60', '-d', 'mitscheme-editors-test', script, program],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=work,
+                           env=environment(work))
+    threading.Thread(target=pty.communicate, daemon=True).start()
+    port = wait_for_file(portfile)
+    check(name + ' swank: start-swank in a console', port)
+    if not port:
+        pty.kill()
+        return
+    s = Swank(port)
+    s.rex('(swank:connection-info)')
+    rid = s.start('(swank-repl:listener-eval "(begin (write-string \\"spinning\\" (console-i/o-port))'
+                  ' (flush-output (console-i/o-port)) (let loop () (loop)))")', ':repl-thread')
+    ev = s.until(lambda m: head(m) == ':debug-activate', 40)
+    d = debug_of(ev)
+    check(name + ' swank: Ctrl-C interrupts', d and 'nterrupt' in d[3][0], ev)
+    if d:
+        s.start('(swank:throw-to-toplevel)', d[1])
+        s.until(lambda m: head(m) == ':return' and m[-1] == rid)
+    ret, ev = s.rex('(swank-repl:listener-eval "(+ 2 2)")', ':repl-thread')
+    check(name + ' swank: the REPL after Ctrl-C', '4' in output(ev), (ret, ev))
+    s.start('(swank:quit-lisp)')
+    try:
+        pty.wait(15)
+    except subprocess.TimeoutExpired:
+        pty.kill()
+
+def run(args, work, text, env=None, timeout=60):
+    p = subprocess.run(args, input=text.encode(), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, cwd=work, env=env or environment(work),
+                       timeout=timeout)
+    return p.returncode, p.stdout.decode('utf-8', 'replace')
+
+def emacs(program, work, mech):
+    """xscheme.el starts `PROGRAM -emacs' on pipes and reads ESC CHAR
+    ... sequences: p a prompt, v a value, z the debugger, and so on."""
+    name = os.path.basename(program).split('.')[0]
+    for option in ('-emacs', '--emacs'):
+        status, out = run([program, option], work, '(+ 1 2)\n(car 1)\n(restart 1)\n(exit)\n')
+        check('%s %s: starts' % (name, option), status == 0 and 'unknown option' not in out,
+              (status, out[-300:]))
+    check(name + ' --emacs: prompt', '\x1bp1 [Evaluator]\x1b' in out, out[-400:])
+    check(name + ' --emacs: value',
+          ('#| 3 |#' if mech else '\x1bv3\x1b') in out, out[-400:])
+    check(name + ' --emacs: error level', '\x1bz' in out and '\x1bp2 [Evaluator]\x1b' in out, out[-400:])
+    check(name + ' --emacs: no terminal escapes', '\x1b[' not in out, out[-400:])
+
+def pipes(program, work, mech):
+    """cmuscheme, Geiser and Conjure (on Windows, Emacs has only pipes)."""
+    name = os.path.basename(program).split('.')[0]
+    for term in (None, 'dumb'):
+        env = environment(work)
+        if term:
+            env['TERM'] = term
+        status, out = run([program], work, '(+ 1 2)\n(car 1)\n(restart 1)\n(exit)\n', env)
+        what = '%s pipes (TERM=%s)' % (name, term or '')
+        check(what + ': prompts', '\n1 ]=> ' in out and '\n2 error> ' in out, out[-300:])
+        check(what + ': value', ('#| 3 |#' if mech else ';Value: 3') in out, out[-300:])
+        check(what + ': no escapes', '\x1b' not in out, out[-300:])
+    # Geiser's version query.
+    status, out = run([program, '--quiet', '--no-init-file', '--eval',
+                       '(begin (display (get-subsystem-version-string "Release")) (%exit 0))'],
+                      work, '')
+    check(name + ' Geiser version query', status == 0 and out.strip() == '12.1', out)
+
+def comint(program, work):
+    """Emacs's comint on Unix: a pty without echo, TERM=dumb (or emacs,
+    with termcap), INSIDE_EMACS=VERSION,comint.  The line editor is off."""
+    import pty, termios, select
+    name = os.path.basename(program)
+    for term, inside in (('dumb', '31.1,comint'), ('emacs', '31.1,comint'),
+                         ('dumb-emacs-ansi', '31.1,comint'), ('xterm-256color', None)):
+        env = environment(work)
+        env['TERM'] = term
+        if inside:
+            env['INSIDE_EMACS'] = inside
+        pid, fd = pty.fork()
+        if pid == 0:
+            attributes = termios.tcgetattr(0)
+            attributes[3] &= ~termios.ECHO
+            termios.tcsetattr(0, termios.TCSANOW, attributes)
+            os.chdir(work)
+            os.execve(program, [program], env)
+        out = b''
+        sent = False
+        end = time.time() + 30
+        while time.time() < end:
+            if not sent and b']=> ' in out:
+                os.write(fd, b'(+ 1 2)\n(exit)\n')
+                sent = True
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if r:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                out += data
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+        os.close(fd)
+        if inside:
+            check('%s comint (TERM=%s): no escapes' % (name, term),
+                  b'3' in out and b'\x1b' not in out, out[-300:])
+        else:
+            check('%s terminal (TERM=%s): the line editor is on' % (name, term),
+                  b'\x1b[' in out, out[-300:])
+
+def main():
+    args = sys.argv[1:]
+    ptytest = None
+    if '--ptytest' in args:
+        i = args.index('--ptytest')
+        ptytest = args[i + 1]
+        del args[i:i + 2]
+    work, programs = os.path.abspath(args[0]), [os.path.abspath(p) for p in args[1:]]
+    started = time.time()
+    for program in programs:
+        mech = os.path.basename(program).startswith('mechanics')
+        here = os.path.join(work, os.path.basename(program).split('.')[0])
+        os.makedirs(here, exist_ok=True)
+        for test in (lambda: swank(program, here, mech),
+                     lambda: emacs(program, here, mech),
+                     lambda: pipes(program, here, mech)):
+            try:
+                test()
+            except Exception as e:
+                check(os.path.basename(program) + ' (a check stopped)', False,
+                      '%s: %s' % (type(e).__name__, e))
+        try:
+            if ptytest:
+                windows_interrupt(program, here, ptytest)
+            if os.name != 'nt':
+                comint(program, here)
+        except Exception as e:
+            check(os.path.basename(program) + ' (a check stopped)', False,
+                  '%s: %s' % (type(e).__name__, e))
+    seconds = time.time() - started
+    if failures:
+        print('editors: %d checks passed, %d failed (%.0f s)' % (passed, len(failures), seconds))
+        sys.exit(1)
+    print('editors: %d checks passed (%.0f s)' % (passed, seconds))
+
+if __name__ == '__main__':
+    main()

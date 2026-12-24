@@ -5,8 +5,9 @@
 #
 # makes build\msvc\bin\mit-scheme.exe and mechanics.exe.  Targets besides
 # the default: smoke (a quick test, with repl), repl (the line editor,
-# typed at), check (MIT's test suite, with repl), bench (timings),
-# package (the zip to publish).
+# typed at), editors (what SLIME, xscheme.el and the editors that use
+# pipes get), check (MIT's test suite, with repl and editors), bench
+# (timings), package (the zip to publish).
 #
 # The steps, each in build\<toolchain>:
 #   microcode.exe   the C program (src/microcode/);
@@ -255,6 +256,19 @@ add_custom_target(repl
   USES_TERMINAL
   VERBATIM)
 
+# What editors get: SWANK for SLIME, --emacs for xscheme.el, and pipes
+# for cmuscheme, Geiser and Conjure (tests/editors/, with Python 3).
+find_package(Python3 COMPONENTS Interpreter)
+set(EDITORS_TEST ${CMAKE_COMMAND} -D BIN=${BIN_DIR} -D PTYTEST=$<TARGET_FILE:ptytest>
+  "-D PYTHON=${Python3_EXECUTABLE}" -D SOURCE=${PROJECT_SOURCE_DIR}/tests/editors
+  -D WORK=${CMAKE_BINARY_DIR}/editors -P ${PROJECT_SOURCE_DIR}/cmake/editors.cmake)
+add_custom_target(editors
+  COMMAND ${EDITORS_TEST}
+  DEPENDS mit-scheme mechanics ptytest
+  COMMENT "Checking what editors get: SWANK for SLIME, --emacs, pipes"
+  USES_TERMINAL
+  VERBATIM)
+
 # test-process and test-syncproc run /bin/sh and cat, and wait for Unix
 # signals.  MinGW's libm raises no floating-point exception flags for
 # its special cases (log 0, exp of a huge number, ...).
@@ -269,8 +283,9 @@ add_custom_target(check
     -D LOG=${LOG_DIR}/check.log "-D EXPECTED_FAILURES=${EXPECTED_FAILURES}"
     -P ${PROJECT_SOURCE_DIR}/cmake/run-tests.cmake
   COMMAND ${REPL_TEST}
+  COMMAND ${EDITORS_TEST}
   DEPENDS mit-scheme mechanics ptytest
-  COMMENT "Running MIT's tests (about a minute), then the REPL's"
+  COMMENT "Running MIT's tests (about a minute), then the REPL's and the editors'"
   USES_TERMINAL
   VERBATIM)
 
