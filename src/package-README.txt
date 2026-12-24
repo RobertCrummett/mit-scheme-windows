@@ -143,6 +143,21 @@ Nothing is edited when input or output is not a console (a pipe, a
 file, or Emacs).
 
 
+Editors
+-------
+
+Emacs with SLIME: (start-swank) at the REPL listens on port 4005 of this
+computer only (127.0.0.1), for M-x slime-connect.  SLIME asks once
+whether to go on, as the protocol versions differ: answer y, or set
+slime-protocol-version to 'ignore.  The REPL, C-x C-e, C-c C-k,
+completion, parameter hints, the debugger (backtrace, a frame's
+variables, evaluation in a frame, restarts) and the inspector work, with
+scmutils in mechanics.  M-x run-scheme with xscheme.el (which starts
+mit-scheme -emacs), Geiser (geiser-mit), cmuscheme, and Neovim's Conjure
+(its Scheme client) work too, and vim-slime sends to Scheme in a
+terminal pane.
+
+
 Your own files
 --------------
 
