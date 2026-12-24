@@ -226,6 +226,7 @@
 (define test-for-io-on-channel (access test-for-io-on-channel primitive-io))
 (define register-timer-event (access register-timer-event (->environment '(runtime thread))))
 (define deregister-timer-event (access deregister-time-event (->environment '(runtime thread))))
+(define program-name (access program-name (->environment '(runtime command-line))))
 
 (define input-buffer (make-bytevector 65536))
 (define input-start 0)
@@ -365,7 +366,6 @@
   (let ((entry (assoc uri documents)))
     (and entry (cdr entry))))
 
-;;; The analysis of DOCUMENT's text as it is now.
 ;;; The analysis of DOCUMENT's text as it is, with the workspace as it is.
 (define (document-check document)
   (ensure-workspace!)
@@ -1157,16 +1157,16 @@
     (lambda (document check offset)
       (let ((node (check-symbol-at check offset)))
 	(if node
-	    (let ((text (node-documentation check node (document-uri document))))
+	    (let ((text (node-documentation check node)))
 	      (if text
 		  `(("contents" . (("kind" . "markdown") ("value" . ,text)))
 		    ("range" . ,(node-range check node)))
 		  'null))
 	    'null)))))
 
-(define (node-documentation check node uri)
+(define (node-documentation check node)
   (let ((meaning (check-meaning check node)))
-    (cond ((binding? meaning) (binding-documentation check meaning uri))
+    (cond ((binding? meaning) (binding-documentation check meaning))
 	  ((eq? meaning 'global)
 	   (global-documentation (node-datum node)))
 	  (else #f))))
@@ -1181,7 +1181,7 @@
 		      (let ((entry ((workspace-lookup (uri->path uri)) symbol)))
 			(and entry (loaded-binding entry #f))))))))
       (if binding
-	  (binding-documentation (document-check document) binding uri)
+	  (binding-documentation (document-check document) binding)
 	  (global-documentation symbol)))))
 
 ;;; ide-documentation's text is the arglist, a sentence, and the comment
@@ -1219,8 +1219,7 @@
       (newline port))))
 
 ;;; A binding of the text: how it is called, where, and how it starts.
-(define (binding-documentation check binding uri)
-  uri
+(define (binding-documentation check binding)
   (let ((head (binding-header check binding))
 	(where (cond ((binding-node binding)
 		      (string-append "line "
@@ -1449,27 +1448,29 @@
 	  #()))))
 
 ;;; Only names that an open document defines can be renamed.
-(define (renamable? params)
-  (at-position params
-    (lambda (document check offset)
-      document
-      (let ((node (check-symbol-at check offset)))
-	(and node
-	     (let ((meaning (check-meaning check node)))
-	       (or (and (binding? meaning) (binding-node meaning))
-		   (and (or (eq? meaning 'global)
-			    (and (binding? meaning) (binding-location meaning)))
-			(any (lambda (entry)
-			       (let ((binding (hash-table-ref/default
-					       (check-top (document-check (cdr entry)))
-					       (node-datum node) #f)))
-				 (and binding (binding-node binding))))
-			     documents))))
-	     node)))))
+(define (renamable? params)		;the name's node, or #f
+  (let ((node
+	 (at-position params
+	   (lambda (document check offset)
+	     document
+	     (let ((node (check-symbol-at check offset)))
+	       (and node
+		    (let ((meaning (check-meaning check node)))
+		      (or (and (binding? meaning) (binding-node meaning))
+			  (and (or (eq? meaning 'global)
+				   (and (binding? meaning) (binding-location meaning)))
+			       (any (lambda (entry)
+				      (let ((binding (hash-table-ref/default
+						      (check-top (document-check (cdr entry)))
+						      (node-datum node) #f)))
+					(and binding (binding-node binding))))
+				    documents))))
+		    node))))))
+    (and (not (eq? node 'null)) node)))
 
 (define (prepare-rename params)
   (let ((node (renamable? params)))
-    (if (and node (not (eq? node 'null)))
+    (if node
 	(let ((check (document-check (find-document (json-ref params "textDocument" "uri")))))
 	  `(("range" . ,(node-range check node))
 	    ("placeholder" . ,(symbol->string (node-datum node)))))
@@ -1482,7 +1483,7 @@
 		     (every symbol-char? (string->list name))
 		     (not (string->number name))))
 	   (error "Not a name:" name))
-	  ((let ((node (renamable? params))) (or (not node) (eq? node 'null)))
+	  ((not (renamable? params))
 	   (error "Only names defined in the open files can be renamed"))
 	  (else
 	   `(("changes"
@@ -1613,8 +1614,6 @@
     ("textDocument/didChange" . ,did-change)
     ("textDocument/didClose" . ,did-close)))
 
-(define program-name (access program-name (->environment '(runtime command-line))))
-
 ;;;; File URIs
 
 (define (uri->path uri)			;or #f
@@ -1676,7 +1675,7 @@
   (list->string (map (lambda (c) (if (char=? c #\\) #\/ c)) (string->list path))))
 
 (define (same-path? a b)
-  (string-ci=? (path-key a) (path-key b)))
+  (string=? (path-key a) (path-key b)))
 
 (define (path-key path)			;the same for the same file
   (let ((path (string-downcase (forward-slashes path))))

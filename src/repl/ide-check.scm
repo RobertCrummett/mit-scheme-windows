@@ -1627,8 +1627,8 @@
 (define names-phrase (access names-phrase (->environment '(runtime command-line))))
 
 ;;; The names bound in ENVIRONMENT and its ancestors, as strings with
-;;; their letter counts, and the suggestions made from them: kept while the environment has the same
-;;; number of names of its own.
+;;; their letter counts, and the suggestions made from them: kept while
+;;; the environment has the same number of names of its own.
 (define (environment-names environment)
   (if (not environment)
       '()
