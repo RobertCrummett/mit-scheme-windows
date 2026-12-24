@@ -17,6 +17,10 @@ set(ENV{FAST} y)
 set(scratch "${WORK}/scratch")
 file(MAKE_DIRECTORY "${scratch}")
 set(ENV{APPDATA} "${scratch}")
+# Temporary files here, not in %TEMP%: another build's tests may run at once.
+foreach(name TMPDIR TEMP TMP)
+  set(ENV{${name}} "${scratch}")
+endforeach()
 set(ENV{MITSCHEME_REPL_HISTORY} "${scratch}/history")
 set(ENV{MITSCHEME_REPL_SETTINGS} "${scratch}/settings.scm")
 

@@ -30,6 +30,11 @@ foreach(script editors lsp conjure geiser)
     set(timeout 600)
   endif()
   file(MAKE_DIRECTORY "${WORK}/${script}")
+  # Temporary files in the script's folder, not in %TEMP%: another
+  # build's tests may run at once.
+  foreach(name TMPDIR TEMP TMP)
+    set(ENV{${name}} "${WORK}/${script}")
+  endforeach()
   execute_process(
     COMMAND "${PYTHON}" -I -X utf8 "${SOURCE}/${script}.py" "${WORK}/${script}"
       "${BIN}/mit-scheme.exe" "${BIN}/mechanics.exe" ${options}

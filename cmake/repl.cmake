@@ -25,6 +25,10 @@ file(GLOB loaded "${SOURCE}/*.scm")
 file(COPY ${loaded} DESTINATION "${WORK}")
 set(ENV{APPDATA} "${WORK}")
 set(ENV{SICM_NO_X} 1)
+# Temporary files here, not in %TEMP%: another build's tests may run at once.
+foreach(name TMPDIR TEMP TMP)
+  set(ENV{${name}} "${WORK}")
+endforeach()
 # As a user's console has them, whatever this shell has: conhost, not
 # Windows Terminal or WezTerm (a test sets those with #env).
 foreach(name NO_COLOR TERM MITSCHEME_PLAIN_REPL MITSCHEME_REPL_TRACE

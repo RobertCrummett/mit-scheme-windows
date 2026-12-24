@@ -159,8 +159,13 @@ endif()
 
 # ---- The library and the bands ----
 
-# A step in Scheme: ${RUN_SCHEME} -D ... -P ${SCHEME_STEP}
-set(RUN_SCHEME ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR})
+# A step in Scheme: ${RUN_SCHEME} -D ... -P ${SCHEME_STEP}.  Its temporary
+# files (the compiler's _scm_tmp.N) go in this tree, not in %TEMP%, where
+# a build with the other toolchain, or in another clone, would race for
+# the same names.
+set(SCHEME_TEMP ${CMAKE_BINARY_DIR}/tmp)
+set(RUN_SCHEME ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode> -D LIBRARY=${LIB_DIR}
+  -D TEMP_DIR=${SCHEME_TEMP})
 set(SCHEME_STEP ${PROJECT_SOURCE_DIR}/cmake/run-scheme.cmake)
 
 file(GLOB RUNTIME_SOURCES CONFIGURE_DEPENDS src/runtime/*.scm src/runtime/*.pkg)
@@ -168,7 +173,8 @@ add_custom_command(
   OUTPUT "${LIB_DIR}/library.stamp"
   COMMAND ${CMAKE_COMMAND} -D PROGRAM=$<TARGET_FILE:microcode>
     -D RELEASE=${RELEASE} -D SOURCE=${PROJECT_SOURCE_DIR} -D LIBRARY=${LIB_DIR}
-    -D LOG_DIR=${LOG_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/make-library.cmake
+    -D TEMP_DIR=${SCHEME_TEMP} -D LOG_DIR=${LOG_DIR}
+    -P ${PROJECT_SOURCE_DIR}/cmake/make-library.cmake
   COMMAND ${CMAKE_COMMAND} -E touch "${LIB_DIR}/library.stamp"
   # Every step after this one starts from nothing (lib\scmutils and repl
   # are deleted first), so a rebuild makes what a clean build makes.

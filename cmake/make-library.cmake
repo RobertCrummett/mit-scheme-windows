@@ -1,7 +1,7 @@
 # Make the Scheme library, build/<toolchain>/lib:
 #   cmake -D PROGRAM=microcode.exe -D RELEASE=.../mit-scheme-12.1/src
-#         -D SOURCE=<repository> -D LIBRARY=<lib> -D LOG_DIR=<logs>
-#         -P make-library.cmake
+#         -D SOURCE=<repository> -D LIBRARY=<lib> -D TEMP_DIR=<dir>
+#         -D LOG_DIR=<logs> -P make-library.cmake
 #
 # MIT's release has the whole system compiled to x86-64 code, which does
 # not depend on the operating system.  The library is that code, with
