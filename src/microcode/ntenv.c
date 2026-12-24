@@ -37,8 +37,13 @@ extern unsigned long file_time_to_unix_time (FILETIME *);
 static long
 c_timezone (void)
 {
+#if defined (_MSC_VER) || defined (_UCRT)
   long seconds;
   return ((_get_timezone (&seconds) == 0) ? seconds : 0);
+#else
+  /* msvcrt.dll, which some MinGW compilers use, has only the variable.  */
+  return (_timezone);
+#endif
 }
 
 static unsigned long
