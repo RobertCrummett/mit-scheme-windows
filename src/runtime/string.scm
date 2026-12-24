@@ -587,11 +587,14 @@ USA.
 
 ;;;; Streaming builder
 
+;;; The buffer doubles as it fills.  It starts small: the reader makes a
+;;; builder for each name and number it reads, and a 1024-slot start, 8 KB
+;;; of garbage each, cost read nearly a third of its time.
 (define (string-builder #!optional buffer-length)
   (let ((builder
 	 (%make-string-builder
 	  (if (default-object? buffer-length)
-	      1024
+	      16
 	      (begin
 		(guarantee non-negative-fixnum? buffer-length 'string-builder)
 		(fix:max 1 buffer-length))))))
