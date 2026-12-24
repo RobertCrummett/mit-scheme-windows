@@ -10,7 +10,7 @@
 ;;; Only `line-editor' is added globally.  Whenever the band starts, the
 ;;; editor decides again whether to be on: only when the console's input
 ;;; and output are both a terminal (not a pipe or a file, and not
-;;; TERM=dumb), and not with --emacs, --batch-mode or
+;;; TERM=dumb or Emacs's comint), and not with --emacs, --batch-mode or
 ;;; MITSCHEME_PLAIN_REPL=1.  (line-editor #f) turns it off for the
 ;;; session, (line-editor #t) on again.
 

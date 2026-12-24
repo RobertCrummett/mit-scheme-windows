@@ -85,16 +85,22 @@
        thunk))))
 
 ;;; Both directions must be a terminal: not a pipe or a file, as with
-;;; input from a file or Emacs's run-scheme, and not a dumb terminal.
+;;; input from a file or Emacs's run-scheme, and not a dumb terminal:
+;;; TERM=dumb (or dumb-emacs-ansi), or Emacs's comint (M-x shell, or
+;;; run-scheme on a pty), which sets TERM=emacs or INSIDE_EMACS=...,comint.
 (define (console-terminal? port)
   (let ((in (input-port-channel port))
 	(out (output-port-channel port))
-	(term (get-environment-variable "TERM")))
+	(term (get-environment-variable "TERM"))
+	(emacs (get-environment-variable "INSIDE_EMACS")))
     (and in
 	 out
 	 (channel-type=terminal? in)
 	 (channel-type=terminal? out)
-	 (not (and term (string=? term "dumb"))))))
+	 (not (and term
+		   (or (string-prefix? "dumb" term)
+		       (string=? term "emacs"))))
+	 (not (and emacs (string-search-forward ",comint" emacs 0))))))
 
 ;; #t if the editor is (now) on.  STARTING?: Scheme is starting.
 (define (line-editor:install! #!optional starting?)
