@@ -89,7 +89,7 @@
   (make-equal-hash-table))
 
 (define (listed-name directory name)
-  (let ((key (fold-name name)))
+  (let ((key (fold-file-name name)))
     (define (lookup)
       (let ((listing (hash-table-ref/default directory-listings directory #f)))
 	(and listing (hash-table-ref/default listing key #f))))
@@ -99,24 +99,22 @@
 	  (lookup))
 	name)))
 
-(define (read-listing! directory)
+(define (read-listing! directory)	;safely: ide.scm's, called later
   (let ((listing (make-equal-hash-table)))
-    (call-with-current-continuation
-      (lambda (k)
-	(bind-condition-handler (list condition-type:error)
-	    (lambda (condition) condition (k #f))
-	  (lambda ()
-	    (let ((channel (directory-channel-open directory)))
-	      (let loop ()
-		(let ((name (directory-channel-read channel)))
-		  (if name
-		      (begin
-			(hash-table-set! listing (fold-name name) name)
-			(loop)))))
-	      (directory-channel-close channel))))))
+    (safely
+     (lambda ()
+       (let ((channel (directory-channel-open directory)))
+	 (let loop ()
+	   (let ((name (directory-channel-read channel)))
+	     (if name
+		 (begin
+		   (hash-table-set! listing (fold-file-name name) name)
+		   (loop)))))
+	 (directory-channel-close channel)))
+     #f)
     (hash-table-set! directory-listings directory listing)))
 
-(define (fold-name name)		;as MIT Scheme's pathnames fold it
+(define (fold-file-name name)		;as MIT Scheme's pathnames fold it
   (string-map (lambda (c)
 		(if (and (char<=? #\A c) (char<=? c #\Z)) (char-downcase c) c))
 	      name))

@@ -21,9 +21,10 @@
 ;;;
 ;;; Lines and columns count from 0, columns in characters; a file is an
 ;;; absolute namestring of a file that exists, as ide-true-name writes it
-;;; (on Windows with C: and backslashes, each part in its own case).  SYMBOL may be a string,
-;;; ENV anything ->environment takes (#f or left out: the REPL's).  KIND
-;;; is procedure, macro or variable.  None of these signals an error.
+;;; (on Windows with C: and backslashes, each part in its own case).
+;;; SYMBOL may be a string, ENV anything ->environment takes (#f or left
+;;; out: the REPL's).  KIND is procedure, macro or variable.  None of
+;;; these signals an error.
 ;;;
 ;;; Definitions are found in three places:
 ;;; - the files loaded since Scheme started: `load' is wrapped to note
@@ -687,21 +688,15 @@
 	    (env (->env env))
 	    (value (value-of name env))
 	    (locate (source-locator)))
-       (let loop ((locations
-		   (append (if (and locate (procedure? value))
-			       (let ((location (locate value)))
-				 (if location (list location) '()))
-			       '())
-			   (filter-map definition-location
-				       (find-definitions name env))))
-		  (seen '()))
-	 (cond ((null? locations) (reverse! seen))
-	       ((any (lambda (l)
-		       (and (equal? (car l) (car (car locations)))
-			    (= (cadr l) (cadr (car locations)))))
-		     seen)
-		(loop (cdr locations) seen))
-	       (else (loop (cdr locations) (cons (car locations) seen)))))))
+       (delete-duplicates		;the first at each (file line)
+	(append (if (and locate (procedure? value))
+		    (let ((location (locate value)))
+		      (if location (list location) '()))
+		    '())
+		(filter-map definition-location (find-definitions name env)))
+	(lambda (a b)
+	  (and (equal? (car a) (car b))
+	       (= (cadr a) (cadr b)))))))
    '()))
 
 ;;;; Arglists
