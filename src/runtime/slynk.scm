@@ -56,8 +56,7 @@ USA.
 ;;; simplified), without its ";Value:" or "#| |#".
 ;;;
 ;;; Definitions (M-.), arglists, documentation and completion come from
-;;; src/repl/ide.scm, which the bands define globally (ide-definitions
-;;; and the rest); without it, this falls back on swank.scm's answers.
+;;; src/repl/ide.scm (ide-definitions and the rest, global in both bands).
 ;;; What depends on the system (the socket, the port file, the process)
 ;;; is in the last section.
 
@@ -449,15 +448,6 @@ USA.
 	     (car strings)
 	     (append-map (lambda (s) (list separator s)) (cdr strings)))
       ""))
-
-;;; ide.scm's NAME, applied to ARGS, or DEFAULT applied to them when
-;;; there is no ide.scm.
-(define (slynk-ide name default . args)
-  (let ((procedure
-	 (and (environment-bound? system-global-environment name)
-	      (environment-assigned? system-global-environment name)
-	      (environment-lookup system-global-environment name))))
-    (apply (if (procedure? procedure) procedure default) args)))
 
 ;;;; Output and input
 
@@ -922,7 +912,7 @@ USA.
 (define (slynk:compile-string-for-emacs string buffer position filename . policy)
   buffer position policy
   (if (string? filename)
-      (slynk-ide 'ide-note-file! (lambda (file) file) filename))
+      (ide-note-file! filename))
   (call-compiler (lambda ()
 		   (slynk-user-eval string (slynk-buffer-env)))
 		 #f
@@ -931,7 +921,7 @@ USA.
 ;;; C-c C-k: the file is compiled (cf), and SLY then loads the .com.
 (define (slynk:compile-file-for-emacs filename load? . options)
   options
-  (slynk-ide 'ide-note-file! (lambda (file) file) filename)
+  (ide-note-file! filename)
   (call-compiler (lambda ()
 		   (slynk-with-debugger
 		    (lambda ()
@@ -990,8 +980,7 @@ USA.
 
 (define (slynk:describe-symbol name)
   (let ((name (slynk-symbol-name name)))
-    (or (slynk-ide 'ide-documentation (lambda (name env) name env #f)
-		   name (slynk-buffer-env))
+    (or (ide-documentation name (slynk-buffer-env))
 	(swank:describe-symbol #f name))))
 
 (define slynk:describe-function slynk:describe-symbol)
@@ -1001,18 +990,8 @@ USA.
   kind
   (slynk:describe-symbol name))
 
-(define (slynk-arglist name env)	;"(name a b)", or #f
-  (slynk-ide 'ide-arglist
-	     (lambda (name env)
-	       (let ((parameters
-		      (ignore-errors
-		       (lambda () (procedure-parameters (string->symbol name) env)))))
-		 (and (pair? parameters) (write-to-string parameters))))
-	     name
-	     env))
-
 (define (slynk:operator-arglist name package)
-  (or (slynk-arglist (slynk-symbol-name name) (slynk-package-env package))
+  (or (ide-arglist (slynk-symbol-name name) (slynk-package-env package))
       '()))
 
 ;;; The arglist of the innermost call around the cursor, with the
@@ -1021,7 +1000,7 @@ USA.
 (define (slynk:autodoc form . options)
   options
   (let* ((context (slynk-autodoc-context form))
-	 (arglist (and context (slynk-arglist (car context) (slynk-buffer-env)))))
+	 (arglist (and context (ide-arglist (car context) (slynk-buffer-env)))))
     (if arglist
 	(list (slynk-highlight-argument arglist (cdr context)) #t)
 	(list ':not-available #t))))
@@ -1073,15 +1052,9 @@ USA.
 
 ;;;; slynk: completion and apropos
 
-(define (slynk-names prefix env)	;sorted strings
-  (slynk-ide 'ide-completions
-	     (lambda (prefix env) (sort (all-completions prefix env) string<?))
-	     prefix
-	     env))
-
 (define (slynk-completion:simple-completions prefix package . options)
   options
-  (let ((strings (slynk-names prefix (slynk-package-env package))))
+  (let ((strings (ide-completions prefix (slynk-package-env package))))
     (list strings (longest-common-prefix strings))))
 
 ;;; Names that have PATTERN's characters in order, best first: those
@@ -1095,7 +1068,7 @@ USA.
 	 (target (string-downcase pattern))
 	 (scored
 	  (sort (filter-map (lambda (name) (slynk-flex-match target name))
-			    (slynk-names "" env))
+			    (ide-completions "" env))
 		(lambda (a b) (> (cadr a) (cadr b))))))
     (list (map (lambda (match)
 		 (append match (list (slynk-name-kind (car match) env))))
@@ -1168,20 +1141,13 @@ USA.
 		:bounds ((,(+ index offset)
 			  ,(+ index offset (string-length pattern))))
 		,@(slynk-apropos-kind name (cdr match) env)))))
-     (slynk-ide 'ide-apropos
-		(lambda (string env)
-		  (map (lambda (symbol)
-			 (cons (symbol->string symbol)
-			       (slynk-name-kind (symbol->string symbol) env)))
-		       (apropos-list string env #t)))
-		pattern
-		env))))
+     (ide-apropos pattern env))))
 
 (define (slynk-apropos-kind name kind env)
-  (cond ((member kind '(procedure "fn"))
-	 (list ':function (or (slynk-arglist name env) ':not-documented)))
-	((member kind '(macro "macro"))
-	 (list ':macro (or (slynk-arglist name env) ':not-documented)))
+  (cond ((eq? kind 'procedure)
+	 (list ':function (or (ide-arglist name env) ':not-documented)))
+	((eq? kind 'macro)
+	 (list ':macro (or (ide-arglist name env) ':not-documented)))
 	(else
 	 (let ((symbol (string->symbol name)))
 	   (list ':variable
@@ -1197,8 +1163,7 @@ USA.
     (map (lambda (location)
 	   (list (string-append "(define " name ")")
 		 (slynk-location location)))
-	 (slynk-ide 'ide-definitions (lambda (name env) name env '())
-		    name (slynk-buffer-env)))))
+	 (ide-definitions name (slynk-buffer-env)))))
 
 ;;; ide.scm's (file line column), each from 0, columns in characters, as
 ;;; SLY's (:location (:file FILE) (:line LINE COLUMN) nil): its line from
@@ -1213,7 +1178,7 @@ USA.
 
 (define (slynk-display-column file line column)
   (if (> column 0)
-      (let ((text (slynk-ide 'ide-source-text (lambda (file) file #f) file)))
+      (let ((text (ide-source-text file)))
 	(if (string? text)
 	    (let find-line ((start 0) (k 0))
 	      (if (< k line)
@@ -1290,8 +1255,7 @@ USA.
 
 (define (slynk:frame-source-location index)
   (let ((location
-	 (slynk-ide 'ide-frame-location (lambda (frame) frame #f)
-		    (sldb-get-frame index))))
+	 (ide-frame-location (sldb-get-frame index))))
     (if location
 	(slynk-location location)
 	'(:error "No source location: MIT Scheme's frames do not record one."))))
