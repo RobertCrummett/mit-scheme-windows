@@ -506,18 +506,18 @@
 
 (define the-check #f)
 
+(define (new-check parsed environment loader workspace)
+  (make-check parsed environment loader workspace
+	      (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
+	      (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
+	      (make-strong-eqv-hash-table) '() '() '() 0 #f '()))
+
 (define (check-text text environment #!optional loader workspace)
   (let ((check
-	 (make-check (parse-text text)
-		     environment
-		     (if (default-object? loader) #f loader)
-		     (if (default-object? workspace) #f workspace)
-		     (make-strong-eqv-hash-table)
-		     (make-strong-eqv-hash-table)
-		     (make-strong-eqv-hash-table)
-		     (make-strong-eqv-hash-table)
-		     (make-strong-eqv-hash-table)
-		     '() '() '() 0 #f '())))
+	 (new-check (parse-text text)
+		    environment
+		    (if (default-object? loader) #f loader)
+		    (if (default-object? workspace) #f workspace))))
     (fluid-let ((the-check check))
       (let ((forms (parsed-forms (check-parsed check))))
 	(note-assignments! forms)
@@ -1050,11 +1050,7 @@
       (note-region! from to inner)
       (make-proc-shape arity result))))
 
-(define (form-end node) (node-end node))
-
 ;;;; Special forms
-
-(define (walk-quote node items scope) node items scope #f)
 
 (define (walk-quasiquote-form node items scope)
   node
@@ -1065,7 +1061,7 @@
   (if (pair? (cdr items))
       (walk-procedure (cadr items)
 		      (lambda (inner) (walk-body (cddr items) inner))
-		      scope (node-end (cadr items)) (form-end node))
+		      scope (node-end (cadr items)) (node-end node))
       #f))
 
 (define (walk-named-lambda node items scope)
@@ -1074,7 +1070,7 @@
 	(walk-procedure (make-node 'list (node-start header) (node-end header)
 				   (node-datum header) (cdr (node-items header)) #t)
 			(lambda (inner) (walk-body (cddr items) inner))
-			scope (node-end header) (form-end node)))
+			scope (node-end header) (node-end node)))
       #f))
 
 (define (walk-case-lambda node items scope)
@@ -1152,7 +1148,7 @@
 		       (make-proc-shape (cons count count) #f))))
 	(for-each (lambda (spec shape) (define! (car spec) 'variable node inner shape))
 		  specs shapes)
-	(note-region! (if bindings (node-end bindings) (node-end node)) (form-end node) inner)
+	(note-region! (if bindings (node-end bindings) (node-end node)) (node-end node) inner)
 	(walk-body body inner))
       #f))
 
@@ -1179,7 +1175,7 @@
 	      (define! (caar specs) 'variable node inner shape)
 	      (loop (cdr specs) inner))
 	    (let ((inner (inner-scope scope)))
-	      (note-region! (node-end (cadr items)) (form-end node) inner)
+	      (note-region! (node-end (cadr items)) (node-end node) inner)
 	      (walk-body (cddr items) inner))))
       #f))
 
@@ -1188,7 +1184,7 @@
       (let* ((specs (binding-specs (cadr items)))
 	     (inner (inner-scope scope))
 	     (bindings (map (lambda (spec) (define! (car spec) 'variable node inner)) specs)))
-	(note-region! (node-start (cadr items)) (form-end node) inner)
+	(note-region! (node-start (cadr items)) (node-end node) inner)
 	(for-each (lambda (spec binding)
 		    (set-binding-shape! binding (walk-forms (cdr spec) inner)))
 		  specs bindings)
@@ -1204,7 +1200,7 @@
 		    (if (pair? (cdr spec)) (walk (cadr spec) scope)))
 		  specs)
 	(for-each (lambda (spec) (define! (car spec) 'variable node inner #f)) specs)
-	(note-region! (node-end (cadr items)) (form-end node) inner)
+	(note-region! (node-end (cadr items)) (node-end node) inner)
 	(for-each (lambda (spec)
 		    (if (and (pair? (cdr spec)) (pair? (cddr spec)))
 			(walk-forms (cddr spec) inner)))
@@ -1239,7 +1235,7 @@
 		  (loop (cdr specs) inner (inner-scope inner))
 		  (loop (cdr specs) outer inner)))
 	    (begin
-	      (note-region! (node-end (cadr items)) (form-end node) inner)
+	      (note-region! (node-end (cadr items)) (node-end node) inner)
 	      (walk-body (cddr items) inner))))
       #f))
 
@@ -1251,7 +1247,7 @@
 	(let ((inner (inner-scope scope)))
 	  (for-each-formal (lambda (name) (define! name 'variable node inner #f))
 			   (cadr items))
-	  (note-region! (node-end (caddr items)) (form-end node) inner)
+	  (note-region! (node-end (caddr items)) (node-end node) inner)
 	  (walk-body (cdddr items) inner)))
       #f))
 
@@ -1275,7 +1271,7 @@
 			(if (list-node? spec) (walk-forms (node-items spec) scope)))
 		      (node-items (cadr items))))
 	(let ((inner (inner-scope scope)))
-	  (note-region! (node-end (cadr items)) (form-end node) inner)
+	  (note-region! (node-end (cadr items)) (node-end node) inner)
 	  (walk-body (cddr items) inner)))
       #f))
 
@@ -1286,9 +1282,7 @@
 
 (define (walk-begin node items scope)
   node
-  (if scope
-      (walk-forms (cdr items) scope)
-      (walk-forms (cdr items) #f)))
+  (walk-forms (cdr items) scope))
 
 (define (walk-operands node items scope)	;when, unless, and, or, ...
   node
@@ -1354,10 +1348,6 @@
 	    (cdr items))
   #f)
 
-(define (walk-define-structure node items scope)
-  node items scope
-  #f)
-
 (define (walk-define-syntax node items scope)
   node
   (if (and (pair? (cdr items)) (symbol-node? (cadr items)))
@@ -1370,7 +1360,7 @@
       (let ((inner (inner-scope scope)))
 	(for-each (lambda (spec) (define! (car spec) 'macro node inner))
 		  (binding-specs (cadr items)))
-	(note-region! (node-end (cadr items)) (form-end node) inner)
+	(note-region! (node-end (cadr items)) (node-end node) inner)
 	(walk-body (cddr items) inner))
       #f))
 
@@ -1416,14 +1406,14 @@
 	(walk (caddr items) scope)
 	(for-each (lambda (name) (define-coordinate! name node inner))
 		  (coordinate-names (cadr items)))
-	(note-region! (node-end (caddr items)) (form-end node) inner)
+	(note-region! (node-end (caddr items)) (node-end node) inner)
 	(walk-body (cdddr items) inner))
       #f))
 
 ;;; By name: they count only where the name is a macro of the environment
 ;;; that the file does not rebind.
 (define special-forms
-  `((quote . ,walk-quote)
+  `((quote . ,walk-nothing)
     (quasiquote . ,walk-quasiquote-form)
     (lambda . ,walk-lambda)
     (named-lambda . ,walk-named-lambda)
@@ -1458,7 +1448,7 @@
     (case . ,walk-case)
     (guard . ,walk-guard)
     (define-record-type . ,walk-define-record-type)
-    (define-structure . ,walk-define-structure)
+    (define-structure . ,walk-nothing)
     (define-syntax . ,walk-define-syntax)
     (let-syntax . ,walk-let-syntax)
     (let*-syntax . ,walk-let-syntax)
@@ -1742,10 +1732,7 @@
 
 ;;; The top-level definitions: ((name-node kind form) ...), in order.
 (define (file-definitions parsed)
-  (let ((check (make-check parsed #f #f #f
-			   (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
-			   (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
-			   (make-strong-eqv-hash-table) '() '() '() 0 #f '())))
+  (let ((check (new-check parsed #f #f #f)))
     (fluid-let ((the-check check))
       (collect-definitions! (parsed-forms parsed) #f))
     (reverse (check-definitions check))))
