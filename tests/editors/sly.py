@@ -15,7 +15,7 @@ Ctrl-C into a pseudoconsole while code from SLY runs (the last section).
 Exit status 1 if a check fails.
 """
 
-import os, re, socket, subprocess, sys, threading, time
+import os, socket, subprocess, sys, threading, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
