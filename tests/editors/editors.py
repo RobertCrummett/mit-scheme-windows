@@ -367,6 +367,11 @@ def swank(program, work, mech):
     items = ok_value(ret)
     check(name + ' swank: apropos',
           isinstance(items, list) and items and plist(items[0]).get(Sym(':designator')), ret)
+    if not mech:
+        # The reader folds case in mit-scheme, and so do completions.
+        ret, ev = s.rex('(swank:simple-completions "STRING-PAD" (quote nil))')
+        check(name + ' swank: completions of a prefix in capitals',
+              'string-pad-left' in str(ok_value(ret)), ret)
     # ide.scm's parts, as editors' servers use them.
     ret, ev = listener("(ide-arity-text '(2 . 3))")
     check(name + ' swank: ide-arity-text', '"2 or 3 arguments"' in output(ev), (ret, ev))

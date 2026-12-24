@@ -1114,11 +1114,16 @@
 	      (environment-chain env))
     (hash-table-keys table)))
 
+;;; PREFIX is folded to lower case if the reader folds case, as it does
+;;; what is typed.
 (define (ide-completions prefix #!optional env)
   (safely (lambda ()
-	    (sort (filter (lambda (s) (string-prefix? prefix s))
-			  (map symbol->string (visible-names (->env env))))
-		  string<?))
+	    (let ((prefix (if (param:reader-fold-case?)
+			      (string-downcase prefix)
+			      prefix)))
+	      (sort (filter (lambda (s) (string-prefix? prefix s))
+			    (map symbol->string (visible-names (->env env))))
+		    string<?)))
 	  '()))
 
 (define (ide-apropos string #!optional env)
