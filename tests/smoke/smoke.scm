@@ -194,4 +194,21 @@
 		  (parameterize ((current-output-port port))
 		    (source 'Lagrange-equations))))
 	      0))))
+
+;;; A file-exists? parses and merges the name, then asks Windows: 58 us
+;;; of processor time here, where it was 364 when each call built its
+;;; strings twice, parsed the working directory and opened the file.  The
+;;; best of five rounds of 1000, as other work on the machine slows some;
+;;; a bound of 200 us a call.
+(check "file operations quickly"
+       (< (apply min
+		 (map (lambda (round)
+			round
+			(let ((start (process-time-clock)))
+			  (do ((i 0 (+ i 1)))
+			      ((= i 1000))
+			    (file-exists? "smoke-cube.scm"))
+			  (- (process-time-clock) start)))
+		      (iota 5)))
+	  200))
 (exit 0)
