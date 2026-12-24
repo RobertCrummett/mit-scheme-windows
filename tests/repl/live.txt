@@ -1,4 +1,4 @@
-# Settings changed at the prompt, for the session.
+# Settings changed at the prompt, for the session; a change has no value.
 wait ]=>
 send (line-editor 'style 'procedure '(underline))\r
 wait ]=>
@@ -21,3 +21,6 @@ send (exit)\r
 #= Unknown style word: purplish
 #= 1 \]=> {}\({91}cdr
 #! {4}
+#> 1 ]=> (line-editor 'style 'procedure '(underline))
+#> ;Unspecified return value
+#! ;Value: #f

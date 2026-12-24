@@ -590,7 +590,8 @@
 	     name))
   (let ((s (alist-copy settings)))
     (apply (environment-lookup (settings-environment s) name) arguments)
-    (use-settings! s)))
+    (use-settings! s)
+    unspecific))
 
 (define setting-names
   '(style colors color-depth scrollback keywords indent-body error-levels
