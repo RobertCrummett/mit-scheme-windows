@@ -1,43 +1,41 @@
 # The cursor on a parenthesis shows it and its match, from either end;
 # just after a closing one, the opening one.  Those in a string, a
-# comment, #\( or |a(| do not count.  Each wait for \e[7m is for the
-# highlight to be drawn; Ctrl-G then leaves the line as it is.
+# comment, #\( or |a(| do not count.  Ctrl-G (which the microcode takes
+# at once) leaves each line as it is, so before it each "line" waits
+# for the input line to show the highlight.  A space between two colours
+# may come in either, so the checks allow both.
 wait ]=>
 send (+ 1 (* 2 3))
-wait \e[7m
+line {7}({1}+
 send \e[H
-wait \e[7m
-sleep 200
+line ){7})\n
 send \x07
 wait Quit!
-sleep 200
+line ]=>\n
 send (+ 1 (* 2 3))
-wait \e[7m
+line {7}({1}+
 send \e[H
-wait \e[7m
+line ){7})\n
 send \e[C\e[C\e[C\e[C\e[C
-wait \e[7m
-sleep 200
+line 3{7}){})\n
 send \x07
 wait Quit!
-sleep 200
+line ]=>\n
 send (list "(" #\\( '|a(| 1)
-wait \e[7m
+line {7}({1}list
 send \e[H
-wait \e[7m
-sleep 200
+line 1{7})\n
 send \x07
 wait Quit!
-sleep 200
+line ]=>\n
 send (car '(1))
-wait \e[7m
-sleep 200
+line {7}({1}car
 send \x07
 wait Quit!
-sleep 200
+line ]=>\n
 send (exit)\r
-#= \n{1;35}1 \]=> {7}\({1}\+[^\n]*{7}\)\n
-#= \n{1;35}1 \]=> {}\({1}\+{} {33}1 {7}\({1}\*[^\n]*3{7}\){}\)\n
-#= \n{1;35}1 \]=> {7}\({1}list{} {32}"\(" {33}#\\\( {36}'\|a\(\| {33}1{7}\)\n
-#= \n{1;35}1 \]=> {7}\({1}car{} {36}'{}\({33}1{}\)\)\n
+#= \n{1;35}1 \]=>({}| )+{7}\({1}\+[^\n]*{7}\)\n
+#= \n{1;35}1 \]=>({}| )+\({1}\+({}| )+{33}1({}| )+{7}\({1}\*[^\n]*3{7}\){}\)\n
+#= \n{1;35}1 \]=>({}| )+{7}\({1}list({}| )+{32}"\("({}| )+{33}#\\\(({}| )+{36}'\|a\(\|({}| )+{33}1{7}\)\n
+#= \n{1;35}1 \]=>({}| )+{7}\({1}car({}| )+{36}'{}\({33}1{}\)\)\n
 #! {7}[^\n]*{7}[^\n]*{7}

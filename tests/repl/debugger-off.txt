@@ -2,15 +2,21 @@
 wait ]=>
 send (line-editor #f)\r
 wait ;Value
+wait ]=>
 send (define (f x) (let ((a (car x 1))) a))\r
 wait ;Value
+wait ]=>
 send (f '(1 2))\r
+wait restart 1
 wait error>
 send (debug)\r
+wait for commands
 wait debug>
 send u
+wait 2 reductions
 wait debug>
 send ?
+wait return FROM
 wait debug>
 send q
 wait error>

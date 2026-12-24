@@ -4,21 +4,27 @@
 wait ]=>
 send (define (f x) (let ((a (car x 1))) a))\r
 wait ;Value
+wait ]=>
 send (f '(1 2))\r
+wait restart 1
 wait error>
 send (debug)\r
+wait for commands
 wait debug>
 send u
+wait 2 reductions
 wait debug>
 send q
 wait error>
 send (line-editor 'style 'debug-mark '(reverse))\r
+wait Unspecified
 wait error>
 send (line-editor 'style 'note '(cyan))\r
+wait Unspecified
 wait error>
 send (exit)\r
 #= \n{36}3 debug>( {}|{} )u\n{36}Subproblem level: 1\n
-#= \n    \({1;34}let{} \(\(a {7}<!>{}\)\)\n
-#= \n{36} subproblem being executed \(marked by {7}<!>{36}\):\n
+#= \n    \({1;34}let({} | {})\(\(a {7}<!>{}\)\)\n
+#= \n({36} | {36})subproblem being executed \(marked by {7}<!>{36}\):\n
 #! {1;31}<!>
 #! {90}(Subproblem|3 debug|There are)

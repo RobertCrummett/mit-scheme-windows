@@ -11,11 +11,15 @@
    end, as a terminal would show it: the lines scrolled off the top,
    then the screen, with no trailing spaces or blank lines.  A change
    of colour or emphasis within a line shows as {SGR parameters}, and
-   back to plain as {}: "{90};Value:{} 3".
+   back to plain as {}: "{90};Value:{} 3"; a space between two
+   characters in the same colours is in those colours, since it looks
+   the same in any foreground colour.
 
    SCRIPT has one directive per line:
      send TEXT     type TEXT; escapes: \r \n \t \e \\ \xHH (a byte)
      wait TEXT     wait until the output, since the last wait, has TEXT
+     line TEXT     wait until the line the cursor is on, as -s would write
+                   it (a newline at its end), has TEXT
      sleep MS      pause
      resize C R    resize the pseudoconsole
      capture FILE  (with -d) save what the program's first graphics window
@@ -204,6 +208,7 @@ static int s_rows, s_cols;
 static struct cell * s_cells;
 static char * s_back;		/* lines scrolled off the top, rendered */
 static size_t s_back_length, s_back_size;
+static int s_cursor_row;
 
 static void
 append (char ** buffer, size_t * length, size_t * size, const char * text,
@@ -261,6 +266,25 @@ sgr_text (attributes attr, char * out)
   return (n);
 }
 
+/* A space looks the same in colours that differ only in the foreground
+   or in bold, dim or italic, and ConPTY sends such a space in either,
+   or skips it, as it likes; so spaces between two characters in the same
+   colours are written in those colours.  */
+static int
+look_same_as_space (attributes a, attributes b)
+{
+  attributes shown = (A_UNDERLINE | A_REVERSE | (A_COLOUR << 33));
+  if ((a | b) & A_REVERSE)
+    return (a == b);
+  return ((a & shown) == (b & shown));
+}
+
+static int
+is_space (struct cell * c)
+{
+  return ((strcmp ((c -> text), " ")) == 0);
+}
+
 static void
 render_line (struct cell * line, char ** buffer, size_t * length,
 	     size_t * size)
@@ -269,18 +293,36 @@ render_line (struct cell * line, char ** buffer, size_t * length,
   int i;
   attributes attr = A_PLAIN;
   char code [96];
-  while ((end > 0) && ((strcmp (((line [end - 1]) . text), " ")) == 0))
+  attributes * shown = (malloc (s_cols * (sizeof (attributes))));
+  while ((end > 0) && (is_space (line + (end - 1))))
     end -= 1;
   for (i = 0; (i < end); i += 1)
+    (shown [i]) = ((line [i]) . attr);
+  for (i = 1; (i < end); i += 1)
+    if (is_space (line + i))
+      {
+	attributes before = (shown [i - 1]);
+	int j = i;
+	while ((j < end) && (is_space (line + j))
+	       && (look_same_as_space (((line [j]) . attr), before)))
+	  j += 1;
+	if ((j > i) && (j < end) && (((line [j]) . attr) == before))
+	  while (i < j)
+	    (shown [i++]) = before;
+	else if (j > i)
+	  i = (j - 1);
+      }
+  for (i = 0; (i < end); i += 1)
     {
-      if (((line [i]) . attr) != attr)
+      if ((shown [i]) != attr)
 	{
-	  attr = ((line [i]) . attr);
+	  attr = (shown [i]);
 	  append (buffer, length, size, code, (sgr_text (attr, code)));
 	}
       append (buffer, length, size, ((line [i]) . text),
 	      (strlen ((line [i]) . text)));
     }
+  free (shown);
   append (buffer, length, size, "\n", 1);
 }
 
@@ -341,8 +383,9 @@ sgr (attributes * attr, int * p, int np)
     }
 }
 
+/* The screen, from all the output so far, in s_cells and s_back.  */
 static void
-write_screen (void)
+parse_screen (void)
 {
   int row = 0;
   int col = 0;
@@ -351,14 +394,11 @@ write_screen (void)
   int saved_col = 0;
   attributes attr = A_PLAIN;
   size_t i = 0;
-  char * out = 0;
-  size_t out_length = 0;
-  size_t out_size = 0;
-  int r;
-  int last;
 
+  free (s_cells);
   s_cells = (malloc (s_rows * s_cols * (sizeof (struct cell))));
   blank (s_cells, (s_rows * s_cols));
+  s_back_length = 0;
   while (i < output_length)
     {
       unsigned char ch = (output [i]);
@@ -539,6 +579,19 @@ write_screen (void)
       if (col < 0) col = 0;
       if (col >= s_cols) col = (s_cols - 1);
     }
+  s_cursor_row = row;
+}
+
+static void
+write_screen (void)
+{
+  char * out = 0;
+  size_t out_length = 0;
+  size_t out_size = 0;
+  int r;
+  int last;
+
+  parse_screen ();
   if (s_back != 0)
     append ((&out), (&out_length), (&out_size), s_back, s_back_length);
   last = 0;
@@ -620,6 +673,35 @@ wait_for (const char * text, DWORD deadline, HANDLE process)
       if ((GetTickCount () > deadline)
 	  || ((WaitForSingleObject (process, 0)) == WAIT_OBJECT_0))
 	return (0);
+      Sleep (20);
+    }
+}
+
+/* line: the screen is made again from all the output each time, since
+   ConPTY sends only what changed.  */
+static int
+wait_line (const char * text, DWORD deadline, HANDLE process)
+{
+  char * out = 0;
+  size_t out_length = 0;
+  size_t out_size = 0;
+  while (1)
+    {
+      int found;
+      EnterCriticalSection (&lock);
+      parse_screen ();
+      out_length = 0;
+      render_line ((s_cells + (s_cursor_row * s_cols)), (&out), (&out_length),
+		   (&out_size));
+      LeaveCriticalSection (&lock);
+      found = ((strstr (out, text)) != 0);
+      if (found
+	  || (GetTickCount () > deadline)
+	  || ((WaitForSingleObject (process, 0)) == WAIT_OBJECT_0))
+	{
+	  free (out);
+	  return (found);
+	}
       Sleep (20);
     }
 }
@@ -742,6 +824,8 @@ main (int argc, char ** argv)
 
   DWORD deadline = ((GetTickCount ()) + (seconds * 1000));
   int timed_out = 0;
+  s_rows = rows;		/* for line, as for -s */
+  s_cols = cols;
   char line [8192];
   char text [8192];
   while ((!timed_out) && (fgets (line, (sizeof line), script) != 0))
@@ -770,6 +854,23 @@ main (int argc, char ** argv)
 		  break;
 		}
 	      fprintf (stderr, "\nptytest: timed out waiting for: %s\n", (line + 5));
+	      timed_out = 1;
+	    }
+	}
+      else if (strncmp (line, "line ", 5) == 0)
+	{
+	  size_t m = (unescape ((line + 5), text));
+	  (text [m]) = '\0';
+	  if (!wait_line (text, deadline, (pi . hProcess)))
+	    {
+	      if ((WaitForSingleObject ((pi . hProcess), 0)) == WAIT_OBJECT_0)
+		{
+		  fprintf (stderr, "\nptytest: program exited while waiting for the line: %s\n",
+			   (line + 5));
+		  break;
+		}
+	      fprintf (stderr, "\nptytest: timed out waiting for the line: %s\n",
+		       (line + 5));
 	      timed_out = 1;
 	    }
 	}

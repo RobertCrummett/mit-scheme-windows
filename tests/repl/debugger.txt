@@ -2,60 +2,79 @@
 # own words are notes, expressions are coloured as input is, the <!> that
 # marks the subexpression is in the debug-mark style, #[...] objects are
 # plain, and the hint after e names the key that comes back (Ctrl-U).
-# The space after "debug>" may come plain or grey: they look the same.
+#
+# After a key, a wait for "debug>" could match the line the terminal
+# draws again with the key on it, so each wait is first for a word of
+# that command's output, then for the prompt after it.  A space between
+# two colours may come in either (they look the same), so the checks
+# allow both there.
 #settings (error-levels #t)
 wait ]=>
 send (define (f x) (let ((a (car x 1))) a))\r
 wait ;Value
+wait ]=>
 send (f '(1 2))\r
+wait restart 1
 wait error>
 send (debug)\r
+wait for commands
 wait debug>
 send u
+wait 2 reductions
 wait debug>
 send l
+wait let
 wait debug>
 send c
+wait bindings
 wait debug>
 send h
+wait Procedure-name
 wait debug>
 send o
+wait named-lambda
 wait debug>
 send i
+wait has been called
 wait debug>
 send ?
+wait return FROM
 wait debug>
 send e
+wait return to the debugger
 wait ]=>
 send x\r
 wait ;Value
+wait ]=>
 send \x15
+wait Up!
 wait debug>
 send v
 wait xpression
 send (list "s" x 'k 1.5)\r
+wait Value
 wait debug>
 send q
 wait error>
 send (exit)\r
 #= \n{90}There are [0-9]+ subproblems on the stack\.\n
-#= \n    \(#\[compiled-procedure [^{\n]*\] {36}'{}\({33}1 2{}\) {33}1{}\)\n
+#= \n    \(#\[compiled-procedure [^{\n]*\] {36}'{}\({33}1( |{} {33})2{}\) {33}1{}\)\n
 #= \n{90}You are now in the debugger\.  Type q to quit, \? for commands\.\n
 #= \n{90}3 debug>( {}|{} )u\n{90}Subproblem level: 1\n
-#= \n{90}Expression \(from stack\):\n    \({1;34}let{} \(\(a {1;31}<!>{}\)\)\n      a\)\n
-#= \n{90} subproblem being executed \(marked by {1;31}<!>{90}\):\n    \({1}car{} x {33}1{}\)\n
+#= \n{90}Expression \(from stack\):\n    \({1;34}let({} | {})\(\(a {1;31}<!>{}\)\)\n      a\)\n
+#= \n({90} | {90})subproblem being executed \(marked by {1;31}<!>{90}\):\n    \({1}car({} | {})x {33}1{}\)\n
 #= \n{90}Environment created by the procedure: {1}F\n
-#= \n{90} applied to: {}\(\({33}1 2{}\)\)\n
-#= ( {}|{} )l\n\({1;34}let{} \(\(a \({1}car{} x {33}1{}\)\)\)\n  a\)\n
-#= \n{90} has bindings:\n\nx = \(1 2\)\n
-#= \n{90}SL#  Procedure-name          Expression\n
-#= \n1    {1}f{} +\({1;34}let{} \(\(a \({1}car{} x {33}1{}\)\)\) a\)\n
+#= \n({90} | {90})applied to: {}\(\({33}1( |{} {33})2{}\)\)\n
+#= ( {}|{} )l\n\({1;34}let({} | {})\(\(a \({1}car({} | {})x {33}1{}\)\)\)\n  a\)\n
+#= \n({90} | {90})has bindings:\n\nx = \(1 2\)\n
+#= \n{90}SL#[^\n]*Procedure-name[^\n]*Expression\n
+#= \n1 +{1}f({} | {}) +\({1;34}let({} | {})\(\(a \({1}car({} | {})x {33}1{}\)\)\) a\)\n
 #= \n[0-9]+ +{90};compiled code\n
-#= ( {}|{} )o\n\({1;34}named-lambda{} \({1}f{} x\)\n
+#= ( {}|{} )o\n\({1;34}named-lambda({} | {})\({1}f({} | {})x\)\n
 #= ( {}|{} )i\n{1;31}The procedure #\[compiled-procedure
-#= \n   {1;34}U{}   {90}move \(Up\) to the next subproblem \(earlier in time\)\n
+#= \n   {1;34}U[^\n]*{90} *move \(Up\) to the next subproblem \(earlier in time\)\n
 #= \n{90};Type Ctrl-U to return to the debugger\.\n
 #= \n{90};Up!\n
-#= \n{90}Value: {}\("s" \(1 2\) k 1\.5\)\n
+#= \n{90}Value:( {}|{} )\("s" \(1 2\) k 1\.5\)\n
 #= \n{1;31};The procedure #\[compiled-procedure
 #! C-c C-u

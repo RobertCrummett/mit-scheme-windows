@@ -37,7 +37,7 @@ send \x07
 wait Quit!
 send (exit)\r
 #= \({1;34}define{} \({1}cube{} x\) \({1}\*{} x x x\)\)\n
-#= \({1}map({} | ){1}cube{} \({1}list({} | ){33}1({} {33}| )2{}\)\)\n
+#= \({1}map({} {1}| )cube{} \({1}list({} | ){33}1({} {33}| )2{}\)\)\n
 #= \({1;34}define{} five({} | ){33}5{}\)\n
 #= \({1}list{} five nosuch\)\n
 #= \({1;34}twice{} \({1}cube{} five\)\)\n
