@@ -79,23 +79,27 @@ USA.
 (define (start-swank #!optional port version)
   (if (and (not (default-object? version)) (string? version))
       (set! slime-version version))
-  (let* ((file
-	  (and (not (default-object? port))
-	       (not (exact-nonnegative-integer? port))
-	       port))
-	 (number&socket
-	  (let loop ((number (if (and (not (default-object? port)) (not file))
-				 port
-				 4005)))
-	    (let ((open
-		   (lambda ()
-		     (open-tcp-server-socket number (host-address-loopback)))))
-	      (if (and file (< number 4100))
-		  (let ((socket (ignore-errors open)))
-		    (if (condition? socket)
-			(loop (+ number 1))
-			(cons number socket)))
-		  (cons number (open))))))
+  (let ((file (and (string? port) port)))
+    (serve-one-connection (cond (file #f)
+				((default-object? port) 4005)
+				(else port))
+			  file
+			  "Swank"
+			  " (M-x slime-connect in Emacs)"
+			  serve)))
+
+;;; One connection from an editor, for start-swank and start-slynk: on
+;;; 127.0.0.1, port NUMBER, or (if NUMBER is #f) the first free port from
+;;; 4005 to 4100.  The port's number is written in FILE if that is a
+;;; file name; the console is told ";NAME on 127.0.0.1 port N", with
+;;; HINT after it when there is no FILE.  SERVE is given the connection,
+;;; and the server's socket is closed after it.
+(define (serve-one-connection number file name hint serve)
+  (let* ((number&socket
+	  (if number
+	      (cons number
+		    (open-tcp-server-socket number (host-address-loopback)))
+	      (free-port 4005)))
 	 (number (car number&socket))
 	 (socket (cdr number&socket)))
     (dynamic-wind
@@ -107,14 +111,24 @@ USA.
 		  (write number p))))
 	  (let ((port (notification-output-port)))
 	    (fresh-line port)
-	    (write-string ";Swank on 127.0.0.1 port " port)
+	    (write-string ";" port)
+	    (write-string name port)
+	    (write-string " on 127.0.0.1 port " port)
 	    (write number port)
 	    (if (not file)
-		(write-string " (M-x slime-connect in Emacs)" port))
+		(write-string hint port))
 	    (newline port))
 	  (serve (tcp-server-binary-connection-accept socket #t #f)))
 	(lambda ()
 	  (close-tcp-server-socket socket)))))
+
+(define (free-port number)		;(NUMBER . SOCKET), from NUMBER to 4100
+  (let ((socket (ignore-errors
+		 (lambda ()
+		   (open-tcp-server-socket number (host-address-loopback))))))
+    (cond ((not (condition? socket)) (cons number socket))
+	  ((< number 4100) (free-port (+ number 1)))
+	  (else (error "No free port from 4005 to 4100.")))))
 
 (define (serve socket)
   (with-simple-restart 'disconnect "Close connection."

@@ -91,44 +91,16 @@
 ;;; (start-slynk FILE N): port N, written in FILE.  It serves one
 ;;; connection, then returns to the console's REPL.
 (define (start-slynk #!optional port number)
-  (let* ((file (and (not (default-object? port)) (string? port) port))
-	 (number
-	  (cond ((exact-nonnegative-integer? port) port)
-		((and (not (default-object? number))
-		      (exact-nonnegative-integer? number))
-		 number)
-		(else #f)))
-	 (number&socket
-	  (if number
-	      (cons number
-		    (open-tcp-server-socket number (host-address-loopback)))
-	      (slynk-free-port 4005)))
-	 (number (car number&socket))
-	 (socket (cdr number&socket)))
-    (dynamic-wind
-     (lambda () unspecific)
-     (lambda ()
-       (if file
-	   (call-with-output-file file
-	     (lambda (p) (write number p))))
-       (let ((port (notification-output-port)))
-	 (fresh-line port)
-	 (write-string ";Slynk on 127.0.0.1 port " port)
-	 (write number port)
-	 (if (not file)
-	     (write-string " (M-x sly-connect in Emacs)" port))
-	 (newline port))
-       (slynk-serve (tcp-server-binary-connection-accept socket #t #f)))
-     (lambda ()
-       (close-tcp-server-socket socket)))))
-
-(define (slynk-free-port number)
-  (let ((socket (ignore-errors
-		 (lambda ()
-		   (open-tcp-server-socket number (host-address-loopback))))))
-    (cond ((not (condition? socket)) (cons number socket))
-	  ((< number 4100) (slynk-free-port (+ number 1)))
-	  (else (error "No free port from 4005 to 4100.")))))
+  (serve-one-connection
+   (cond ((exact-nonnegative-integer? port) port)
+	 ((and (not (default-object? number))
+	       (exact-nonnegative-integer? number))
+	  number)
+	 (else #f))
+   (and (not (default-object? port)) (string? port) port)
+   "Slynk"
+   " (M-x sly-connect in Emacs)"
+   slynk-serve))
 
 (define (slynk-serve socket)
   (set! slynk-socket socket)
