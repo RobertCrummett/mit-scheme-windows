@@ -190,6 +190,8 @@ def environment(work):
     env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
     env['SICM_NO_X'] = '1'
     env['APPDATA' if os.name == 'nt' else 'HOME'] = work
+    if os.name == 'nt':
+        env['LOCALAPPDATA'] = work      # ide.scm's copies of the library's sources
     return env
 
 def wait_for_file(path, seconds=60):
@@ -268,6 +270,49 @@ def swank(program, work, mech):
         ret, ev = s.rex('(swank:interactive-eval "(twice 21)")')
         check(name + ' swank: loaded definition', '42' in str(ok_value(ret)), ret)
 
+    # M-., and who calls.
+    def definition(symbol):
+        ret, ev = s.rex('(swank:find-definitions-for-emacs %s)' % elisp(symbol))
+        found = ok_value(ret)
+        if not (isinstance(found, list) and found and head(found[0][1]) == ':location'):
+            return None, None, ret
+        location = found[0][1]          # (:location (:file F) (:line L C) nil)
+        file, line = location[1][1], location[2][1]
+        try:
+            text = open(file, encoding='utf-8').read().split('\n')[line - 1]
+        except (OSError, IndexError, TypeError):
+            text = None
+        return file, text, ret
+    file, text, ret = definition('twice')
+    check(name + ' swank: M-. to a loaded file',
+          file and os.path.samefile(file, source) and text.startswith('(define (twice'), ret)
+    check(name + ' swank: M-. gives the file name in its own case',
+          file and os.path.basename(file) == 'twice.scm'
+          and (os.name != 'nt' or file[1:3] == ':\\'), file)
+    defs = os.path.join(work, 'Defs.scm')
+    with open(defs, 'w') as f:
+        f.write(';; Buffer\n\n(define (tri x) (* 3 x))\n(define (quad x) (twice (twice x)))\n')
+    ret, ev = s.rex('(swank:compile-string-for-emacs "(define (tri x) (* 3 x))" "Defs.scm" '
+                    "'((:position 12) (:line 3 1)) %s nil)" % elisp(defs.replace(os.sep, '/')))
+    file, text, ret = definition('tri')
+    check(name + " swank: M-. to a definition from a buffer's C-c C-c",
+          file and os.path.basename(file) == 'Defs.scm' and text.startswith('(define (tri'), ret)
+    file, text, ret = definition('string-pad-left')
+    check(name + " swank: M-. into the runtime's sources",
+          file and text and text.startswith('(define string-pad-left')
+          and not os.access(file, os.W_OK), (ret, text))
+    if mech:
+        file, text, ret = definition('Lagrange-equations')
+        check(name + " swank: M-. into scmutils' sources",
+              file and text and 'Lagrange-equations' in text
+              and os.path.basename(file) == 'lagrangian.scm', (ret, text))
+    ret, ev = s.rex('(swank:find-definitions-for-emacs "no-such-name-anywhere")')
+    check(name + ' swank: M-. of an unknown name', ret == [Sym(':ok'), []], ret)
+    ret, ev = s.rex('(swank:xref (quote :calls) "twice")')
+    xrefs = ok_value(ret)
+    check(name + ' swank: who calls (xref :calls)',
+          isinstance(xrefs, list) and any(x[0] == '(define quad)' for x in xrefs), ret)
+
     # What SLIME shows about names.
     ret, ev = s.rex('(swank:simple-completions "string-pad" (quote nil))')
     check(name + ' swank: completions', 'string-pad-left' in str(ok_value(ret)), ret)
@@ -276,9 +321,10 @@ def swank(program, work, mech):
     check(name + ' swank: autodoc',
           '(string-pad-left string n' in str(ok_value(ret)), ret)
     ret, ev = s.rex('(swank:operator-arglist "sq" nil)')
-    check(name + ' swank: operator-arglist', '(x)' in str(ok_value(ret)), ret)
-    ret, ev = s.rex('(swank:describe-symbol "car")')
-    check(name + ' swank: describe-symbol', isinstance(ok_value(ret), str), ret)
+    check(name + ' swank: operator-arglist', ok_value(ret) == '(sq x)', ret)
+    ret, ev = s.rex('(swank:describe-symbol "string-pad-left")')
+    check(name + ' swank: describe-symbol, with where it is defined',
+          'defined in' in str(ok_value(ret)) and 'string.scm' in str(ok_value(ret)), ret)
     ret, ev = s.rex('(swank:apropos-list-for-emacs "string-pad" nil nil nil)')
     items = ok_value(ret)
     check(name + ' swank: apropos',
@@ -352,6 +398,10 @@ def swank(program, work, mech):
         check(name + ' swank: generic arithmetic', '(+ 1 a)' in str(ok_value(ret)), ret)
         ret, ev = s.rex('(swank:simple-completions "Lagrange-eq" (quote nil))')
         check(name + ' swank: scmutils completions', 'Lagrange-equations' in str(ok_value(ret)), ret)
+        ret, ev = s.rex("(swank:autodoc '(\"Lagrange-equations\" \"\" swank::%cursor-marker%) "
+                        ":print-right-margin 80)")
+        check(name + ' swank: scmutils autodoc, from its sources',
+              'Lagrange-equations Lagrangian' in str(ok_value(ret)), ret)
 
     if os.name != 'nt':
         # C-c C-c: SLIME (with :style nil) sends SIGINT.

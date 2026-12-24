@@ -361,6 +361,15 @@ USA.
 
 (define anonymous-package-prefix
   "environment-")
+
+;;; src/repl/ide.scm, loaded after the runtime: what the editors' servers
+;;; share (definitions, arglists, documentation).  (ide 'ide-NAME ...)
+;;; calls it, or is #f in a band without it.
+(define (ide name . arguments)
+  (and (environment-bound? system-global-environment name)
+       (let ((procedure (environment-lookup system-global-environment name)))
+	 (and (procedure? procedure)
+	      (apply procedure arguments)))))
 
 ;;;; Evaluation
 
@@ -449,8 +458,12 @@ USA.
 
 ;;; SLIME's compilation-result: (:compilation-result NOTES SUCCESSP
 ;;; SECONDS LOADP FASLFILE).  SLIME loads FASLFILE if LOADP.
+;;; X is (BUFFER POSITION FILENAME POLICY): the definitions of the
+;;; buffer's file are found by M-. from now on.
 (define (swank:compile-string-for-emacs socket string . x)
-  socket x
+  socket
+  (if (and (>= (length x) 3) (string? (caddr x)))
+      (ide 'ide-note-file! (caddr x)))
   (let ((sexps (snarf-string string)))
     (call-compiler
      (lambda ()
@@ -529,6 +542,10 @@ USA.
 	      (procedure-parameters symbol env)
 	      #f)))
     (string-append
+     (let ((documentation (ide 'ide-documentation symbol env)))
+       (if documentation
+	   (string-append documentation "\n")
+	   ""))
      (format #f "~a in package ~a~a of type ~a.~%~%"
 	     (symbol->string symbol)
 	     package
@@ -622,15 +639,18 @@ USA.
 
 (define (swank:operator-arglist socket name pstring)
   socket
-  (let ((v (ignore-errors
+  (let ((v (or (ignore-errors*
+		(lambda ()
+		  (ide 'ide-arglist (string->symbol name) (pstring->env pstring))))
+	       (ignore-errors
 	    (lambda ()
 	      (call-with-output-string
 		(lambda (port)
 		  (parameterize ((current-output-port port))
 		    (carefully-pa
 		     (eval (read-from-string name)
-			   (pstring->env pstring))))))))))
-    (if (condition? v) 'nil v)))
+			   (pstring->env pstring)))))))))))
+    (if (or (not v) (condition? v)) 'nil v)))
 
 (define (carefully-pa o)
   (cond ((arity-dispatched-procedure? o)
@@ -653,6 +673,10 @@ USA.
       (:coding-systems
        ("utf-8-unix" "iso-latin-1-unix")))))
 
+(define (ignore-errors* thunk)		;THUNK's value, or #f on an error
+  (let ((value (ignore-errors thunk)))
+    (and (not (condition? value)) value)))
+
 (define (swank:swank-require socket packages)
   socket
   packages
@@ -672,6 +696,11 @@ USA.
     (set! name value)))
 
 (define (procedure-parameters symbol env)
+  (let ((arglist (ide 'ide-arglist symbol env)))
+    (or (and arglist (ignore-errors* (lambda () (read-from-string arglist))))
+	(procedure-parameters-1 symbol env))))
+
+(define (procedure-parameters-1 symbol env)
   (let ((type (environment-reference-type env symbol)))
     (let ((ans (if (eq? type 'normal)
 		   (let ((binding (environment-lookup env symbol)))
@@ -741,10 +770,48 @@ USA.
   socket filename
   'nil)
 
-;; M-. is beyond my capabilities.
+;;; M-.: ((DSPEC LOCATION) ...), from ide.scm.  A definition in the
+;;; runtime's sources or scmutils' is in a read-only copy of its file.
 (define (swank:find-definitions-for-emacs socket name)
-  socket name
-  'nil)
+  socket
+  (map (lambda (location)
+	 (list (string-append "(define " name ")")
+	       (location->elisp location)))
+       (or (ide 'ide-definitions (string->symbol name) (buffer-env))
+	   '())))
+
+;;; (file line column), from 0, as SLIME's (:line LINE COLUMN), from 1
+;;; and 0; a column other than 0 is left to SLIME, which goes to the
+;;; line's first non-blank (it would count a tab as several columns).
+(define (location->elisp location)
+  `(:location (:file ,(car location))
+	      (:line ,(+ (cadr location) 1)
+		     ,@(if (= (caddr location) 0) '(0) '()))
+	      nil))
+
+;;; Who calls and who refers to a name (C-c C-w c, C-c C-w r), found in
+;;; the text of the files loaded and the library's sources.
+(define (swank:xref socket type name)
+  socket
+  (let ((calls? (case type ((:calls) #t) ((:references) #f) (else 'none))))
+    (if (eq? calls? 'none)
+	':not-implemented
+	(map (lambda (reference)
+	       (list (if (cadddr reference)
+			 (string-append "(define "
+					(symbol->string (cadddr reference))
+					")")
+			 "top level")
+		     (location->elisp reference)))
+	     (or (ide 'ide-references (string->symbol name) (buffer-env) calls?)
+		 '())))))
+
+(define (swank:xrefs socket types name)
+  (filter-map (lambda (type)
+		(let ((xrefs (swank:xref socket type name)))
+		  (and (pair? xrefs)
+		       (cons type xrefs))))
+	      types))
 
 #|
 ;;; List of names obtained by grepping through "slime.el" and
