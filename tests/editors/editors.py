@@ -440,8 +440,7 @@ def emacs(program, work, mech):
         check('%s %s: starts' % (name, option), status == 0 and 'unknown option' not in out,
               (status, out[-300:]))
     check(name + ' --emacs: prompt', '\x1bp1 [Evaluator]\x1b' in out, out[-400:])
-    check(name + ' --emacs: value',
-          ('#| 3 |#' if mech else '\x1bv3\x1b') in out, out[-400:])
+    check(name + ' --emacs: value', '\x1bv3\x1b' in out, out[-400:])
     check(name + ' --emacs: error level', '\x1bz' in out and '\x1bp2 [Evaluator]\x1b' in out, out[-400:])
     check(name + ' --emacs: no terminal escapes', '\x1b[' not in out, out[-400:])
 
@@ -455,7 +454,7 @@ def pipes(program, work, mech):
         status, out = run([program], work, '(+ 1 2)\n(car 1)\n(restart 1)\n(exit)\n', env)
         what = '%s pipes (TERM=%s)' % (name, term or '')
         check(what + ': prompts', '\n1 ]=> ' in out and '\n2 error> ' in out, out[-300:])
-        check(what + ': value', ('#| 3 |#' if mech else ';Value: 3') in out, out[-300:])
+        check(what + ': value', ';Value: 3' in out, out[-300:])
         check(what + ': no escapes', '\x1b' not in out, out[-300:])
     # Geiser's version query.
     status, out = run([program, '--quiet', '--no-init-file', '--eval',

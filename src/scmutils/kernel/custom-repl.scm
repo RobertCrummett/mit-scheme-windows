@@ -14,8 +14,10 @@ a value can be shown laid out as mathematics
 (scmutils/math-display?), and ";No return value." and the comment
 brackets around a value are notes (with-note-style), grey at the line
 editor; ";No return value." starts on a fresh line, not after an empty
-one; and the debugger shows scmutils' objects as the REPL writes them,
-but without simplifying them (scmutils/debugger-form).
+one; the debugger shows scmutils' objects as the REPL writes them,
+but without simplifying them (scmutils/debugger-form); and where the
+console is not a terminal, a simplified value is written by MIT's own
+printer, ";Value: (* 2 x)".
 
 MIT scmutils is free software; you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -52,9 +54,43 @@ USA.
 	  (->environment '(runtime rep))))
 
 ;;; Windows port: nothing in batch mode (--quiet), as MIT's own printer.
+;;; Where the console is not a terminal (a pipe or a file: Neovim's
+;;; Conjure, Emacs's cmuscheme and Geiser, xscheme.el), values are
+;;; simplified as here but written by MIT's own printer, ";Value: (* 2 x)"
+;;; on one line, which is what editors look for.
 (define (scmutils/repl-write objects s-expression repl)
-  (if (not (nearest-cmdl/batch-mode?))
-      (scmutils/repl-write-values objects repl)))
+  (cond ((nearest-cmdl/batch-mode?) unspecific)
+	((scmutils/plain-values? (cmdl/port repl))
+	 (saved-repl-write (map scmutils/plain-value objects) s-expression repl))
+	(else (scmutils/repl-write-values objects repl))))
+
+(define (scmutils/plain-values? port)
+  (and (console-i/o-port? port)
+       (let ((channel (port/operation port 'output-channel)))
+	 (and channel
+	      (not (channel-type=terminal? (channel port)))))))
+
+;;; What the REPL simplifies to show OBJECT, or #f if OBJECT is written as
+;;; it is.
+(define (scmutils/to-simplify object)
+  (cond ((unsimplifiable? object) #f)
+	((or (symbol? object)
+	     (list? object)
+	     (vector? object)
+	     (procedure? object))
+	 object)
+	((record? object)
+	 `(*record*
+	   ,(record-type-name (record-type-descriptor object))
+	   ,@(pp-description object)))
+	(else #f)))
+
+(define (scmutils/plain-value object)
+  (let ((form (scmutils/to-simplify object)))
+    (if form
+	(begin (prepare-for-printing form simplify)
+	       (*last-expression-printed*))
+	object)))
 
 (define (scmutils/repl-write-values objects repl)
   (let* ((port (cmdl/port repl))
@@ -83,23 +119,13 @@ USA.
       (newline port)
       (maybe-message object))
     (define (doit object)
-      (cond ((unsimplifiable? object)
-             (if (undefined-value? object)
-                 (begin (fresh-line port)
-                        (note ";No return value.")
-                        (maybe-message object))
-                 (print-unsimplifiable object)))
-            ((or (symbol? object)
-                 (list? object)
-                 (vector? object)
-                 (procedure? object))
-             (simplifiable object))
-            ((record? object)
-             (simplifiable
-              `(*record*
-                ,(record-type-name (record-type-descriptor object))
-                ,@(pp-description object))))
-            (else (print-unsimplifiable object))))
+      (let ((form (scmutils/to-simplify object)))
+	(cond (form (simplifiable form))
+	      ((undefined-value? object)
+	       (fresh-line port)
+	       (note ";No return value.")
+	       (maybe-message object))
+	      (else (print-unsimplifiable object)))))
     (if (null? objects)
         (begin (fresh-line port)
                (note ";No return value.")
