@@ -1457,19 +1457,30 @@ USA.
 ;;;; Append
 
 (define (string-append . strings)
-  (%string-concatenate strings 'string-append)
-  (string-concatenate strings))
+  (%string-concatenate strings 'string-append))
 
 (define (string-concatenate strings)
   (%string-concatenate strings 'string-concatenate))
 
+;;; The result is allocated once, at its length and width, as substring
+;;; allocates, and the strings copied into it.
 (define (%string-concatenate strings caller)
-  (let ((builder (string-builder)))
-    (for-each (lambda (string)
-		(guarantee string? string caller)
-		(builder string))
-	      strings)
-    (builder 'immutable)))
+  (let loop ((strings* strings) (n 0) (max-cp 0))
+    (if (pair? strings*)
+	(let ((string (car strings*)))
+	  (guarantee string? string caller)
+	  (loop (cdr strings*)
+		(fix:+ n (string-length string))
+		(fix:max max-cp (unpack-slice string %general-max-cp))))
+	(let ((result (immutable-ustring-allocate n max-cp)))
+	  (let copy ((strings* strings) (at 0))
+	    (if (pair? strings*)
+		(copy (cdr strings*)
+		      (unpack-slice (car strings*)
+			(lambda (string start end)
+			  (%general-copy! result at string start end)
+			  (fix:+ at (fix:- end start)))))
+		result))))))
 
 (define (string . objects)
   (string* objects))
