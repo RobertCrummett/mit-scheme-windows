@@ -1,0 +1,22 @@
+# Settings changed at the prompt, for the session.
+wait ]=>
+send (line-editor 'style 'procedure '(underline))\r
+wait ]=>
+send (car '(1 2))\r
+wait ;Value
+send (line-editor 'styles)\r
+wait time
+send (line-editor 'nosuch 1)\r
+wait nosuch
+send (line-editor 'style 'procedure '(purplish))\r
+wait purplish
+send (line-editor 'colors #f)\r
+wait ]=>
+send (cdr '(1 2))\r
+wait ;Value
+send (exit)\r
+#= \({4}car({} | ){36}'
+#= \n{4}procedure({})? +({})?\(underline\)\n
+#= ;Not a setting of the line editor \(styles, style,
+#= Unknown style word: purplish
+#= 1 \]=> \(cdr '\(1 2\)\)\n

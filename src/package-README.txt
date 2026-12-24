@@ -101,6 +101,17 @@ which is read again whenever it changes; for example:
   (style 'procedure '(bright-cyan)) ; procedures' names, instead of bold
   (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
 
+The same can be tried at the prompt, for the session, with line-editor
+and the setting's name; (line-editor 'styles) shows every style in its
+colours:
+
+  (line-editor 'style 'procedure '(bright-cyan))
+  (line-editor 'unicode-math #f)
+
+A style's words are colours (black red green yellow blue magenta cyan
+white, also as bright-red, on-red, on-bright-red) and bold, dim, italic,
+underline and reverse.
+
 (line-editor #f) turns the editor off for the session, and setting the
 environment variable MITSCHEME_PLAIN_REPL=1 leaves it off altogether.
 Nothing is edited when input or output is not a console (a pipe, a

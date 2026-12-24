@@ -43,7 +43,9 @@
 ;;; History is kept in the file named by MITSCHEME_REPL_HISTORY (default
 ;;; repl-history in that folder).  MITSCHEME_PLAIN_REPL=1 leaves the REPL
 ;;; alone.
-;;; (line-editor #f) turns it off for the session, (line-editor #t) on.
+;;; (line-editor #f) turns it off for the session, (line-editor #t) on;
+;;; (line-editor 'style 'procedure '(cyan)) changes a setting for the
+;;; session, and (line-editor 'styles) shows the styles.
 
 (declare (usual-integrations))
 
@@ -133,8 +135,12 @@
 	(set! pending-forms '()))))
 
 (environment-define system-global-environment 'line-editor
-  (lambda (on?)
-    (if on? (line-editor:install!) (begin (line-editor:uninstall!) #f))))
+  (lambda (what . arguments)
+    (cond ((eq? what #t) (line-editor:install!))
+	  ((not what) (line-editor:uninstall!) #f)
+	  ((not editor-port-type) (error "The line editor is off."))
+	  ((eq? what 'styles) (show-styles the-console-port))
+	  (else (change-setting! what arguments)))))
 
 ;;; (clear) clears the screen and prints nothing: no ";No return value."
 ;;; (or ";Unspecified return value") for it, and no blank line above the
@@ -551,6 +557,44 @@
   (or (env-value "MITSCHEME_REPL_SETTINGS")
       (user-data-file "repl-settings.scm")))
 
+(define settings (default-settings))	;those last applied
+
+;; Do for this session what (NAME ARGUMENT ...) does in the settings file.
+(define (change-setting! name arguments)
+  (if (not (memq name setting-names))
+      (error (string-append "Not a setting of the line editor ("
+			    (decorated-string-append "" ", " ""
+			      (map symbol->string (cons 'styles setting-names)))
+			    "):")
+	     name))
+  (let ((s (alist-copy settings)))
+    (apply (environment-lookup (settings-environment s) name) arguments)
+    (use-settings! s)))
+
+(define setting-names
+  '(style colors keywords indent-body error-levels math-display unicode-math
+    history-size show-time float-digits))
+
+(define (use-settings! s)
+  (set! settings s)
+  (apply-settings! s))
+
+;; Each style's name, in that style, and its words.
+(define (show-styles port)
+  (fresh-line port)
+  (for-each
+   (lambda (entry)
+     (let ((name (car entry)))
+       (write-style port name)
+       (write-string (symbol->string name) port)
+       (write-style port #f)
+       (write-string (make-string (- 14 (string-length (symbol->string name)))
+				  #\space)
+		     port)
+       (write (cdr (assq name (cdr (assq 'styles settings)))) port)
+       (newline port)))
+   default-styles))
+
 (define settings-read-from #f)		;(pathname modification-time . length)
 
 ;; Read the settings file if it is new or has changed since it was last
@@ -571,7 +615,7 @@
 	  (let ((problem (and (cdr stamp) (read-settings! pathname s))))
 	    (if problem
 		(begin
-		  (apply-settings! (default-settings))
+		  (use-settings! (default-settings))
 		  (fresh-line port)
 		  (write-string ";" port)
 		  (write-string (file-namestring pathname) port)
@@ -579,7 +623,7 @@
 		  (write-string problem port)
 		  (write-string " -- using the default settings." port)
 		  (newline port))
-		(apply-settings! s)))))))
+		(use-settings! s)))))))
 
 (define (read-settings! pathname s)	;#f, or what went wrong
   (call-with-current-continuation
