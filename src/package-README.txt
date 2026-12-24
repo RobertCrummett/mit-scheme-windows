@@ -91,7 +91,8 @@ Scheme's own words (the banner, ";Value:", ";No return value.",
 After an error the same prompt comes back, as in Python; for MIT
 Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
 in the settings file below.  A misspelt name gets a suggestion
-(";Did you mean square?").
+(";Did you mean square?"), and an error in code loaded from a file the
+line it happened at (";at lag.scm:3").
 
 With error levels on, (debug) after an error starts the debugger at the
 "3 debug>" prompt (grey: each key is a command).  u and d go up and down

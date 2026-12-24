@@ -564,6 +564,20 @@ USA.
 			      (param:printer-list-breadth-limit 100)
 			      (param:printer-string-length-limit 500))
 		 (condition/report-string condition)))))
+     ;; Windows port: ";at lag.scm:6" for an error in code loaded from a
+     ;; file, where the innermost frame that has a location is.
+     (and (not message)
+	  condition
+	  (condition/error? condition)
+	  (let ((line (condition-source-line condition)))
+	    (and line
+		 (cmdl-message/active
+		  (lambda (port)
+		    (fresh-line port)
+		    (with-note-style port
+		      (lambda ()
+			(write-string ";at " port)
+			(write-string line port))))))))
      ;; ";Did you mean fop?" after ";Unbound variable: foo"
      (and (not message)
 	  condition

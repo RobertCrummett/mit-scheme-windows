@@ -112,11 +112,12 @@ message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"af
 # What the line editor colours names as
 message_check(mit-scheme "names.scm plain" - 0 "names ok")
 message_check(mechanics "names.scm mechanics" - 0 "names ok")
-# The debugger, plain: upstream's text and the line of the code loaded
+# An error in code loaded from a file, and the debugger, plain: upstream's
+# text and the lines of the code loaded
 file(COPY "${SOURCE}/../repl/srcpos.scm" DESTINATION "${WORK}")
 message_check(mit-scheme "--no-init-file"
-  "(load \"srcpos.scm\")\n((L-free-rectangular 3) (vector 1))\n(debug)\nu\nl\nq\n" 14
-  ".*\n3 debug> u\nSubproblem level: 1\nExpression \\(from stack\\):\n    \\(let \\(\\(vx \\(velocities local 0\\)\\) \\(vy <!>\\)\\)\n      \\(\\* 1/2 m \\(\\+ \\(square vx\\) \\(square vy\\)\\)\\)\\)\n subproblem being executed \\(marked by <!>\\):\n    \\(velocities local 1\\)\n at srcpos\\.scm:7\nEnvironment created by a LAMBDA special form\n\n applied to: \\(#\\(1\\)\\)\n.*\n3 debug> l\n\\(let [^\n]*\n  [^\n]*\n at srcpos\\.scm:6\n.*")
+  "(load \"srcpos.scm\")\n((L-free-rectangular 3) (vector 1))\n(debug)\nu\nl\nq\n(car 5)\n" 14
+  ".*\n;The object 1, passed as the second argument to vector-ref, is not in the correct range\\.\n;at srcpos\\.scm:3\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 2 options\\.\n.*\n3 debug> u\nSubproblem level: 1\nExpression \\(from stack\\):\n    \\(let \\(\\(vx \\(velocities local 0\\)\\) \\(vy <!>\\)\\)\n      \\(\\* 1/2 m \\(\\+ \\(square vx\\) \\(square vy\\)\\)\\)\\)\n subproblem being executed \\(marked by <!>\\):\n    \\(velocities local 1\\)\n at srcpos\\.scm:7\nEnvironment created by a LAMBDA special form\n\n applied to: \\(#\\(1\\)\\)\n.*\n3 debug> l\n\\(let [^\n]*\n  [^\n]*\n at srcpos\\.scm:6\n.*\n;The object 5, passed as the first argument to car, is not the correct type\\.\n;Use \\(restart 1\\) .*")
 # The REPL
 message_check(mit-scheme "--no-init-file" "(fold-lft + 0 '(1 2))\n(help)\n" 14
   ".*\n;Unbound variable: fold-lft\n;Did you mean fold-left\\?\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 3 options\\.\n.*\n\\(pp x\\) .*\nEnd of input stream reached\\.\n[^\n]+\n")

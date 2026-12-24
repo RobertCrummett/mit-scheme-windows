@@ -129,8 +129,12 @@ Things that are not obvious:
   scode again; they are kept in weak lists per file, since a table keyed
   by address is hashed again after every GC. source-location (dbgutl.scm)
   looks them up for procedures, scode and frames, and the debugger shows
-  ` at file.scm:12`. Code typed at the REPL has none, nor .bin and .com
-  files (sf and the compiler are MIT's, compiled).
+  ` at file.scm:12`. After an error's report, rep.scm's make-repl-message
+  writes `;at file.scm:3`: condition-source-line, the innermost of the
+  first 100 interpreted subproblems with a location (its reductions too,
+  so an error in a primitive names the line that called it). Code typed
+  at the REPL has none, nor .bin and .com files (sf and the compiler are
+  MIT's, compiled).
 - **Styles from the runtime**: the runtime's own words go through
   `with-note-style`, and the debugger's text through `write-styled` and
   `call-with-styled-output` (usrint.scm), which a port without the

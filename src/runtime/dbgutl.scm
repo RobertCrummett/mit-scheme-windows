@@ -263,8 +263,8 @@ USA.
 	 position)))
 
 ;;; For the debugger, on a line of its own, " at FILE:LINE": where
-;;; SUBEXPRESSION, else EXPRESSION, came from, FILE from the working
-;;; directory and LINE from 1.  Nothing if neither has a location.
+;;; SUBEXPRESSION, else EXPRESSION, came from.  Nothing if neither has a
+;;; location.
 (define (show-source-location expression subexpression port)
   (let ((position
 	 (without-errors
@@ -273,8 +273,48 @@ USA.
     (if position
 	(begin
 	  (newline port)
-	  (note port
-		" at "
-		(enough-namestring (vector-ref position 0))
-		":"
-		(+ (vector-ref position 1) 1))))))
+	  (note port " at " (source-line-string position))))))
+
+;;; "FILE:LINE", FILE from the working directory and LINE from 1.
+(define (source-line-string position)
+  (string-append (enough-namestring (vector-ref position 0))
+		 ":"
+		 (number->string (+ (vector-ref position 1) 1))))
+
+;;; For the REPL's ";at FILE:LINE" after an error's report: "FILE:LINE"
+;;; of the innermost subproblem of CONDITION's stack whose code has a
+;;; location, looking at the first 100 and no further than the REPL
+;;; evaluation the error came from (an error REPL runs on top of the
+;;; frames of the error before); or #f.  A subproblem's location
+;;; is its subexpression's, its expression's, or else the latest of its
+;;; reductions' that has one, as when it is a primitive's call that the
+;;; debugger made again: so an error in a primitive names the line that
+;;; called it.  Compiled code has no locations, and its frames are not
+;;; looked at, so as not to read their debugging information.
+(define (condition-source-line condition)
+  (let ((position
+	 (without-errors
+	  (lambda ()
+	    (let ((continuation (condition/continuation condition)))
+	      (and continuation
+		   (let loop
+		       ((frame (continuation/first-subproblem continuation))
+			(n 0))
+		     (cond ((or (not frame) (>= n 100))
+			    #f)
+			   ((stack-frame/repl-eval-boundary? frame)
+			    (and (= n 0)
+				 (loop (stack-frame/next-subproblem frame) 1)))
+			   (else
+			    (or (frame-source-position frame)
+				(loop (stack-frame/next-subproblem frame)
+				      (+ n 1))))))))))))
+    (and position
+	 (source-line-string position))))
+
+(define (frame-source-position frame)
+  (and (not (stack-frame/compiled-code? frame))
+       (or (object-source-position frame)
+	   (any (lambda (reduction)
+		  (scode-position (car reduction)))
+		(stack-frame/reductions frame)))))

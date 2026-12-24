@@ -2170,6 +2170,8 @@ USA.
   (parent (runtime debugger-command-loop))
   (export ()
 	  source-location)
+  (export (runtime rep)
+	  condition-source-line)
   (export (runtime debugger-command-loop)
 	  debug/read-eval-print-1
 	  debugger-failure
