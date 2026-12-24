@@ -18,6 +18,9 @@
 ;;; Then the language server (--lsp), lsp.scm with ide-check.scm, which
 ;;; reads and checks a file without running it, in an environment
 ;;; extending the editor's, whose scanner and indentation it uses.
+;;; Then SLY's server, slynk.scm, in an environment extending swank.scm's
+;;; package, whose messages, debugger and inspector it uses; start-slynk
+;;; is added globally.
 
 (let ((env (extend-top-level-environment
 	    (->environment '(runtime emacs-interface)))))
@@ -67,3 +70,10 @@
   (environment-define (->environment '(runtime emacs-interface))
 		      'lsp-serve
 		      (environment-lookup env 'lsp-serve)))
+
+(let ((env (extend-top-level-environment (->environment '(runtime swank)))))
+  (parameterize ((param:suppress-loading-message? #t))
+    (load (merge-pathnames "slynk" (directory-pathname (current-load-pathname)))
+	  env))
+  (environment-define system-global-environment 'start-slynk
+		      (environment-lookup env 'start-slynk)))

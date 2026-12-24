@@ -2,7 +2,8 @@
 ;;; runtime with the compiler, sf, the load options that need no files
 ;;; at run time, the REPL line editor (src/repl, copied to ../repl; it
 ;;; switches itself on when Scheme starts on a terminal), what the
-;;; editors' servers ask (ide.scm) and the language server (lsp.scm).
+;;; editors' servers ask (ide.scm), the language server (lsp.scm) and SLY's
+;;; server (slynk.scm).
 (load-option 'compiler)
 (load-option 'sf)
 (for-each load-option
@@ -16,6 +17,7 @@
 (cf "../repl/ide")
 (cf "../repl/ide-check")
 (cf "../repl/lsp")
+(cf "../repl/slynk")
 (load "../repl/install")
 ;;; runtime-sources.fasl, in which ide.scm finds the runtime's definitions:
 ;;; ((file-name . text) ...) for the runtime's source files.

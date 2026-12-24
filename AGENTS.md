@@ -46,8 +46,9 @@ Things that are not obvious:
   its own from a pipe is an interrupt, as at the console (ntconsole.c):
   Conjure's SIGINT would end the process. conjure.py and geiser.py talk
   as Conjure and geiser-mit do.
-  src/runtime/slynk.scm is SLY's server, in swank.scm's package (it uses
-  its packets, debugger state and inspector), with its own loop: one
+  src/repl/slynk.scm is SLY's server, in an environment extending
+  swank.scm's package (it uses its packets, debugger state and
+  inspector; install.scm loads it), with its own loop: one
   thread, and a 200 ms timer while code runs, for output and C-c C-c;
   tests/editors/sly.py is a SLY stand-in. Both are the same in the macOS
   port, but for the end of each.

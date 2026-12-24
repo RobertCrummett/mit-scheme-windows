@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What SLY gets from MIT Scheme's slynk (src/runtime/slynk.scm), checked
+"""What SLY gets from MIT Scheme's slynk (src/repl/slynk.scm), checked
 without Emacs: a client that sends what SLY 1.0.43 sends, as M-x sly
 does when it starts the program with (start-slynk PORT-FILE), and reads
 the replies as Emacs does (editors.py's reader: conses, symbols, numbers

@@ -6537,10 +6537,9 @@ USA.
 	    win32-graphics-device-type))))
 
 (define-package (runtime swank)
-  (files "swank" "slynk")
+  (files "swank")
   (parent (runtime))
   (export ()
-	  start-slynk
 	  start-swank))
 
 (define-package (runtime stack-sampler)

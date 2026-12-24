@@ -1,27 +1,5 @@
-#| -*-Scheme-*-
-
-This file is part of MIT/GNU Scheme.
-
-MIT/GNU Scheme is free software; you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation; either version 2 of the License, or (at
-your option) any later version.
-
-MIT/GNU Scheme is distributed in the hope that it will be useful, but
-WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with MIT/GNU Scheme; if not, write to the Free Software
-Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301,
-USA.
-
-|#
-
 ;;;; SLY's server (slynk) for MIT/GNU Scheme
-;;; package: (runtime swank)
-
+;;;
 ;;; SLY is SLIME's successor, for Emacs.  (start-slynk) listens on
 ;;; 127.0.0.1, on the first free port from 4005, for M-x sly-connect;
 ;;; (start-slynk 4010) on port 4010.  Given a file name, as by SLY's
@@ -35,8 +13,9 @@ USA.
 	(mit-scheme ("mit-scheme") :init sly-mit-scheme-init)))
 (add-hook 'scheme-mode-hook 'sly-editing-mode)
 |#
-;;; The messages are SWANK's, read and written by swank.scm, whose
-;;; debugger state, inspector and frame code this uses too.  What SLY
+;;; install.scm loads this into an environment extending swank.scm's
+;;; package: the messages are SWANK's, read and written by swank.scm,
+;;; whose debugger state, inspector and frame code this uses too.  What SLY
 ;;; asks, by name (slynk:autodoc, slynk-mrepl:create-mrepl, ...), is
 ;;; answered by the procedure of that name below; a name that has none
 ;;; (stickers, the trace dialog, the profiler, stepping) is answered with
@@ -84,16 +63,16 @@ USA.
 (define slynk-input "")			;input from Emacs not yet read
 (define slynk-input-index 0)
 
-(define-deferred slynk-level		;the debugger's level, 0 outside it
+(define slynk-level		;the debugger's level, 0 outside it
   (make-unsettable-parameter 0))
 
-(define-deferred slynk-repl		;the mrepl whose evaluation is running
+(define slynk-repl		;the mrepl whose evaluation is running
   (make-unsettable-parameter #f))
 
-(define-deferred slynk-condition-cell	;where the request's error is kept
+(define slynk-condition-cell	;where the request's error is kept
   (make-unsettable-parameter #f))
 
-(define-deferred slynk-waiting?		;waiting for input from Emacs
+(define slynk-waiting?		;waiting for input from Emacs
   (make-unsettable-parameter #f))
 
 ;;; SLY asks to go on when this differs from its own version (sly.el's
@@ -451,7 +430,7 @@ USA.
 
 ;;;; Output and input
 
-(define-deferred slynk-output-port
+(define slynk-output-port
   (make-textual-port
    (make-textual-port-type
     `((write-char
@@ -498,7 +477,7 @@ USA.
 		     (write-string text slynk-console)
 		     (flush-output slynk-console)))))))))
 
-(define-deferred slynk-input-port
+(define slynk-input-port
   (make-textual-port
    (make-textual-port-type
     `((read-char ,(lambda (port) port (slynk-read-char #t)))
@@ -601,8 +580,8 @@ USA.
 
 ;;; The REPL writes no values in batch mode (--quiet): not so here.
 (define (slynk-without-batch-mode thunk)
-  (let ((batch-mode? (ucode-primitive batch-mode? 0))
-	(set-batch-mode! (ucode-primitive set-batch-mode! 1)))
+  (let ((batch-mode? (make-primitive-procedure 'batch-mode? 0))
+	(set-batch-mode! (make-primitive-procedure 'set-batch-mode! 1)))
     (if (and (implemented-primitive-procedure? batch-mode?)
 	     (implemented-primitive-procedure? set-batch-mode!)
 	     (batch-mode?))
@@ -1451,10 +1430,10 @@ USA.
 	  (else (error "No free port from 4005 to 4100.")))))
 
 (define (slynk-pid)
-  ((ucode-primitive current-pid 0)))
+  ((make-primitive-procedure 'current-pid 0)))
 
 (define (slynk-program)			;the executable's file name
-  ((ucode-primitive scheme-program-name 0)))
+  ((make-primitive-procedure 'scheme-program-name 0)))
 
 (define (slynk-machine-instance)
   (machine-name))
