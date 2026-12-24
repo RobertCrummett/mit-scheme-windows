@@ -20,7 +20,7 @@ send (exit)\r
 #= \n{90}  Release 12\.1 [^\n]*ScmUtils\n
 #= \nplain-out\n
 #= \n{90};No return value\.\n
-#= \n{90};Loading "l\.scm"\.\.\. done\n
+#= \n{90};Loading({} {90}| )"l\.scm"\.\.\. done\n
 #= \n{90};Did you mean square\?\n
 #= \n{90}[A-Z.][^{}\n]+$
 #> 1 ]=> (display "plain-out")

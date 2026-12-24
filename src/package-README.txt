@@ -76,9 +76,14 @@ In a console, the REPL has a line editor:
 
 Several expressions entered at once run in turn and print only the
 last one's value, as in a body; an error stops the rest.
-Input, values and errors are coloured, and Scheme's own words (the
-banner, ";Value:", ";No return value.", ";Loading ... done", the
-goodbye) are grey (NO_COLOR=1 turns colours off).
+Input, values and errors are coloured.  In the input a name shows what it
+is, where it is defined and where it is used: special forms and macros are
+blue, procedures bold, quoted names cyan, variables and names that are not
+defined plain (so a procedure that stays plain is missing or misspelt).
+This follows your definitions, lets and macros as you type: in
+(define (twice f) (f (f 1))) f is bold, since it is called.
+Scheme's own words (the banner, ";Value:", ";No return value.",
+";Loading ... done", the goodbye) are grey (NO_COLOR=1 turns colours off).
 After an error the same prompt comes back, as in Python; for MIT
 Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
 in the settings file below.  A misspelt name gets a suggestion
@@ -93,6 +98,7 @@ which is read again whenever it changes; for example:
   (float-digits 6)     ; values like 3.14159 instead of 3.141592653589793
   (math-display #t)    ; in mechanics, values laid out as mathematics
   (unicode-math #f)    ; mathematics in ASCII: phi, not the Greek letter
+  (style 'procedure '(bright-cyan)) ; procedures' names, instead of bold
   (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
 
 (line-editor #f) turns the editor off for the session, and setting the

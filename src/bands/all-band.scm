@@ -8,5 +8,6 @@
 	  '(format subprocess synchronous-subprocess regular-expression
 	    mime-codec ordered-vector stepper arithmetic-interface cref))
 (cf "../repl/line-edit")
+(cf "../repl/names")
 (load "../repl/install")
 (disk-save "all.com")

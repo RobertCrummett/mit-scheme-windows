@@ -13,7 +13,8 @@ Expected `check`: MSVC 94 of 96 files, MinGW 92 (see EXPECTED_FAILURES in
 CMakeLists.txt). Logs of every Scheme step: build\<toolchain>\logs.
 
 Layout: `src/microcode/` (C), `src/runtime/` (Scheme runtime),
-`src/repl/` (line editor), `src/scmutils/` (vendored; `windows.scm` is
+`src/repl/` (line editor: `line-edit.scm`; `names.scm` finds what each
+name is), `src/scmutils/` (vendored; `windows.scm` is
 ours), `src/bands/` (the Scheme steps that make the bands), `cmake/`
 (the build's CMake scripts), `tests/`, `tools/`. Output: `build\<tc>\bin\mit-scheme.exe` and
 `mechanics.exe`; `build\<tc>\lib` is the library that is built into the
@@ -71,6 +72,12 @@ Things that are not obvious:
   compiler cannot see; a MinGW build with `-flto -Werror=lto-type-mismatch`
   finds them.
 - **The C stack is 1 MB**: C must not recurse down a list.
+- **Colours of names** (src/repl/names.scm) come from an analysis of the
+  text at every key: it must never fail, take long, or run the user's code
+  (only syntax-rules macros and the system's are expanded). It reaches into
+  the syntaxer's packages. mechanics-band.scm has it learn from scmutils'
+  sources which procedures return procedures (a few seconds of the build).
+  tests\smoke\names.scm holds the cases, marked `{p:car}`.
 - **Unicode mathematics** (display/exdisplay.scm) is drawn on a console;
   files and pipes get upstream's ASCII. That file is compiled with the
   reader folding case, so names with capitals are written as strings.

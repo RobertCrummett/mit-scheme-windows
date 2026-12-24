@@ -382,7 +382,8 @@
 (define default-styles
   '((prompt bold magenta)
     (keyword bold blue)
-    (definition bold)
+    (procedure bold)			;a procedure's name, defined or used
+    (definition)			;a name in a define, if set
     (string green)
     (number yellow)
     (quoted cyan)
@@ -592,18 +593,8 @@
 
 ;;;; Syntax colouring
 
-(define special-forms
-  '("define" "define-syntax" "define-record-type" "define-integrable"
-    "define-structure" "define-values" "lambda" "named-lambda" "let" "let*"
-    "letrec" "letrec*" "let-values" "let*-values" "let-syntax"
-    "letrec-syntax" "fluid-let" "parameterize" "if" "cond" "case" "and" "or"
-    "when" "unless" "do" "begin" "set!" "quote" "quasiquote" "unquote"
-    "unquote-splicing" "delay" "delay-force" "cons-stream" "else" "guard"
-    "case-lambda" "receive" "syntax-rules" "the-environment"))
-
-(define (keyword? token)
-  (or (member token special-forms)
-      (member token extra-keywords)))
+;;; What the names are is found by names.scm, which install.scm loads into
+;;; this environment too; here are the pieces of text it reads.
 
 (define (char-at text i)		;#f past the end
   (and (< i (string-length text)) (string-ref text i)))
@@ -647,68 +638,26 @@
       (member token '("#t" "#f" "#true" "#false"))
       (string-prefix? "#!" token)))
 
+(define styled-text #f)			;the last text coloured, its
+(define styled-environment #f)		;environment, and its styles
+(define styled-styles #f)
+
 ;; A vector giving each character of TEXT the name of its style, or #f.
-(define (syntax-styles text)
-  (let* ((n (string-length text))
-	 (styles (make-vector n #f)))
-    (define (paint! from to style)
-      (do ((i from (+ i 1))) ((>= i to)) (vector-set! styles i style)))
-    ;; HEAD?: the next token is the first in a list.  DEF?: the next
-    ;; symbol is the name that a define form defines.
-    (let loop ((i 0) (head? #f) (def? #f))
-      (if (< i n)
-	  (let ((c (string-ref text i))
-		(next (char-at text (+ i 1))))
-	    (cond ((char-whitespace? c) (loop (+ i 1) head? def?))
-		  ((open-paren? c) (loop (+ i 1) #t def?))
-		  ((close-paren? c) (loop (+ i 1) #f #f))
-		  ((char=? c #\;)
-		   (let ((e (line-end text i)))
-		     (paint! i e 'comment)
-		     (loop e head? def?)))
-		  ((char=? c #\")
-		   (let ((e (string-literal-end text (+ i 1))))
-		     (paint! i e 'string)
-		     (loop e #f #f)))
-		  ((and (char=? c #\#) (eqv? next #\|))
-		   (let ((e (block-comment-end text (+ i 2))))
-		     (paint! i e 'comment)
-		     (loop e head? def?)))
-		  ((and (char=? c #\#) (eqv? next #\;))
-		   (paint! i (+ i 2) 'comment)
-		   (loop (+ i 2) head? def?))
-		  ((and (char=? c #\#) (eqv? next #\\)) ;#\a #\space #\(
-		   (let ((e (if (< (+ i 3) n) (token-end text (+ i 3)) n)))
-		     (paint! i e 'number)
-		     (loop e #f #f)))
-		  ((char=? c #\|)		;|a symbol|
-		   (loop (let ((e (string-search-forward "|" text (+ i 1))))
-			   (if e (+ e 1) n))
-			 #f #f))
-		  ((memv c '(#\' #\` #\,))
-		   (let* ((j (if (and (char=? c #\,) (eqv? next #\@)) (+ i 2) (+ i 1)))
-			  (e (token-end text j)))
-		     (if (= e j)
-			 (begin (paint! i j 'quoted) (loop j #f def?))
-			 (begin
-			   (paint! i e (if (constant-token? (substring text j e))
-					   'number
-					   'quoted))
-			   (loop e #f #f)))))
-		  (else
-		   (let* ((e (max (+ i 1) (token-end text i)))
-			  (token (substring text i e)))
-		     (cond ((constant-token? token)
-			    (paint! i e 'number)
-			    (loop e #f #f))
-			   ((and head? (keyword? token))
-			    (paint! i e 'keyword)
-			    (loop e #f (string-prefix? "define" token)))
-			   (def?
-			    (paint! i e 'definition)
-			    (loop e #f #f))
-			   (else (loop e #f #f)))))))
-	  styles))))
+(define (text-styles text)
+  (let ((environment (nearest-repl/environment)))
+    (if (not (and styled-text
+		  (string=? text styled-text)
+		  (eq? environment styled-environment)))
+	(begin
+	  (set! styled-styles
+		(syntax-styles text environment (and (style-code 'definition) #t)))
+	  (set! styled-text text)
+	  (set! styled-environment environment)))
+    styled-styles))
+
+(define (forget-styles!)		;when what names are may have changed
+  (forget-derived-stages!)
+  (set! styled-text #f))
 
 ;;;; Values, errors and timing
 
@@ -1038,6 +987,7 @@
     (if (and (exact-nonnegative-integer? w) (> w 10)) w 80)))
 
 (define (edit-line port prompt)
+  (forget-styles!)
   (let ((buf "")
 	(pt 0)
 	(cursor-row 0)			;cursor's row within the drawn region
@@ -1088,7 +1038,7 @@
     (define (render! show-match?)
       (let* ((w (- (terminal-width port) 1))
 	     (hl (and show-match? (matching-open buf pt)))
-	     (styles (syntax-styles buf))
+	     (styles (text-styles buf))
 	     (pieces '())
 	     (row 0)
 	     (target-row 0)

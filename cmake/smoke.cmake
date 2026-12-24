@@ -53,7 +53,7 @@ function(message_check program arguments input code expected)
 endfunction()
 
 file(WRITE "${WORK}/notaband.com" "This is not a band.\n")
-foreach(file error unbound lines deep attributes)
+foreach(file error unbound lines deep attributes names)
   file(COPY "${SOURCE}/${file}.scm" DESTINATION "${WORK}")
 endforeach()
 # A script's name as given: drive, capitals and spaces kept.
@@ -105,6 +105,9 @@ message_check(mechanics "unbound.scm" - 1
   "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
 message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14
   "before\nmit-scheme: ${car-error}\n")
+# What the line editor colours names as
+message_check(mit-scheme "names.scm plain" - 0 "names ok")
+message_check(mechanics "names.scm mechanics" - 0 "names ok")
 # The REPL
 message_check(mit-scheme "--no-init-file" "(fold-lft + 0 '(1 2))\n(help)\n" 14
   ".*\n;Unbound variable: fold-lft\n;Did you mean fold-left\\?\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 3 options\\.\n.*\n\\(pp x\\) .*\nEnd of input stream reached\\.\n[^\n]+\n")

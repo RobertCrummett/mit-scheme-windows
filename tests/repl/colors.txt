@@ -1,0 +1,51 @@
+# Names are coloured by what they are, the same where they are defined
+# and where they are used: keywords {1;34}, procedures {1}.  Parameters
+# and undefined names are plain (but a parameter that is called is a
+# procedure), and so is a procedure's name where the text binds or
+# defines it as something else; quoted lists are quoted throughout.
+wait ]=>
+send (define (cube x) (* x x x))\r
+wait ;Value
+send (map cube (list 1 2))\r
+wait ;Value
+send (define five 5)\r
+wait ;Value
+send (list five nosuch)\r
+wait Unbound
+send (define-syntax twice (syntax-rules () ((_ e) (begin e e))))\r
+wait ;Value
+send (twice (cube five))\r
+wait ;Value
+send (let ((list 3) (f (lambda (y) y))) (f list))\r
+wait ;Value
+send (define ((curried a) car) (curried car))\r
+wait ;Value
+send '(car (define x))\r
+wait ;Value
+send (define cube 5) (list cube)\r
+wait ;Value
+send (define cube car) (cube '(1))\r
+wait ;Value
+send (define (twice f) (f (f 1)))\r
+wait ;Value
+send (eq? (the-environment) 'car)\r
+wait ;Value
+send (car (let loop ((
+wait loop
+sleep 100
+send \x07
+wait Quit!
+send (exit)\r
+#= \({1;34}define{} \({1}cube{} x\) \({1}\*{} x x x\)\)\n
+#= \({1}map({} | ){1}cube{} \({1}list({} | ){33}1({} {33}| )2{}\)\)\n
+#= \({1;34}define{} five({} | ){33}5{}\)\n
+#= \({1}list{} five nosuch\)\n
+#= \({1;34}twice{} \({1}cube{} five\)\)\n
+#= \({1;34}let{} \(\(list({} | ){33}3{}\) \({1}f{} \({1;34}lambda{} \(y\) y\)\)\) \({1}f{} list\)\)\n
+#= \({1;34}define{} \(\({1}curried{} a\) car\) \({1}curried{} car\)\)\n
+#= {36}'{}\({36}car({} | {})\({36}define({} {36}| )x{}\)\)\n
+#= \({1;34}define{} cube({} | ){33}5{}\) \({1}list{} cube\)\n
+#= \({1;34}define({} | ){1}cube({} {1}| )car{}\) \({1}cube({} | ){36}'{}\({33}1{}\)\)
+#= \({1;34}define{} \({1}twice({} {1}| )f{}\) \({1}f({} | {})\({1}f({} | ){33}1{}\)\)\)\n
+#= \({1}eq\?{} \({1;34}the-environment{}\) {36}'car{}\)\n
+#= \({1}car{} \({1;34}let({} | ){1}loop{} \(\(
