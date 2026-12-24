@@ -29,7 +29,9 @@ reader errors, names that are not defined, and calls with the wrong number
 of arguments (`velocities takes 1 argument; 2 given`), and offers
 completion, hover, signature help, go to definition (into scmutils' and
 the runtime's sources too), symbols, references, rename and indentation.
-For Neovim 0.11 or later, in `init.lua`:
+What the other `.scm` files of the project define counts as defined, as
+when chapter1.scm is loaded at the REPL before chapter2.scm. For Neovim 0.11
+or later, in `init.lua`:
 
 ```lua
 vim.lsp.config('mechanics', {

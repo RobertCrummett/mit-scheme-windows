@@ -7,7 +7,8 @@
 ;;; parameters and sources come from ide.scm's API.
 ;;;
 ;;; Served: initialize, shutdown, exit, $/cancelRequest; text sync, whole
-;;; or incremental; diagnostics, published once typing stops for a moment;
+;;; or incremental; the workspace's files (didChangeWatchedFiles,
+;;; didChangeWorkspaceFolders); diagnostics, published once typing stops;
 ;;; completion (and its resolve), hover, signatureHelp, definition,
 ;;; references, documentHighlight, rename (and prepareRename),
 ;;; documentSymbol, formatting and rangeFormatting (the indentation of the
@@ -343,14 +344,15 @@
 ;;;; Documents
 
 (define-record-type document
-    (make-document uri text version check checked deadline)
+    (make-document uri text version check checked deadline published)
     document?
   (uri document-uri)
   (text document-text set-document-text!)
   (version document-version set-document-version!)
   (check document-check* set-document-check!) ;the last analysis
-  (checked document-checked set-document-checked!) ;the version it is of
-  (deadline document-deadline set-document-deadline!)) ;for diagnostics, or #f
+  (checked document-checked set-document-checked!) ;(version . workspace-stamp)
+  (deadline document-deadline set-document-deadline!) ;for diagnostics, or #f
+  (published document-published set-document-published!)) ;the last sent
 
 (define documents '())			;((uri . document) ...)
 
@@ -359,15 +361,22 @@
     (and entry (cdr entry))))
 
 ;;; The analysis of DOCUMENT's text as it is now.
+;;; The analysis of DOCUMENT's text as it is, with the workspace as it is.
 (define (document-check document)
+  (ensure-workspace!)
   (if (not (and (document-check* document)
-		(eqv? (document-checked document) (document-version document))))
-      (begin
-	(set-document-check! document
-			     (check-text (document-text document)
-					 environment
-					 (document-loader document)))
-	(set-document-checked! document (document-version document))))
+		(equal? (document-checked document)
+			(cons (document-version document) workspace-stamp))))
+      (let ((check (check-text (document-text document)
+			       environment
+			       (document-loader document)
+			       (workspace-lookup (uri->path (document-uri document))))))
+	(if (pair? workspace-pending)	;names may yet be defined
+	    (set-check-uncertain?! check #t))
+	(set-document-check! document check)
+	(note-document-definitions! document check)
+	(set-document-checked! document
+			       (cons (document-version document) workspace-stamp))))
   (document-check* document))
 
 (define environment #f)			;where the editor's code is meant to run
@@ -404,7 +413,9 @@
 				     (position (offset->position parsed (node-start (car definition)))))
 				 (list (node-datum node) (cadr definition) path
 				       (car position) (cdr position)
-				       (definition-arity node (caddr definition)))))
+				       (definition-arity node (caddr definition))
+				       (form-header text node (caddr definition)
+						    (node-datum node)))))
 			     (file-definitions parsed))))))
 	  (hash-table-set! loaded-files path (cons time definitions))
 	  definitions))))
@@ -434,6 +445,299 @@
 	      (end (position->index text (json-ref range "end"))))
 	  (string-append (string-head text start) new (string-tail text (max start end))))
 	new)))
+
+;;;; The workspace: what the other files define
+
+;;; Readers of SICM put their work in several files and load them at the
+;;; REPL: chapter1.scm defines what chapter2.scm uses.  So the names the
+;;; .scm files of the workspace define count as defined in each file, with
+;;; their arities, completion and definitions.  The workspace is the
+;;; client's folders, with their subfolders but not .git, build or the
+;;; like, and only so many files; or else, if the client names none, the
+;;; folder of each file opened, without subfolders.  An open file counts
+;;; as its text is; the others as saved, read again when the client says
+;;; they changed (workspace/didChangeWatchedFiles), and when one is saved
+;;; or closed.  The files are read for at most a moment at the first check,
+;;; then while the server waits; until all are read, no name is reported
+;;; as not defined.
+
+(define workspace-roots '())		;((path . subfolders?) ...)
+(define client-roots? #f)		;the client named them
+(define watch-files? #f)		;the client watches files for the server
+(define workspace-scanned '())		;the roots read
+(define workspace-pending '())		;the files still to read
+(define workspace-bytes 0)		;read so far
+(define workspace-files (make-equal-hash-table)) ;path key -> entries
+(define workspace-names (make-strong-eqv-hash-table)) ;name -> ((key . entry) ...)
+(define workspace-stamp 0)		;changes when a name or an arity does
+
+(define workspace-file-limit 500)
+(define workspace-byte-limit 5000000)
+(define workspace-folder-limit 500)
+(define workspace-depth-limit 6)
+
+(define (client-roots params)
+  (let ((folders (json-ref params "workspaceFolders"))
+	(root-uri (json-ref params "rootUri"))
+	(root-path (json-ref params "rootPath")))
+    (cond ((and (vector? folders) (> (vector-length folders) 0))
+	   (filter-map (lambda (folder)
+			 (let ((uri (json-ref folder "uri")))
+			   (and (string? uri) (uri->path uri))))
+		       (vector->list folders)))
+	  ((string? root-uri) (let ((path (uri->path root-uri))) (if path (list path) '())))
+	  ((string? root-path) (list root-path))
+	  (else '()))))
+
+(define (set-workspace-roots! paths)
+  (set! client-roots? (pair? paths))
+  (set! workspace-roots (map (lambda (path) (cons path #t)) paths))
+  (set! workspace-scanned '()))
+
+(define (add-workspace-root! path subfolders?)
+  (if (not (any (lambda (root) (same-path? (car root) path)) workspace-roots))
+      (set! workspace-roots (append workspace-roots (list (cons path subfolders?))))))
+
+(define (did-change-workspace-folders params)
+  (let ((paths (lambda (key)
+		 (let ((folders (json-ref params "event" key)))
+		   (if (vector? folders)
+		       (filter-map (lambda (folder) (uri->path (json-ref folder "uri")))
+				   (vector->list folders))
+		       '())))))
+    (let ((removed (paths "removed")))
+      (set-workspace-roots!
+       (append (remove (lambda (path) (any (lambda (other) (same-path? path other)) removed))
+		       (map car workspace-roots))
+	       (paths "added"))))
+    (hash-table-walk workspace-files
+		     (lambda (key entries) entries (set-workspace-entries! key #f)))))
+
+(define (did-change-watched-files params)
+  (let ((changes (json-ref params "changes")))
+    (if (vector? changes)
+	(vector-for-each
+	 (lambda (change)
+	   (let ((path (uri->path (or (json-ref change "uri") ""))))
+	     (if (and path (in-workspace? path))
+		 (read-workspace-file! path #t))))
+	 changes))))
+
+;;; List the files of the roots not yet listed, and read them for 300 ms.
+(define (ensure-workspace!)
+  (let ((new (remove (lambda (root) (member root workspace-scanned)) workspace-roots)))
+    (if (pair? new)
+	(begin
+	  (for-each (lambda (root)
+		      (set! workspace-scanned (cons root workspace-scanned))
+		      (scan-workspace! root))
+		    new)
+	  (read-pending-files! 300 #f)))))
+
+(define (scan-workspace! root)
+  (let ((files (length workspace-pending)) (folders 0))
+    (let scan ((folder (car root)) (depth 0))
+      (if (< folders workspace-folder-limit)
+	  (begin
+	    (set! folders (+ folders 1))
+	    (for-each
+	     (lambda (name)
+	       (let ((path (path-join folder name)))
+		 (cond ((scheme-file-name? name)
+			(if (< files workspace-file-limit)
+			    (begin
+			      (set! files (+ files 1))
+			      (set! workspace-pending (cons path workspace-pending)))))
+		       ((and (cdr root)
+			     (< depth workspace-depth-limit)
+			     (not (skipped-folder? name))
+			     (file-directory? path))
+			(scan path (+ depth 1))))))
+	     (folder-names folder)))))
+    (set! workspace-pending (reverse! workspace-pending))))
+
+;;; Read pending files for about MS milliseconds, or until a message comes
+;;; if INTERRUPTIBLE?.  Once all are read, the documents are checked again.
+(define (read-pending-files! ms interruptible?)
+  (let ((end (+ (real-time-clock) ms)))
+    (let loop ()
+      (if (and (pair? workspace-pending)
+	       (< (real-time-clock) end)
+	       (not (and interruptible? (input-waiting?))))
+	  (let ((path (car workspace-pending)))
+	    (set! workspace-pending (cdr workspace-pending))
+	    (let ((size (safe-file-length path)))
+	      (if (and size (<= (+ workspace-bytes size) workspace-byte-limit))
+		  (begin
+		    (set! workspace-bytes (+ workspace-bytes size))
+		    (without-errors (lambda () (read-workspace-file! path)) #f))))
+	    (if (null? workspace-pending)
+		(workspace-changed! #f))
+	    (loop))))))
+
+(define (without-errors thunk default)
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (condition) condition (k default))
+	thunk))))
+
+(define (scheme-file-name? name)
+  (and (> (string-length name) 4) (string-suffix-ci? ".scm" name)))
+
+(define (skipped-folder? name)
+  (or (string-prefix? "." name)
+      (any (lambda (skipped) (string-ci=? name skipped))
+	   '("build" "node_modules" "__pycache__" "_build" "target" "dist" "out"))))
+
+(define (in-workspace? path)
+  (let ((key (path-key path)))
+    (and (scheme-file-name? key)
+	 (any (lambda (root)
+		(let* ((folder (path-key (car root)))
+		       (n (string-length folder)))
+		  (and (> (string-length key) (+ n 1))
+		       (string-prefix? folder key)
+		       (char=? (string-ref key n) #\/)
+		       (or (cdr root)
+			   (not (string-search-forward "/" key (+ n 1)))))))
+	      workspace-roots))))
+
+(define (folder-names folder)		;sorted, or () if it cannot be read
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (condition) condition (k '()))
+	(lambda ()
+	  (let ((channel (directory-channel-open (path-join folder ""))))
+	    (let loop ((names '()))
+	      (let ((name (directory-channel-read channel)))
+		(if name
+		    (loop (if (member name '("." "..")) names (cons name names)))
+		    (begin
+		      (directory-channel-close channel)
+		      (sort names string<?)))))))))))
+
+(define (safe-file-length path)
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (condition) condition (k #f))
+	(lambda () (file-length path))))))
+
+;;; PATH's definitions, as saved, unless it is open.  FRESH?: read it
+;;; again even if its time has not changed (it counts seconds).
+(define (read-workspace-file! path #!optional fresh?)
+  (if (and (not (default-object? fresh?)) fresh?)
+      (hash-table-delete! loaded-files path))
+  (if (not (find (lambda (entry)
+		   (let ((other (uri->path (car entry))))
+		     (and other (same-path? other path))))
+		 documents))
+      (set-workspace-entries! (path-key path)
+			      (and (file-regular? path)
+				   (in-workspace? path)
+				   (loaded-definitions path)))))
+
+;;; An open document's definitions, from its analysis.
+(define (note-document-definitions! document check)
+  (let ((path (uri->path (document-uri document))))
+    (if path
+	(set-workspace-entries!
+	 (path-key path)
+	 (map (lambda (definition)
+		(let ((node (car definition))
+		      (form (caddr definition)))
+		  (let ((position (check-position check (node-start node))))
+		    (list (node-datum node) (cadr definition) path
+			  (car position) (cdr position)
+			  (definition-arity node form)
+			  (form-header (check-text-string check) node form
+				       (node-datum node))))))
+	      (check-definitions check))))))
+
+;;; ENTRIES (#f: none) are now those of the file KEY.  When a name or an
+;;; arity changes, the open documents are checked again.
+(define (set-workspace-entries! key entries)
+  (let ((old (hash-table-ref/default workspace-files key '())))
+    (for-each (lambda (entry)
+		(let ((others (remove (lambda (item) (equal? (car item) key))
+				      (hash-table-ref/default workspace-names (car entry) '()))))
+		  (if (pair? others)
+		      (hash-table-set! workspace-names (car entry) others)
+		      (hash-table-delete! workspace-names (car entry)))))
+	      old)
+    (if (pair? entries)
+	(hash-table-set! workspace-files key entries)
+	(hash-table-delete! workspace-files key))
+    (for-each (lambda (entry)
+		(hash-table-update!/default workspace-names (car entry)
+					    (lambda (items) (cons (cons key entry) items))
+					    '()))
+	      (or entries '()))
+    (if (not (equal? (map entry-signature old) (map entry-signature (or entries '()))))
+	(workspace-changed! key))))
+
+;;; The documents are checked again, but for the file KEY (or #f).
+(define (workspace-changed! key)
+  (set! workspace-stamp (+ workspace-stamp 1))
+  (for-each (lambda (entry)
+	      (let ((document (cdr entry))
+		    (path (uri->path (car entry))))
+		(if (not (or (document-deadline document)
+			     (and key path (equal? (path-key path) key))))
+		    (set-document-deadline! document
+					    (+ (real-time-clock) debounce-ms)))))
+	    documents))
+
+(define (entry-signature entry)		;name, kind and arity
+  (list (car entry) (cadr entry) (list-ref entry 5)))
+
+;;; For the analysis of the file at PATH: a name's entry from the other
+;;; files.  Where several define it, the arity is known only if they agree.
+(define (workspace-lookup path)
+  (let ((key (and path (path-key path))))
+    (lambda (name)
+      (let ((entries (filter-map (lambda (item) (and (not (equal? (car item) key)) (cdr item)))
+				 (hash-table-ref/default workspace-names name '()))))
+	(and (pair? entries)
+	     (let ((first (car entries)))
+	       (if (every (lambda (entry)
+			    (equal? (entry-signature entry) (entry-signature first)))
+			  (cdr entries))
+		   first
+		   (append (list-head first 5) (list #f) (list-tail first 6)))))))))
+
+;;; The workspace's names that start with PREFIX, but for PATH's own.
+(define (workspace-completions prefix path)
+  (let ((key (and path (path-key path))))
+    (hash-table-fold workspace-names
+		     (lambda (name items found)
+		       (let ((string (symbol->string name)))
+			 (if (and (string-prefix? prefix string)
+				  (any (lambda (item) (not (equal? (car item) key))) items))
+			     (cons (cons string (cadr (cdar items))) found)
+			     found)))
+		     '())))
+
+;;; The first lines of the definition whose name is at LOCATION, (file
+;;; line column ...): of the first form from the line's start past it.
+(define (location-lines location)
+  (let ((text (let ((document (find (lambda (entry)
+				      (let ((other (uri->path (car entry))))
+					(and other (same-path? other (car location)))))
+				    documents)))
+		(if document (document-text (cdr document)) (read-file-text (car location))))))
+    (and text
+	 (let* ((start (line-start-index text (cadr location)))
+		(form (find (lambda (form) (> (node-end form) (caddr location)))
+			    (parsed-forms
+			     (parse-text (substring text start
+						    (min (string-length text)
+							 (+ start 4000))))))))
+	   (and form
+		(first-lines text (+ start (node-start form)) (+ start (node-end form))
+			     8))))))
 
 ;;;; Positions
 
@@ -518,12 +822,16 @@
 	   (let ((message (car queue)))
 	     (set! queue (cdr queue))
 	     message))
+	  ((let ((deadline (earliest-deadline)))
+	     (and deadline (>= (real-time-clock) deadline)))
+	   (publish-due-diagnostics!)
+	   (loop))
+	  ((pair? workspace-pending)
+	   (read-pending-files! 50 #t)
+	   (loop))
 	  ((earliest-deadline)
 	   => (lambda (deadline)
-		(let ((now (real-time-clock)))
-		  (if (>= now deadline)
-		      (publish-due-diagnostics!)
-		      (wait-for-input (- deadline now))))
+		(wait-for-input (- deadline (real-time-clock)))
 		(loop)))
 	  ((eq? warm 'due)
 	   (warm-up!)
@@ -640,21 +948,25 @@
 					  ("params" . (("uri" . ,(document-uri document))))))))))
 	      documents)))
 
+;;; Not again if nothing changed, as when another file's names did.
 (define (publish-diagnostics! document)
-  (let ((check (document-check document)))
-    (send-notification
-     "textDocument/publishDiagnostics"
-     `(("uri" . ,(document-uri document))
-       ("version" . ,(document-version document))
-       ("diagnostics"
-	. ,(list->vector
-	    (map (lambda (diagnostic)
-		   `(("range" . ,(check-range check (car diagnostic) (cadr diagnostic)))
-		     ("severity" . ,(case (caddr diagnostic)
-				    ((error) 1) ((warning) 2) ((hint) 4) (else 3)))
-		     ("source" . ,(program-name))
-		     ("message" . ,(cadddr diagnostic))))
-		 (check-diagnostics check))))))))
+  (let* ((check (document-check document))
+	 (params
+	  `(("uri" . ,(document-uri document))
+	    ("version" . ,(document-version document))
+	    ("diagnostics"
+	     . ,(list->vector
+		 (map (lambda (diagnostic)
+			`(("range" . ,(check-range check (car diagnostic) (cadr diagnostic)))
+			  ("severity" . ,(case (caddr diagnostic)
+					 ((error) 1) ((warning) 2) ((hint) 4) (else 3)))
+			  ("source" . ,(program-name))
+			  ("message" . ,(cadddr diagnostic))))
+		      (check-diagnostics check)))))))
+    (if (not (equal? params (document-published document)))
+	(begin
+	  (set-document-published! document params)
+	  (send-notification "textDocument/publishDiagnostics" params)))))
 
 ;;;; Handlers
 
@@ -664,10 +976,17 @@
 	  (if (and (vector? encodings) (member "utf-32" (vector->list encodings)))
 	      "utf-32"
 	      "utf-16")))
+  (set-workspace-roots! (client-roots params))
+  (set! watch-files?
+	(eq? #t (json-ref params "capabilities" "workspace" "didChangeWatchedFiles"
+			  "dynamicRegistration")))
   (set! environment-ready? #t)
   `(("capabilities"
      . (("positionEncoding" . ,position-encoding)
-	("textDocumentSync" . (("openClose" . #t) ("change" . 2)))
+	("textDocumentSync" . (("openClose" . #t) ("change" . 2)
+			       ("save" . (("includeText" . #f)))))
+	("workspace" . (("workspaceFolders" . (("supported" . #t)
+					       ("changeNotifications" . #t)))))
 	("completionProvider" . (("resolveProvider" . #t)))
 	("hoverProvider" . #t)
 	("signatureHelpProvider" . (("triggerCharacters" . #(" " "("))
@@ -686,6 +1005,16 @@
 ;;; s): done when the server is first idle, not at the first hover.
 (define (initialized params)
   params
+  (if watch-files?
+      (send-message
+       '(("jsonrpc" . "2.0") ("id" . "watch-scheme-files")
+	 ("method" . "client/registerCapability")
+	 ("params"
+	  . (("registrations"
+	      . #((("id" . "scheme-files")
+		   ("method" . "workspace/didChangeWatchedFiles")
+		   ("registerOptions"
+		    . (("watchers" . #((("globPattern" . "**/*.scm"))))))))))))))
   (if (eq? warm 'cold) (set! warm 'due)))
 
 (define warm 'cold)			;cold, due or done
@@ -695,7 +1024,10 @@
   (handle-quietly '(("method" . "$/warm-up"))))
 
 (define (did-save params)
-  (note-file! (json-ref params "textDocument" "uri")))
+  (let ((uri (json-ref params "textDocument" "uri")))
+    (note-file! uri)
+    (let ((path (uri->path uri)))
+      (if path (read-workspace-file! path #t)))))
 
 (define (note-file! uri)		;for ide.scm's definitions
   (let ((path (uri->path uri)))
@@ -706,10 +1038,13 @@
 	 (uri (json-ref item "uri"))
 	 (document (make-document uri (or (json-ref item "text") "")
 				  (or (json-ref item "version") 0) #f #f
-				  (real-time-clock))))
+				  (real-time-clock) #f)))
     (set! documents (cons (cons uri document)
 			  (del-ass uri documents)))
-    (note-file! uri)))
+    (note-file! uri)
+    (let ((path (uri->path uri)))
+      (if (and path (not client-roots?))
+	  (add-workspace-root! (path-directory path) #f)))))
 
 (define (del-ass key alist)
   (remove (lambda (entry) (equal? (car entry) key)) alist))
@@ -730,6 +1065,8 @@
 (define (did-close params)
   (let ((uri (json-ref params "textDocument" "uri")))
     (set! documents (del-ass uri documents))
+    (let ((path (uri->path uri)))	;what it defines is what is saved
+      (if path (read-workspace-file! path #t)))
     (send-notification "textDocument/publishDiagnostics"
 		       `(("uri" . ,uri) ("diagnostics" . #())))))
 
@@ -770,6 +1107,16 @@
 							(binding-item-kind (cdr entry))
 							(document-uri document))))
 				(scope-bindings-at check offset)))
+		   (path (uri->path (document-uri document)))
+		   (others (filter-map
+			    (lambda (entry)
+			      (and (not (any (lambda (item) (string=? (car entry) (json-ref item "label")))
+					     locals))
+				   (completion-item (car entry) (kind-item-kind (cdr entry))
+						    (document-uri document))))
+			    (sort (workspace-completions prefix path)
+				  (lambda (a b) (string<? (car a) (car b))))))
+		   (locals (append locals others))
 		   (names (remove (lambda (name)
 				    (any (lambda (item) (string=? name (json-ref item "label")))
 					 locals))
@@ -792,7 +1139,10 @@
     ("data" . (("name" . ,name) ,@(if uri `(("uri" . ,uri)) '())))))
 
 (define (binding-item-kind binding)
-  (case (binding-kind binding)
+  (kind-item-kind (binding-kind binding)))
+
+(define (kind-item-kind kind)
+  (case kind
     ((procedure) 3)
     ((macro) 14)
     ((record) 22)
@@ -850,9 +1200,12 @@
 (define (name-documentation name uri)
   (let ((symbol (string->symbol name))
 	(document (and uri (find-document uri))))
-    (let ((binding (and document
-			(let ((check (document-check document)))
-			  (hash-table-ref/default (check-top check) symbol #f)))))
+    (let ((binding
+	   (and document
+		(let ((check (document-check document)))
+		  (or (hash-table-ref/default (check-top check) symbol #f)
+		      (let ((entry ((workspace-lookup (uri->path uri)) symbol)))
+			(and entry (loaded-binding entry #f))))))))
       (if binding
 	  (binding-documentation (document-check document) binding uri)
 	  (global-documentation symbol)))))
@@ -904,23 +1257,31 @@
 			   (string-append (car location) ", line "
 					  (number->string (+ 1 (cadr location))))))
 		     (else #f)))
-	(lines (and (binding-form binding)
-		    (first-lines (check-text-string check)
-				 (node-start (binding-form binding))
-				 (node-end (binding-form binding))
-				 8))))
+	(lines (cond ((binding-form binding)
+		      (first-lines (check-text-string check)
+				   (node-start (binding-form binding))
+				   (node-end (binding-form binding))
+				   8))
+		     ((binding-location binding) => location-lines)
+		     (else #f))))
     (string-append
      "```scheme\n" (or head (symbol->string (binding-name binding))) "\n```\n"
      (symbol->string (binding-kind binding))
      (if where (string-append ", " where) "")
      (if lines (string-append "\n```scheme\n" lines "\n```") ""))))
 
-;;; "(name a b)" for a procedure the text defines, or #f.
+;;; "(name a b)" for a procedure the text or another file defines, or #f.
 (define (binding-header check binding)
   (let ((node (binding-node binding))
-	(form (binding-form binding))
-	(text (check-text-string check)))
-    (and node form (list-node? form)
+	(form (binding-form binding)))
+    (if (and node form)
+	(form-header (check-text-string check) node form (binding-name binding))
+	(let ((location (binding-location binding)))
+	  (and location (pair? (cdddr location)) (cadddr location))))))
+
+;;; The header of FORM, a definition in TEXT of NODE's NAME.
+(define (form-header text node form name)
+  (and (list-node? form)
 	 (let ((items (node-items form)))
 	   (and (pair? items) (pair? (cdr items))
 		(let ((target (cadr items)))
@@ -937,7 +1298,7 @@
 			   (and (pair? value)
 				(named? (car value) 'lambda)
 				(pair? (cdr value))
-				(string-append "(" (symbol->string (binding-name binding))
+				(string-append "(" (symbol->string name)
 					       (let ((formals (cadr value)))
 						 (if (list-node? formals)
 						     (let ((s (substring text (node-start formals) (node-end formals))))
@@ -948,7 +1309,7 @@
 								    (substring text (node-start formals)
 									       (node-end formals))
 								    ")")))))))
-			(else #f))))))))
+			(else #f)))))))
 
 (define (one-line string)
   (let loop ((words (burst-string string char-whitespace? #t)))
@@ -1158,7 +1519,8 @@
 	(and node
 	     (let ((meaning (check-meaning check node)))
 	       (or (and (binding? meaning) (binding-node meaning))
-		   (and (eq? meaning 'global)
+		   (and (or (eq? meaning 'global)
+			    (and (binding? meaning) (binding-location meaning)))
 			(any (lambda (entry)
 			       (let ((binding (hash-table-ref/default
 					       (check-top (document-check (cdr entry)))
@@ -1306,6 +1668,8 @@
 (define notification-handlers
   `(("initialized" . ,initialized)
     ("textDocument/didSave" . ,did-save)
+    ("workspace/didChangeWatchedFiles" . ,did-change-watched-files)
+    ("workspace/didChangeWorkspaceFolders" . ,did-change-workspace-folders)
     ("exit" . ,exit-notification)
     ("textDocument/didOpen" . ,did-open)
     ("textDocument/didChange" . ,did-change)
@@ -1356,13 +1720,17 @@
 ;;; c:\users\me\a b.scm: paths are the same whatever their case and
 ;;; slashes.
 
-(define (system-path path)		;/C:/a/b -> C:/a/b
-  (if (and (>= (string-length path) 3)
-	   (char=? (string-ref path 0) #\/)
-	   (char-alphabetic? (string-ref path 1))
-	   (char=? (string-ref path 2) #\:))
-      (string-tail path 1)
-      path))
+(define (system-path path)		;/C:/a/b -> C:\a\b
+  (backslashes
+   (if (and (>= (string-length path) 3)
+	    (char=? (string-ref path 0) #\/)
+	    (char-alphabetic? (string-ref path 1))
+	    (char=? (string-ref path 2) #\:))
+       (string-tail path 1)
+       path)))
+
+(define (backslashes path)
+  (list->string (map (lambda (c) (if (char=? c #\/) #\\ c)) (string->list path))))
 
 (define (uri-path path)			;c:\a\b -> /c:/a/b
   (let ((path (forward-slashes path)))
@@ -1372,7 +1740,18 @@
   (list->string (map (lambda (c) (if (char=? c #\\) #\/ c)) (string->list path))))
 
 (define (same-path? a b)
-  (string-ci=? (forward-slashes a) (forward-slashes b)))
+  (string-ci=? (path-key a) (path-key b)))
+
+(define (path-key path)			;the same for the same file
+  (let ((path (string-downcase (forward-slashes path))))
+    (if (and (> (string-length path) 3) (string-suffix? "/" path))
+	(string-head path (- (string-length path) 1))
+	path)))
+
+(define (path-join folder name)
+  (if (or (string-suffix? "\\" folder) (string-suffix? "/" folder))
+      (string-append folder name)
+      (string-append folder "\\" name)))
 
 (define (absolute-path? path)
   (or (string-prefix? "/" path)

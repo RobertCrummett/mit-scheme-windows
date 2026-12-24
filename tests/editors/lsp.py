@@ -13,6 +13,10 @@ stdout, with Content-Length headers), without an editor:
 - completion, hover, signature help, definition (in the file, in a file
   it loads, in scmutils' and the runtime's sources), document symbols,
   formatting, references, highlights and rename;
+- the workspace: what the other .scm files of its folders define (or,
+  with no folders, those of the file's own folder) counts as defined,
+  with its arity, completion and definition, as the files of a book's
+  chapters are loaded at the REPL;
 - that no code of the file runs, and how long a check of 500 lines takes.
 
    python3 lsp.py WORK PROGRAM...
@@ -147,9 +151,12 @@ class Server:
         self.notes = [n for n in self.notes if (n.get('params') or {}).get('uri') != uri]
         return found
 
-    def initialize(self, encodings=None):
+    def initialize(self, encodings=None, root=None):
         caps = {'general': {'positionEncodings': encodings}} if encodings else {}
-        r = self.result('initialize', {'processId': None, 'rootUri': None, 'capabilities': caps})
+        params = {'processId': None, 'rootUri': root, 'capabilities': caps}
+        if root:
+            params['workspaceFolders'] = [{'uri': root, 'name': 'work'}]
+        r = self.result('initialize', params)
         self.notify('initialized', {})
         return r
 
@@ -520,6 +527,110 @@ def mechanics(program, work):
         if s.proc.poll() is None:
             s.proc.kill()
 
+CHAPTER1 = ''';;; Loaded at the REPL before chapter2.scm.
+(define ((L-free-particle mass) local)
+  (let ((v (velocity local)))
+    (* 1/2 mass (dot-product v v))))
+
+(define (helper2 a b) (+ a b))
+(define-syntax swap!
+  (syntax-rules () ((_ a b) (let ((t a)) (set! a b) (set! b t)))))
+(define (square x) (* x x x))
+'''
+
+CHAPTER2 = '''((L-free-particle 'm) (up 't (up 'x) (up 'v)))
+(L-free-particle 'm 'extra)
+(helper2 1)
+(from-chapter3 1 2)
+(swap! x y)
+(square 1 2)
+(hidden-name)
+(built-name)
+(later-file 1)
+(in-editor 1 2)
+'''
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', newline='\n') as f:
+        f.write(text)
+
+def workspace(program, work):
+    name = 'mechanics workspace'
+    write(os.path.join(work, 'chapter1.scm'), CHAPTER1)
+    write(os.path.join(work, 'chapter2.scm'), CHAPTER2)
+    write(os.path.join(work, 'notes', 'chapter3.scm'), '(define (from-chapter3 x) x)\n')
+    write(os.path.join(work, '.git', 'junk.scm'), '(define (hidden-name) 1)\n')
+    write(os.path.join(work, 'build', 'built.scm'), '(define (built-name) 1)\n')
+    one = os.path.join(work, 'chapter1.scm')
+    uri = file_uri(os.path.join(work, 'chapter2.scm'))
+    text = CHAPTER2
+    s = Server(program, work)
+    try:
+        s.initialize(root=file_uri(work))
+        s.open(uri, text)
+        d = messages(s.diagnostics(uri))
+        def has(prefix):
+            return any(m.startswith(prefix) for m in d)
+        check(name + ': the other files\' names and arities',
+              'L-free-particle takes 1 argument; 2 given' in d
+              and 'helper2 takes 2 arguments; 1 given' in d
+              and 'from-chapter3 takes 1 argument; 2 given' in d, d)
+        check(name + ': nothing else for their names', len(d) == 7
+              and not has('L-free-particle is') and not has('x is') and not has('square'), d)
+        check(name + ': not .git or build', has('hidden-name is not defined')
+              and has('built-name is not defined'), d)
+        check(name + ': a file not yet written', has('later-file is not defined'), d)
+
+        items = s.result('textDocument/completion', {'textDocument': {'uri': uri},
+                                                     'position': at(text, 'L-free', 6)})
+        item = [i for i in items['items'] if i['label'] == 'L-free-particle']
+        check(name + ': completion', item and item[0]['kind'] == 3, items)
+        if item:
+            r = s.result('completionItem/resolve', item[0])
+            check(name + ': completion documentation', 'chapter1.scm' in
+                  (r.get('documentation') or {}).get('value', ''), r)
+        r = s.result('textDocument/definition', doc(uri, text, 'L-free-particle'))
+        check(name + ': definition', r and same_path(uri_path(r[0]['uri']), one)
+              and os.path.basename(uri_path(r[0]['uri'])) == 'chapter1.scm'
+              and r[0]['range']['start'] == {'line': 1, 'character': 10}, r)
+        h = s.result('textDocument/hover', doc(uri, text, 'helper2'))
+        value = h and h['contents']['value']
+        check(name + ': hover', value and '(helper2 a b)' in value and 'chapter1.scm' in value
+              and '(define (helper2 a b) (+ a b))' in value, h)
+        sig = s.result('textDocument/signatureHelp', {'textDocument': {'uri': uri},
+                                                      'position': at(text, '(helper2 1)', 9)})
+        check(name + ': signature help', sig and sig['signatures'][0]['label'] == '(helper2 a b)', sig)
+
+        # Files changed and written, as the client's watcher reports them
+        write(one, CHAPTER1.replace('(define (helper2 a b) (+ a b))', '(define (helper2 a) a)'))
+        write(os.path.join(work, 'chapter4.scm'), '(define (later-file x) x)\n')
+        s.notify('workspace/didChangeWatchedFiles', {'changes': [
+            {'uri': file_uri(one), 'type': 2},
+            {'uri': file_uri(os.path.join(work, 'chapter4.scm')), 'type': 1}]})
+        d = messages(s.diagnostics(uri))
+        check(name + ': files changed and created', 'helper2 takes 2 arguments; 1 given' not in d
+              and not has('later-file') and len(d) == 5, d)
+
+        # An open file counts as its text is; closed, as it is saved
+        edited = CHAPTER1 + '(define (in-editor x) x)\n'
+        s.open(file_uri(one), edited)
+        d = messages(s.diagnostics(uri))
+        check(name + ': an open file\'s text', 'in-editor takes 1 argument; 2 given' in d, d)
+        s.notify('textDocument/didClose', {'textDocument': {'uri': file_uri(one)}})
+        d = messages(s.diagnostics(uri))
+        check(name + ': closed without saving', has('in-editor is not defined'), d)
+        s.open(file_uri(one), edited, 2)
+        write(one, edited)
+        s.notify('textDocument/didSave', {'textDocument': {'uri': file_uri(one)}})
+        s.notify('textDocument/didClose', {'textDocument': {'uri': file_uri(one)}})
+        r = s.result('textDocument/hover', doc(uri, text, 'in-editor'))
+        check(name + ': saved, then closed', r and '(in-editor x)' in r['contents']['value'], r)
+        check(name + ': shutdown and exit', s.stop() == 0)
+    finally:
+        if s.proc.poll() is None:
+            s.proc.kill()
+
 def mit_scheme(program, work):
     name = 'mit-scheme'
     uri = file_uri(os.path.join(work, 'plain.scm'))
@@ -528,12 +639,17 @@ def mit_scheme(program, work):
         init = s.initialize(['utf-8', 'utf-32'])
         check(name + ' utf-32 when offered', init['capabilities'].get('positionEncoding') == 'utf-32'
               and init['serverInfo']['name'] == 'mit-scheme', init)
-        text = '(car 1 2)\n(CAR (list 1))\n(velocities 1)\n(define s "\U0001F600") (cdr s 2)\n'
+        # With no workspace folders, the file's own folder, not its subfolders
+        write(os.path.join(work, 'sibling.scm'), '(define (sib a) a)\n')
+        write(os.path.join(work, 'sub', 'deep.scm'), '(define (deep-name) 1)\n')
+        text = ('(car 1 2)\n(CAR (list 1))\n(velocities 1)\n(define s "\U0001F600") (cdr s 2)\n'
+                '(sib 1 2)\n(sib 1)\n(deep-name)\n')
         s.open(uri, text)
         d = s.diagnostics(uri)
         check(name + ' diagnostics', messages(d) == sorted([
             'car takes 1 argument; 2 given', 'cdr takes 1 argument; 2 given',
-            'velocities is not defined']), d)
+            'velocities is not defined', 'sib takes 1 argument; 2 given',
+            'deep-name is not defined']), d)
         cdr = find(d, 'cdr takes 1 argument; 2 given')
         check(name + ' utf-32 columns', cdr and cdr[0]['range']['start'] ==
               {'line': 3, 'character': text.split('\n')[3].index('2)')}, cdr)
@@ -571,6 +687,8 @@ def main():
         os.makedirs(here, exist_ok=True)
         try:
             (mechanics if mech else mit_scheme)(program, here)
+            if mech:
+                workspace(program, os.path.join(work, 'lsp-workspace'))
         except Exception as e:
             line = traceback.extract_tb(e.__traceback__)[-1].lineno
             check(os.path.basename(program) + ' --lsp (a check stopped)', False,

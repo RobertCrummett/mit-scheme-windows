@@ -162,8 +162,10 @@ and other editors that speak LSP.  It reads the files and never runs
 them; it shows reader errors, names that are not defined and calls with
 the wrong number of arguments, and offers completion, hover, signature
 help, go to definition (into scmutils' and the runtime's sources too),
-symbols, references, rename and indentation.  In Neovim 0.11 or later,
-in init.lua (%LOCALAPPDATA%\nvim\init.lua):
+symbols, references, rename and indentation.  What the other .scm files
+of the project (or of the file's folder) define counts as defined, as
+when chapter1.scm is loaded at the REPL before chapter2.scm.  In Neovim
+0.11 or later, in init.lua (%LOCALAPPDATA%\nvim\init.lua):
 
   vim.lsp.config('mechanics', {
     cmd = { 'mechanics', '--lsp' },

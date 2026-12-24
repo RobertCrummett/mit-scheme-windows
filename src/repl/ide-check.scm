@@ -32,11 +32,14 @@
 ;;; arity; and a file that loads or includes what cannot be read defines
 ;;; names that are not known, so names are not reported in it.
 ;;;
-;;; (check-text TEXT ENV LOADER) gives lsp.scm the whole analysis: scopes,
-;;; what each name refers to, and the calls.  LOADER, if not #f, is given
-;;; the string of each (load "file") at the top level and returns the
-;;; names that file defines, ((name kind file line column arity) ...), or
-;;; #f if it cannot be read.
+;;; (check-text TEXT ENV LOADER WORKSPACE) gives lsp.scm the whole
+;;; analysis: scopes, what each name refers to, and the calls.  LOADER, if
+;;; not #f, is given the string of each (load "file") at the top level and
+;;; returns the names that file defines, ((name kind file line column
+;;; arity [header]) ...), or #f if it cannot be read.  WORKSPACE, if not
+;;; #f, is given a name that the text does not define and returns such an
+;;; entry if another file defines it, or #f: those files are loaded at the
+;;; REPL, as the files of a book's chapters are.
 
 (declare (usual-integrations))
 
@@ -502,13 +505,14 @@
 ;;;; The analysis
 
 (define-record-type check
-    (make-check parsed environment loader top maybe-defined assigned
-		global-kinds meanings calls unbound regions quiet uncertain?
-		definitions)
+    (make-check parsed environment loader workspace top maybe-defined
+		assigned global-kinds meanings calls unbound regions quiet
+		uncertain? definitions)
     check?
   (parsed check-parsed)
   (environment check-environment)	;or #f
   (loader check-loader)
+  (workspace check-workspace)		;or #f
   (top check-top)			;name -> binding
   (maybe-defined check-maybe-defined)	;name -> #t: what macros may define
   (assigned check-assigned)		;name -> #t
@@ -523,11 +527,12 @@
 
 (define the-check #f)
 
-(define (check-text text environment #!optional loader)
+(define (check-text text environment #!optional loader workspace)
   (let ((check
 	 (make-check (parse-text text)
 		     environment
 		     (if (default-object? loader) #f loader)
+		     (if (default-object? workspace) #f workspace)
 		     (make-strong-eqv-hash-table)
 		     (make-strong-eqv-hash-table)
 		     (make-strong-eqv-hash-table)
@@ -590,7 +595,22 @@
 	(if entry
 	    (cdr entry)
 	    (lookup name (scope-parent scope))))
-      (hash-table-ref/default (check-top the-check) name #f)))
+      (or (hash-table-ref/default (check-top the-check) name #f)
+	  (workspace-binding name))))
+
+;;; A name another file of the workspace defines, as if loaded.  If
+;;; ENVIRONMENT binds it too, its arity is not known: which is in force
+;;; depends on what was loaded last.
+(define (workspace-binding name)
+  (let ((workspace (check-workspace the-check)))
+    (and workspace
+	 (let ((entry (workspace name)))
+	   (and entry
+		(let ((binding
+		       (loaded-binding entry
+				       (not (eq? (global-kind name) 'unbound)))))
+		  (hash-table-set! (check-top the-check) name binding)
+		  binding))))))
 
 (define (own-binding name scope)	;bound in SCOPE itself
   (if scope
@@ -765,15 +785,21 @@
 	   (if (not (lookup 'load-option #f))
 	       (set-check-uncertain?! the-check #t)))))))
 
-;;; ENTRY is (name kind file line column arity).
+;;; ENTRY is (name kind file line column arity [header]).
 (define (define-loaded! entry)
   (let ((name (car entry)))
     (if (not (hash-table-ref/default (check-top the-check) name #f))
-	(let ((arity (list-ref entry 5)))
-	  (hash-table-set! (check-top the-check) name
-			   (make-binding name (cadr entry) #f #f
-					 (and arity (make-proc-shape arity #f))
-					 1 (list-head (cddr entry) 3) '()))))))
+	(hash-table-set! (check-top the-check) name (loaded-binding entry #f)))))
+
+;;; Its location is (file line column header).
+(define (loaded-binding entry no-arity?)
+  (let ((arity (and (not no-arity?) (list-ref entry 5))))
+    (make-binding (car entry) (cadr entry) #f #f
+		  (and arity (make-proc-shape arity #f))
+		  1
+		  (list (list-ref entry 2) (list-ref entry 3) (list-ref entry 4)
+			(and (> (length entry) 6) (list-ref entry 6)))
+		  '())))
 
 (define (string-node-value node)
   (let ((parsed (check-parsed the-check)))
@@ -1740,7 +1766,7 @@
 
 ;;; The top-level definitions: ((name-node kind form) ...), in order.
 (define (file-definitions parsed)
-  (let ((check (make-check parsed #f #f
+  (let ((check (make-check parsed #f #f #f
 			   (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
 			   (make-strong-eqv-hash-table) (make-strong-eqv-hash-table)
 			   (make-strong-eqv-hash-table) '() '() '() 0 #f '())))
@@ -1748,13 +1774,19 @@
       (collect-definitions! (parsed-forms parsed) #f))
     (reverse (check-definitions check))))
 
-;;; The arity of a top-level definition, from its form, or #f.
+;;; The arity of a top-level definition, from its form, or #f.  Of a
+;;; curried one, (define ((f a) b) ...), that of (f a).
 (define (definition-arity name-node form)
   (and (list-node? form)
        (let ((items (node-items form)))
 	 (and (pair? items)
 	      (pair? (cdr items))
-	      (let ((target (cadr items)))
+	      (let ((target (let loop ((target (cadr items)))
+			      (if (and (list-node? target)
+				       (pair? (node-items target))
+				       (list-node? (car (node-items target))))
+				  (loop (car (node-items target)))
+				  target))))
 		(cond ((and (list-node? target)
 			    (pair? (node-items target))
 			    (eq? (car (node-items target)) name-node))
