@@ -71,6 +71,10 @@
 		    (string=? (picture '(expt v_y 2))
 			      "\n\n  2\nv  \n y \n\n")))
 	(fluid-let ((scmutils/unicode-display? #t))
+	  ;; As in conhost: these name a terminal that falls back to other
+	  ;; fonts, so lowers more letters.
+	  (for-each (lambda (name) (set-environment-variable! name #f))
+		    '("WT_SESSION" "WEZTERM_PANE" "TERM_PROGRAM"))
 	  (check "Unicode display"
 		 (string=? (picture '(+ (* (/ 1 2) m (expt phidot 2))
 					(* -1 (Omega x_1))))
@@ -134,7 +138,27 @@
 				"\n\n                                2ᵣ\nxᵣₑᵥ + q₁₀ + xᵣ₁ + x    + xⁿ + x  \n                    rot           \n\n")
 		      (string=? (picture '(+ ((D x_r) t) (((expt D 2) theta_1) t)
 					     (((partial 0) L) q_r) (((expt D n) f) t)))
-				"\n\nDxᵣ(t) + D²θ₁(t) + ∂₀L(qᵣ) + Dⁿf(t)\n\n")))))
+				"\n\nDxᵣ(t) + D²θ₁(t) + ∂₀L(qᵣ) + Dⁿf(t)\n\n")))
+	  ;; h k l m n p s t are lowered in Windows Terminal (WT_SESSION),
+	  ;; which draws them from another font; b never is.
+	  (let ((names '(+ x_rot k_b y_s p_n))
+		(pendulum '(+ (* 1/2 (expt l_1 2) m_1 (expt thetadot_1 2))
+			      (* l_1 m_1 thetadot_1 (sin theta_1) ((D y_s) t))
+			      (* g l_1 m_1 (cos theta_1))
+			      (* -1 g m_1 (y_s t))
+			      (* 1/2 m_1 (expt ((D y_s) t) 2)))))
+	    (check "Unicode scripts in conhost"
+		   (and (string=? (picture names)
+				  "\n\nx    + k  + y  + p \n rot    b    s    n\n\n")
+			(string=? (picture pendulum)
+				  "\n\n½ l₁² m₁ θ\x307;₁² + l₁ m₁ θ\x307;₁ sin(θ₁) Dy (t) + g l₁ m₁ cos(θ₁) − g m₁ y (t) + ½ m₁ ╭ Dy (t) ╮²\n                                  s                              s           ╰   s    ╯ \n\n")))
+	    (set-environment-variable! "WT_SESSION" "1")
+	    (check "Unicode scripts in Windows Terminal"
+		   (and (string=? (picture names)
+				  "\n\nxᵣₒₜ + k  + yₛ + pₙ\n        b          \n\n")
+			(string=? (picture pendulum)
+				  "\n\n½ l₁² m₁ θ\x307;₁² + l₁ m₁ θ\x307;₁ sin(θ₁) Dyₛ(t) + g l₁ m₁ cos(θ₁) − g m₁ yₛ(t) + ½ m₁ (Dyₛ(t))²\n\n")))
+	    (set-environment-variable! "WT_SESSION" #f))))
       (check "source"
 	     (string-search-forward
 	      "(define ((Lagrange-equations"

@@ -1,0 +1,9 @@
+# In Windows Terminal (WT_SESSION is set), which draws what its font
+# lacks from another, h k l m n p s t are lowered too; b never is.
+#program mechanics
+#env WT_SESSION=1
+wait ]=>
+send (show-expression '(+ x_rot k_b y_s))\r
+wait No return
+send (exit)\r
+#= \nk  \+ xᵣₒₜ \+ yₛ\n b\n

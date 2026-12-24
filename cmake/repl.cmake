@@ -22,8 +22,10 @@ file(GLOB loaded "${SOURCE}/*.scm")
 file(COPY ${loaded} DESTINATION "${WORK}")
 set(ENV{APPDATA} "${WORK}")
 set(ENV{SICM_NO_X} 1)
-# As a user's console has them, whatever this shell has.
-foreach(name NO_COLOR TERM MITSCHEME_PLAIN_REPL MITSCHEME_REPL_TRACE)
+# As a user's console has them, whatever this shell has: conhost, not
+# Windows Terminal or WezTerm (a test sets those with #env).
+foreach(name NO_COLOR TERM MITSCHEME_PLAIN_REPL MITSCHEME_REPL_TRACE
+    WT_SESSION WEZTERM_PANE TERM_PROGRAM)
   unset(ENV{${name}})
 endforeach()
 

@@ -2,6 +2,7 @@
 # with (math-display #t) for values; the dot over phi takes no column.
 # Scripts are raised and lowered letters, or a line above or below (y has
 # no lowered letter), with the exponent in the column of the subscript.
+# This is conhost, so t and s are not lowered (see math-wt.txt).
 #program mechanics
 #settings (math-display #t)
 wait ]=>
@@ -10,6 +11,8 @@ wait No return
 send (* 'omega_0 (expt 'xdot 2))\r
 wait ω₀
 send (show-expression '(+ (* 1/2 m (expt xdot_r 2)) (expt v_y 2) (expt q (+ n 1))))\r
+wait No return
+send (show-expression '(+ x_rot k_b y_s))\r
 wait No return
 send (set! scmutils/unicode-display? #f)\r
 wait ]=>
@@ -20,6 +23,7 @@ send (exit)\r
 #> ╰ −Ω(x₁) ╯
 #= \nω₀ ẋ²\n
 #= \n½ m ẋᵣ² \+ v² \+ q¹⁺ⁿ\n           y\n
+#= \nk  \+ x    \+ y\n b    rot    s\n
 #>       1
 #> omega -
 #>       b

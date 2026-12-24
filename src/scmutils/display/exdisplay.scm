@@ -1397,8 +1397,9 @@ USA.
 ;;; fallback.  (Of these, Cascadia Mono has only the digits and ⁿ ʷ ʸ ᶻ ᶿ;
 ;;; WezTerm falls back to the system's fonts.)  Unicode raises no q, C,
 ;;; F, Q, S, X, Y or Z, and lowers only a e h i j k l m n o p r s t u v x
-;;; ə of the letters; of those, h k l m n p s t are left out: Consolas
-;;; lacks them and conhost, which has no fallback, draws a box.
+;;; ə of the letters; of those, h k l m n p s t are lowered only where
+;;; the terminal falls back (lowered-characters): Consolas lacks them and
+;;; conhost, which has no fallback, draws a box.
 (define (script-table from to)
   (map cons (string->list from) (string->list to)))
 
@@ -1410,6 +1411,20 @@ USA.
 (define subscripts
   (script-table "0123456789+\x2212;=()aeijoruvxəβγρφχ"
 		"₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₒᵣᵤᵥₓₔᵦᵧᵨᵩᵪ"))
+
+(define all-subscripts
+  (append subscripts (script-table "hklmnpst" "ₕₖₗₘₙₚₛₜ")))
+
+;;; All of them in a terminal known to draw what its font lacks from
+;;; another: Windows Terminal sets WT_SESSION, WezTerm WEZTERM_PANE, and
+;;; it, VS Code and others TERM_PROGRAM.  conhost sets none.
+(define (lowered-characters)
+  (if (any (lambda (name)
+	     (let ((value (get-environment-variable name)))
+	       (and value (not (string=? value "")))))
+	   '("WT_SESSION" "WEZTERM_PANE" "TERM_PROGRAM"))
+      all-subscripts
+      subscripts))
 
 (define (ends-raised? box)		;so another exponent would run on
   (and (one-line? box)
@@ -1566,7 +1581,7 @@ USA.
 ;;; for all of a script, else a line above or below.
 (define (attach-scripts uptable nucleus raised lowered)
   (let* ((up (and raised (translate-box raised superscripts)))
-	 (down (and lowered (translate-box lowered subscripts)))
+	 (down (and lowered (translate-box lowered (lowered-characters))))
 	 (above (and raised (not up) (insure-bp uptable 100 raised)))
 	 (below (and lowered (not down) (insure-bp uptable 140 lowered)))
 	 (line (string-append (or down "") (or up "")))

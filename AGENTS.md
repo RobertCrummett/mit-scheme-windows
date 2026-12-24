@@ -96,6 +96,9 @@ Things that are not obvious:
 - **Unicode mathematics** (display/exdisplay.scm) is drawn on a console;
   files and pipes get upstream's ASCII. That file is compiled with the
   reader folding case, so names with capitals are written as strings.
+  It uses only characters the fonts have, but lowers h k l m n p s t
+  where WT_SESSION, WEZTERM_PANE or TERM_PROGRAM says the terminal falls
+  back to other fonts (conhost does not): the tests clear them.
 - **Messages.** A mistake on the command line or at startup is one line
   on stderr, `mit-scheme: what is wrong`, with a non-zero exit and no
   banner or goodbye: the microcode's are in option.c, the runtime's in
