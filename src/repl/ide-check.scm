@@ -1774,34 +1774,58 @@
       (collect-definitions! (parsed-forms parsed) #f))
     (reverse (check-definitions check))))
 
-;;; The arity of a top-level definition, from its form, or #f.  Of a
-;;; curried one, (define ((f a) b) ...), that of (f a).
-(define (definition-arity name-node form)
-  (and (list-node? form)
-       (let ((items (node-items form)))
-	 (and (pair? items)
-	      (pair? (cdr items))
-	      (let ((target (let loop ((target (cadr items)))
-			      (if (and (list-node? target)
-				       (pair? (node-items target))
-				       (list-node? (car (node-items target))))
-				  (loop (car (node-items target)))
-				  target))))
-		(cond ((and (list-node? target)
-			    (pair? (node-items target))
-			    (eq? (car (node-items target)) name-node))
-		       (for-each-formal (lambda (node) node)
-					(make-node 'list 0 0 (node-datum target)
-						   (cdr (node-items target)) #t)))
-		      ((and (eq? target name-node)
-			    (pair? (cddr items))
-			    (list-node? (caddr items))
-			    (let ((value (node-items (caddr items))))
-			      (and (pair? value)
-				   (named? (car value) 'lambda)
-				   (pair? (cdr value))
-				   (for-each-formal (lambda (node) node) (cadr value))))))
-		      (else #f)))))))
+;;; How the top-level definition FORM of NAME-NODE in TEXT is called:
+;;; (arity . header), each #f if it is not a procedure's.  The arity is
+;;; as for-each-formal gives it; the header, "(name a b)", as the text
+;;; spells it.  Of a curried definition, (define ((f a) b) ...), those
+;;; of (f a).
+(define (definition-signature text name-node form)
+  (or (and (list-node? form)
+	   (let ((items (node-items form)))
+	     (and (pair? items)
+		  (pair? (cdr items))
+		  (let ((target (let loop ((target (cadr items)))
+				  (if (and (list-node? target)
+					   (pair? (node-items target))
+					   (list-node? (car (node-items target))))
+				      (loop (car (node-items target)))
+				      target))))
+		    (cond ((and (list-node? target)
+				(pair? (node-items target))
+				(eq? (car (node-items target)) name-node))
+			   (cons (for-each-formal
+				  (lambda (node) node)
+				  (make-node 'list 0 0 (node-datum target)
+					     (cdr (node-items target)) #t))
+				 (one-line (node-text text target))))
+			  ((and (eq? target name-node)
+				(pair? (cddr items))
+				(list-node? (caddr items)))
+			   (let ((value (node-items (caddr items))))
+			     (and (pair? value)
+				  (named? (car value) 'lambda)
+				  (pair? (cdr value))
+				  (let ((formals (cadr value)))
+				    (cons (for-each-formal (lambda (node) node) formals)
+					  (lambda-header text name-node formals))))))
+			  (else #f))))))
+      '(#f . #f)))
+
+;;; "(name a b)" for (define name (lambda (a b) ...)).
+(define (lambda-header text name-node formals)
+  (string-append "(" (symbol->string (node-datum name-node))
+		 (let ((s (node-text text formals)))
+		   (cond ((not (list-node? formals)) (string-append " . " s ")"))
+			 ((> (string-length s) 2)
+			  (string-append " " (substring s 1 (string-length s))))
+			 (else ")")))))
+
+(define (node-text text node)
+  (substring text (node-start node) (node-end node)))
+
+(define (one-line string)
+  (decorated-string-append "" " " ""
+			   (burst-string string char-whitespace? #t)))
 
 ;;;; What other editors call
 

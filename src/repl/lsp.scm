@@ -414,13 +414,13 @@
 		 (and text
 		      (let ((parsed (parse-text text)))
 			(map (lambda (definition)
-			       (let ((node (car definition))
-				     (position (offset->position parsed (node-start (car definition)))))
+			       (let* ((node (car definition))
+				      (position (offset->position parsed (node-start node)))
+				      (signature
+				       (definition-signature text node (caddr definition))))
 				 (list (node-datum node) (cadr definition) path
 				       (car position) (cdr position)
-				       (definition-arity node (caddr definition))
-				       (form-header text node (caddr definition)
-						    (node-datum node)))))
+				       (car signature) (cdr signature))))
 			     (file-definitions parsed))))))
 	  (hash-table-set! loaded-files path (cons time definitions))
 	  definitions))))
@@ -622,14 +622,14 @@
 	(set-workspace-entries!
 	 (path-key path)
 	 (map (lambda (definition)
-		(let ((node (car definition))
-		      (form (caddr definition)))
-		  (let ((position (check-position check (node-start node))))
-		    (list (node-datum node) (cadr definition) path
-			  (car position) (cdr position)
-			  (definition-arity node form)
-			  (form-header (check-text-string check) node form
-				       (node-datum node))))))
+		(let* ((node (car definition))
+		       (position (check-position check (node-start node)))
+		       (signature
+			(definition-signature (check-text-string check) node
+					      (caddr definition))))
+		  (list (node-datum node) (cadr definition) path
+			(car position) (cdr position)
+			(car signature) (cdr signature))))
 	      (check-definitions check))))))
 
 ;;; ENTRIES (#f: none) are now those of the file KEY.  When a name or an
@@ -1239,45 +1239,9 @@
   (let ((node (binding-node binding))
 	(form (binding-form binding)))
     (if (and node form)
-	(form-header (check-text-string check) node form (binding-name binding))
+	(cdr (definition-signature (check-text-string check) node form))
 	(let ((location (binding-location binding)))
 	  (and location (pair? (cdddr location)) (cadddr location))))))
-
-;;; The header of FORM, a definition in TEXT of NODE's NAME.
-(define (form-header text node form name)
-  (and (list-node? form)
-	 (let ((items (node-items form)))
-	   (and (pair? items) (pair? (cdr items))
-		(let ((target (cadr items)))
-		  (cond ((and (list-node? target) (not (eq? target node)))
-			 ;; The innermost list whose head is the name.
-			 (let loop ((target target))
-			   (let ((head (and (pair? (node-items target)) (car (node-items target)))))
-			     (cond ((eq? head node)
-				    (one-line (substring text (node-start target) (node-end target))))
-				   ((list-node? head) (loop head))
-				   (else #f)))))
-			((and (eq? target node) (pair? (cddr items)) (list-node? (caddr items)))
-			 (let ((value (node-items (caddr items))))
-			   (and (pair? value)
-				(named? (car value) 'lambda)
-				(pair? (cdr value))
-				(string-append "(" (symbol->string name)
-					       (let ((formals (cadr value)))
-						 (if (list-node? formals)
-						     (let ((s (substring text (node-start formals) (node-end formals))))
-						       (if (> (string-length s) 2)
-							   (string-append " " (substring s 1 (string-length s)))
-							   ")"))
-						     (string-append " . "
-								    (substring text (node-start formals)
-									       (node-end formals))
-								    ")")))))))
-			(else #f)))))))
-
-(define (one-line string)
-  (let loop ((words (burst-string string char-whitespace? #t)))
-    (decorated-string-append "" " " "" words)))
 
 (define (first-lines text start end count)
   (let loop ((i start) (count count))
