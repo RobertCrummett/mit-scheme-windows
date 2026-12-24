@@ -213,10 +213,14 @@ OS_bind_tcp_server_socket (Tchannel channel, void * host, unsigned int port)
   memcpy ((& (address . sin_addr)), host, (sizeof (address . sin_addr)));
   (address . sin_port) = port;
 
+  /* Windows port: a port that another server listens on is in use, as on
+     Unix.  With SO_REUSEADDR, Windows lets a second socket bind it too,
+     and gives the connections to either (start-swank and start-slynk
+     would both take 4005).  */
   VOID_SOCKET_CALL
     (setsockopt, ((CHANNEL_SOCKET (channel)),
 		  SOL_SOCKET,
-		  SO_REUSEADDR,
+		  SO_EXCLUSIVEADDRUSE,
 		  ((void *) (&one)),
 		  (sizeof (one))));
   VOID_SOCKET_CALL
