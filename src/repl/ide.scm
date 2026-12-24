@@ -3,7 +3,9 @@
 ;;; The core shared by the editors' servers: swank.scm (SLIME), slynk
 ;;; (SLY) and lsp.scm (the language server).  install.scm loads this,
 ;;; after ide-system.scm (the little that differs between Windows and
-;;; macOS), into an environment of its own, and defines these globally:
+;;; macOS: ide-library-files, ide-cache-directory, ide-file-read-only!,
+;;; ide-file-writable! and ide-true-name), into an environment of its
+;;; own, and defines these globally:
 ;;;
 ;;; (ide-definitions symbol env)   => ((file line column) ...)
 ;;; (ide-source-text file)         => string, or #f
@@ -25,10 +27,11 @@
 ;;;   each source file it reads (or the .scm next to the .com it reads),
 ;;;   and a file's top-level definitions are read again when it changes;
 ;;; - the runtime's sources and scmutils', which the library carries
-;;;   (runtime-sources.fasl, made by src/bands/all-band.scm, and
-;;;   scmutils-sources.fasl): a definition in them is in a copy written
-;;;   when it is asked for, read-only, in the cache folder of
-;;;   ide-system.scm, so that editors open it as any file;
+;;;   (ide-library-files; on Windows runtime-sources.fasl, made by
+;;;   src/bands/all-band.scm, and scmutils-sources.fasl): a definition
+;;;   in them is in a copy written when it is asked for, read-only, in
+;;;   the cache folder of ide-system.scm, so that editors open it as any
+;;;   file;
 ;;; - (source-location object), if that is defined: where the reader saw
 ;;;   a procedure or expression.
 ;;; A definition is a top-level form (or one in a top-level begin) whose
@@ -489,22 +492,21 @@
 ;;;; The sources the library carries
 
 (define-record-type library
-    (%make-library fasl folder marker active? sources names)
+    (%make-library name marker active? sources names)
     library?
-  (fasl library-fasl)			;its file in the library
-  (folder library-folder)		;its folder in the cache
+  (name library-name)			;for ide-library-files; its folder in the cache
   (marker library-marker)		;the directory its compiled files are in
   (active? library-active?)		;() -> whether this band has its code
   (sources library-cached-sources set-library-sources!)
   (names library-cached-names set-library-names!)) ;name -> (source ...)
 
-(define (make-library fasl folder marker active?)
-  (%make-library fasl folder marker active? #f #f))
+(define (make-library name marker active?)
+  (%make-library name marker active? #f #f))
 
 (define libraries
-  (list (make-library "scmutils-sources.fasl" "scmutils" "scmutils"
+  (list (make-library "scmutils" "scmutils"
 		      (lambda () (global 'user-generic-environment)))
-	(make-library "runtime-sources.fasl" "runtime" "runtime"
+	(make-library "runtime" "runtime"
 		      (lambda () #t))))
 
 (define (active-libraries)
@@ -526,12 +528,7 @@
 			       (if (not file)
 				   (set! file (cached-file library key text)))
 			       file)))))
-		  (safely (lambda ()
-			    (let ((pathname
-				   (system-library-pathname (library-fasl library))))
-			      (if (file-exists? pathname)
-				  (fasload pathname #t)
-				  '())))
+		  (safely (lambda () (ide-library-files (library-name library)))
 			  '()))))
 	(set-library-sources! library sources)
 	sources)))
@@ -591,7 +588,7 @@
      (let ((root (ide-cache-directory)))
        (and root
 	    (let ((pathname
-		   (merge-pathnames (string-append (library-folder library) "/" key)
+		   (merge-pathnames (string-append (library-name library) "/" key)
 				    (pathname-as-directory root))))
 	      (if (not (and (file-regular? pathname)
 			    (string=? (file-text pathname) text)))

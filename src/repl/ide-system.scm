@@ -4,6 +4,22 @@
 
 (declare (usual-integrations))
 
+;;; The sources the library carries, NAME's ("runtime" or "scmutils"):
+;;; ((file-name . text) ...), or () if there are none or they cannot be
+;;; read.  Here they are NAME-sources.fasl in the library, which
+;;; all-band.scm and the build write.
+(define (ide-library-files name)
+  (call-with-current-continuation
+    (lambda (k)
+      (with-exception-handler
+	  (lambda (e) e (k '()))
+	(lambda ()
+	  (let ((pathname
+		 (system-library-pathname (string-append name "-sources.fasl"))))
+	    (if (file-exists? pathname)
+		(fasload pathname #t)
+		'())))))))
+
 ;;; The folder where ide.scm writes the sources that the library carries
 ;;; (scmutils' and the runtime's), so that editors can open them as files:
 ;;; %LOCALAPPDATA%\MIT-Scheme\sources, made here in that case.
