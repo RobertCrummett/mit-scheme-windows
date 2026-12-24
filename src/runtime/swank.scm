@@ -834,7 +834,7 @@ USA.
 	 (binding-type (if binding (get-object-type-name binding) #f))
 	 (params
 	  (if (and binding (procedure? binding))
-	      (procedure-parameters symbol env)
+	      (ide 'ide-arglist symbol env)
 	      #f)))
     (string-append
      (let ((documentation (ide 'ide-documentation symbol env)))
@@ -933,18 +933,10 @@ USA.
 
 (define (swank:operator-arglist socket name pstring)
   socket
-  (let ((v (or (ignore-errors*
-		(lambda ()
-		  (ide 'ide-arglist (string->symbol name) (pstring->env pstring))))
-	       (ignore-errors
-	    (lambda ()
-	      (call-with-output-string
-		(lambda (port)
-		  (parameterize ((current-output-port port))
-		    (carefully-pa
-		     (eval (read-from-string name)
-			   (pstring->env pstring)))))))))))
-    (if (or (not v) (condition? v)) 'nil v)))
+  (or (ignore-errors*
+       (lambda ()
+	 (ide 'ide-arglist (string->symbol name) (pstring->env pstring))))
+      'nil))
 
 (define (carefully-pa o)
   (cond ((arity-dispatched-procedure? o)
@@ -1096,15 +1088,15 @@ USA.
   (let ((op-string (find-string-before-swank-cursor-marker expr)))
     (if op-string
 	(let* ((op (string->symbol op-string))
-	       (env (buffer-env))
-	       (ans (procedure-parameters op env)))
-	  (list (cond (ans (write-to-string ans))
+	       (env (buffer-env)))
+	  (list (cond ((ide 'ide-arglist op env))
 		      ((and (eq? 'normal (environment-reference-type env op))
 			    (procedure? (environment-lookup env op)))
 		       (string-append "(" op-string " ...): "
-				      (arity-text
-				       (procedure-arity
-					(environment-lookup env op)))))
+				      (or (ide 'ide-arity-text
+					       (procedure-arity
+						(environment-lookup env op)))
+					  "")))
 		      (else ':not-available))
 		't))
 	(list ':not-available 't))))
@@ -1501,9 +1493,8 @@ swank:xref
 
 (define (swank:simple-completions socket string pstring)
   socket
-  (let ((strings (all-completions string (pstring->env pstring))))
-    (list (sort strings string<?)
-	  (longest-common-prefix strings))))
+  (let ((strings (or (ide 'ide-completions string (pstring->env pstring)) '())))
+    (list strings (longest-common-prefix strings))))
 
 (define (all-completions prefix environment)
   (let ((prefix
@@ -1525,7 +1516,7 @@ swank:xref
   socket options
   (list (map (lambda (completion)
 	       (list completion 1 (list (list 0 string)) ""))
-	     (sort (all-completions string (pstring->env pstring)) string<?))
+	     (or (ide 'ide-completions string (pstring->env pstring)) '()))
 	'nil))
 
 (define (swank:fuzzy-completion-selected socket original completion)
@@ -1549,22 +1540,20 @@ swank:xref
 	 (if (elisp-true? external-only?)
 	     system-global-environment
 	     (pstring->env pstring))))
-    (map (lambda (symbol)
-	   `(:designator ,(symbol->string symbol)
-	     ,@(case (environment-reference-type env symbol)
-		 ((unbound) '())
-		 ((unassigned) '(:variable "unassigned"))
-		 ((macro) '(:macro "syntax"))
-		 (else
-		  (let ((v (environment-lookup env symbol)))
-		    (if (procedure? v)
-			(let ((params
-			       (ignore-errors
-				(lambda () (procedure-parameters symbol env)))))
-			  `(:function ,(write-to-string
-					(if (pair? params) params v))))
-			`(:variable ,(->line v))))))))
-	 (apropos-list text env #t))))
+    (map (lambda (entry)
+	   (let ((symbol (string->symbol (car entry))))
+	     `(:designator ,(car entry)
+	       ,@(case (environment-reference-type env symbol)
+		   ((unbound) '())
+		   ((unassigned) '(:variable "unassigned"))
+		   ((macro) '(:macro "syntax"))
+		   (else
+		    (let ((v (environment-lookup env symbol)))
+		      (if (procedure? v)
+			  `(:function ,(or (ide 'ide-arglist symbol env)
+					   (write-to-string v)))
+			  `(:variable ,(->line v)))))))))
+	 (or (ide 'ide-apropos text env) '()))))
 
 (define (swank:list-all-package-names socket . args)
   socket args

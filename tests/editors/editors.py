@@ -367,6 +367,12 @@ def swank(program, work, mech):
     items = ok_value(ret)
     check(name + ' swank: apropos',
           isinstance(items, list) and items and plist(items[0]).get(Sym(':designator')), ret)
+    ret, ev = s.rex('(swank:apropos-list-for-emacs "string-pad" nil nil nil)')
+    items = [plist(i) for i in ok_value(ret) or []]
+    check(name + ' swank: apropos gives arglists',
+          any(i.get(Sym(':designator')) == 'string-pad-left'
+              and str(i.get(Sym(':function'))).startswith('(string-pad-left string n')
+              for i in items), ret)
     if not mech:
         # The reader folds case in mit-scheme, and so do completions.
         ret, ev = s.rex('(swank:simple-completions "STRING-PAD" (quote nil))')
