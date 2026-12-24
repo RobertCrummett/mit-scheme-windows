@@ -11,6 +11,7 @@
 ;;; (ide-source-text file)         => string, or #f
 ;;; (ide-arglist symbol env)       => "(name a b #!optional c)", or #f
 ;;; (ide-documentation symbol env) => string, or #f
+;;; (ide-documentation-parts symbol env) => (arglist sentence location comment code), or #f
 ;;; (ide-completions prefix env)   => sorted list of strings
 ;;; (ide-apropos string env)       => ((name . kind) ...)
 ;;; (ide-frame-location frame)     => (file line column), or #f
@@ -864,41 +865,61 @@
 
 ;;; NAME's arglist, what it is and where it is defined, the comment just
 ;;; above the definition and the definition's first lines.
-(define (ide-documentation symbol #!optional env)
+;;; The parts of what ide-documentation writes, for an editor to show
+;;; as it likes: (ARGLIST SENTENCE LOCATION COMMENT CODE).  ARGLIST is
+;;; ide-arglist's (or #f); SENTENCE says what the name is ("A
+;;; procedure"); LOCATION is the (file line column) of its first
+;;; definition (or #f), COMMENT the lines of the comment just above
+;;; that, and CODE the lines of the definition.  #f if the name is
+;;; neither bound nor defined.
+(define (ide-documentation-parts symbol #!optional env)
   (safely
    (lambda ()
      (let* ((name (->symbol symbol))
 	    (env (->env env))
 	    (kind (kind-of name env))
-	    (definitions (filter definition-location (find-definitions name env)))
-	    (arglist (ide-arglist name env)))
+	    (definitions (filter definition-location (find-definitions name env))))
        (and (or kind (pair? definitions))
-	    (call-with-output-string
-	      (lambda (port)
-		(if arglist
-		    (begin (write-string arglist port) (newline port)))
-		(write-string (describe-kind name kind env) port)
-		(if (pair? definitions)
-		  (let* ((definition (car definitions))
-			 (location (definition-location definition)))
-		    (write-string ", defined in " port)
-		    (write-string (car location) port)
-		    (write-string ", line " port)
-		    (write (+ (cadr location) 1) port)
-		    (write-string "." port)
-		    (newline port)
-		    (let ((comment (comment-above definition)))
-		      (if (pair? comment)
-			  (begin
-			    (newline port)
-			    (for-each (lambda (line)
-					(write-string line port)
-					(newline port))
-				      comment))))
-		    (newline port)
-		    (write-lines (definition-text definition) 10 port))
-		  (newline port)))))))
+	    (let ((definition (and (pair? definitions) (car definitions))))
+	      (list (ide-arglist name env)
+		    (describe-kind name kind env)
+		    (and definition (definition-location definition))
+		    (if definition (comment-above definition) '())
+		    (if definition (text-lines (definition-text definition)) '()))))))
    #f))
+
+(define (ide-documentation symbol #!optional env)
+  (let ((parts (ide-documentation-parts symbol env)))
+    (and parts
+	 (safely
+	  (lambda ()
+	    (apply
+	     (lambda (arglist sentence location comment code)
+	       (call-with-output-string
+		 (lambda (port)
+		   (if arglist
+		       (begin (write-string arglist port) (newline port)))
+		   (write-string sentence port)
+		   (if location
+		       (begin
+			 (write-string ", defined in " port)
+			 (write-string (car location) port)
+			 (write-string ", line " port)
+			 (write (+ (cadr location) 1) port)
+			 (write-string "." port)
+			 (newline port)
+			 (if (pair? comment)
+			     (begin
+			       (newline port)
+			       (for-each (lambda (line)
+					   (write-string line port)
+					   (newline port))
+					 comment)))
+			 (newline port)
+			 (write-lines code 10 port))
+		       (newline port)))))
+	     parts))
+	  #f))))
 
 (define (describe-kind name kind env)
   (case kind
@@ -923,12 +944,11 @@
 	  (reverse! (cons (string-trim-right (substring text i (string-length text)))
 			  lines))))))
 
-(define (write-lines text limit port)
-  (let ((lines (text-lines text)))
-    (for-each (lambda (line) (write-string line port) (newline port))
-	      (if (> (length lines) limit) (list-head lines limit) lines))
-    (if (> (length lines) limit)
-	(begin (write-string "  ..." port) (newline port)))))
+(define (write-lines lines limit port)	;the first LIMIT of LINES
+  (for-each (lambda (line) (write-string line port) (newline port))
+	    (if (> (length lines) limit) (list-head lines limit) lines))
+  (if (> (length lines) limit)
+      (begin (write-string "  ..." port) (newline port))))
 
 ;;; The lines of comment just above the definition, up to 8.
 (define (comment-above definition)
@@ -1214,5 +1234,5 @@
 
 (define ide-exports
   '(ide-definitions ide-source-text ide-arglist ide-documentation
-    ide-completions ide-apropos ide-arity-text ide-frame-location
-    ide-note-file! ide-references))
+    ide-documentation-parts ide-completions ide-apropos ide-arity-text
+    ide-frame-location ide-note-file! ide-references))

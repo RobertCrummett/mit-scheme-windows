@@ -370,6 +370,10 @@ def swank(program, work, mech):
     # ide.scm's parts, as editors' servers use them.
     ret, ev = listener("(ide-arity-text '(2 . 3))")
     check(name + ' swank: ide-arity-text', '"2 or 3 arguments"' in output(ev), (ret, ev))
+    ret, ev = listener("(let ((p (ide-documentation-parts 'string-pad-left)))"
+                       " (list (car p) (length p) (string? (car (caddr p)))))")
+    check(name + ' swank: ide-documentation-parts',
+          '"(string-pad-left string n #!optional char)" 5 #t' in output(ev), (ret, ev))
     ret, ev = s.rex('(swank:swank-expand-1 "(let* ((a 1) (b a)) b)")')
     check(name + ' swank: macroexpand', 'let' in str(ok_value(ret)), ret)
 
