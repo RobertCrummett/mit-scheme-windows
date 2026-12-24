@@ -85,16 +85,29 @@ USA.
 	   type
 	   'unspecific))))))
 
+(define-integrable (ascii-capital? char)
+  (and (char<=? #\A char) (char<=? char #\Z)))
+
 ;;; Only ASCII letters are folded.  Windows matches names without regard
 ;;; to case by its own table, which Unicode case mapping does not follow:
 ;;; U+0130 (capital I with a dot) lowercases to a plain i, which names a
-;;; different file.
+;;; different file.  An immutable string, copied only if it has a capital
+;;; letter: string-map's builder made each name cost 4 us.
 (define (ascii-downcase string)
-  (string-map (lambda (char)
-		(if (and (char<=? #\A char) (char<=? char #\Z))
-		    (char-downcase char)
-		    char))
-	      string))
+  (let ((end (string-length string)))
+    (let loop ((i 0))
+      (cond ((fix:= i end)
+	     (string->immutable string))
+	    ((ascii-capital? (string-ref string i))
+	     (let ((copy (string-copy string)))
+	       (do ((i i (fix:+ i 1)))
+		   ((fix:= i end))
+		 (let ((char (string-ref copy i)))
+		   (if (ascii-capital? char)
+		       (string-set! copy i (char-downcase char)))))
+	       (string->immutable copy)))
+	    (else
+	     (loop (fix:+ i 1)))))))
 
 ;;; COMPONENTS are the directory's parts, split at the separators.  An
 ;;; empty first part makes it absolute.  Without a drive, a second empty
