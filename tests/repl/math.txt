@@ -1,5 +1,7 @@
 # Mathematics on a console is drawn in Unicode, by show-expression and
 # with (math-display #t) for values; the dot over phi takes no column.
+# Scripts are raised and lowered letters, or a line above or below (y has
+# no lowered letter), with the exponent in the column of the subscript.
 #program mechanics
 #settings (math-display #t)
 wait ]=>
@@ -7,6 +9,8 @@ send (show-expression '(up (/ phidot 2) (* -1 (Omega x_1))))\r
 wait No return
 send (* 'omega_0 (expt 'xdot 2))\r
 wait ω₀
+send (show-expression '(+ (* 1/2 m (expt xdot_r 2)) (expt v_y 2) (expt q (+ n 1))))\r
+wait No return
 send (set! scmutils/unicode-display? #f)\r
 wait ]=>
 send (2d-show-expression '(* omega (/ 1 b)))\r
@@ -15,6 +19,7 @@ send (exit)\r
 #> ╭  ½ φ̇   ╮
 #> ╰ −Ω(x₁) ╯
 #= \nω₀ ẋ²\n
+#= \n½ m ẋᵣ² \+ v² \+ q¹⁺ⁿ\n           y\n
 #>       1
 #> omega -
 #>       b

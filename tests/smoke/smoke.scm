@@ -66,8 +66,10 @@
 		   (parameterize ((current-output-port port))
 		     (2d-show-expression expression)))))))
 	(check "ASCII display"
-	       (string=? (picture '(* (/ 1 2) (expt phidot 2)))
-			 "\n\n1          2\n- (dot phi) \n2           \n\n"))
+	       (and (string=? (picture '(* (/ 1 2) (expt phidot 2)))
+			      "\n\n1          2\n- (dot phi) \n2           \n\n")
+		    (string=? (picture '(expt v_y 2))
+			      "\n\n  2\nv  \n y \n\n")))
 	(fluid-let ((scmutils/unicode-display? #t))
 	  (check "Unicode display"
 		 (string=? (picture '(+ (* (/ 1 2) m (expt phidot 2))
@@ -83,7 +85,56 @@
 				"\n\n╭ ½ x ╮\n│     │\n│  a  │\n│  ─  │\n╰  b  ╯\n\n")))
 	  (check "Unicode tuples"
 		 (string=? (picture '(up (sqrt (+ x y)) (down ((partial 0) L) (* -1 a))))
-			   "\n\n╭ √(x + y) ╮\n│          │\n│ ┌ ∂₀L ┐  │\n╰ └ −a  ┘  ╯\n\n"))))
+			   "\n\n╭ √(x + y) ╮\n│          │\n│ ┌ ∂₀L ┐  │\n╰ └ −a  ┘  ╯\n\n"))
+	  ;; Scripts in raised and lowered letters on the line, or else a
+	  ;; line above or below, a subscript and an exponent in one column.
+	  (check "Unicode scripts"
+		 (and (string=? (picture '(+ (* 1/2 (expt Omega 2) m (expt x_r 2))
+					     (* 1/2 (expt Omega 2) m (expt y_r 2))
+					     (* Omega m x_r ydot_r)
+					     (* -1 Omega m xdot_r y_r)
+					     (* 1/2 m (expt xdot_r 2))
+					     (* 1/2 m (expt ydot_r 2))))
+				"\n\n½ Ω² m xᵣ² + ½ Ω² m yᵣ² + Ω m xᵣ ẏᵣ − Ω m ẋᵣ yᵣ + ½ m ẋᵣ² + ½ m ẏᵣ²\n\n")
+		      (string=? (picture '(+ (expt x_10 3) (* m_1 (expt x n))
+					     (expt theta_1 2) (expt v_y 2)
+					     (expt x_r 2) (expt xdot_r 2)
+					     (expt q (+ 1 n))))
+				"\n\nx₁₀³ + m₁ xⁿ + θ₁² + v² + xᵣ² + ẋᵣ² + q¹⁺ⁿ\n                      y                   \n\n")
+		      (string=? (picture '(+ (expt x_r -1) (expt x (- n 1))
+					     (expt x (* 2 n)) (expt x_r (+ 1 n))))
+				"\n\nxᵣ⁻¹ + xⁿ⁻¹ + x²ⁿ + xᵣ¹⁺ⁿ\n\n")))
+	  (check "Unicode scripts stacked"
+		 (and (string=? (picture '(expt v_y 2)) "\n\nv²\n y\n\n")
+		      (string=? (picture '(+ (expt v_y omega)
+					     (expt omega_cm (/ 3 2))))
+				"\n\n ω    ³/₂\nv  + ω   \n y    cm \n\n")
+		      (string=? (picture '(* (expt x_r omega) (expt theta_1 Q)))
+				"\n\n ω  Q\nxᵣ θ₁\n\n")
+		      (string=? (picture '(+ (expt omega_cm 2) (expt p_y n)))
+				"\n\nω²  + pⁿ\n cm    y\n\n")))
+	  (check "Unicode scripts in fractions and tuples"
+		 (and (string=? (picture '(/ (* m (expt xdot_r 2)) (* 2 l_1)))
+				"\n\nm ẋᵣ²\n─────\n2 l₁ \n\n")
+		      (string=? (picture '(+ (/ (expt v_y 2) (* 2 g))
+					     (/ (expt p_y 2) m_1)))
+				"\n\nv²    p²\n y     y\n─── + ──\n2 g   m₁\n\n")
+		      (string=? (picture '(up (expt xdot_r 2)
+					      (down (* 1/2 m (expt xdot_r 2))
+						    (expt v_y 2))))
+				"\n\n╭     ẋᵣ²     ╮\n│             │\n│ ┌ ½ m ẋᵣ² ┐ │\n│ │         │ │\n│ │   v²    │ │\n╰ └    y    ┘ ╯\n\n")
+		      (string=? (picture '(+ (expt (+ x_r y) 2) (expt (* a x_r) n)
+					     (expt (/ a b) 2) (expt (/ a b) q)))
+				"\n\n                                    q\n                      ╭ a ╮²   ╭ a ╮ \n(xᵣ + y)² + (a xᵣ)ⁿ + │ ─ │  + │ ─ │ \n                      ╰ b ╯    ╰ b ╯ \n\n")))
+	  (check "Unicode names"
+		 (and (string=? (picture '(+ (* theta_r omega_cm) (expt phi_x 2)
+					     (expt omega_r 3)))
+				"\n\nθᵣ ω   + φₓ² + ωᵣ³\n    cm            \n\n")
+		      (string=? (picture '(+ x_rev q_10 x_r1 x_rot x^n x^2_r))
+				"\n\n                                2ᵣ\nxᵣₑᵥ + q₁₀ + xᵣ₁ + x    + xⁿ + x  \n                    rot           \n\n")
+		      (string=? (picture '(+ ((D x_r) t) (((expt D 2) theta_1) t)
+					     (((partial 0) L) q_r) (((expt D n) f) t)))
+				"\n\nDxᵣ(t) + D²θ₁(t) + ∂₀L(qᵣ) + Dⁿf(t)\n\n")))))
       (check "source"
 	     (string-search-forward
 	      "(define ((Lagrange-equations"

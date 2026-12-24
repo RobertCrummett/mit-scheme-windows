@@ -1360,8 +1360,10 @@ USA.
 ;;; The same layout as the ASCII display, with
 ;;;   Greek letters for their names, and the signs for hbar, infty, nabla;
 ;;;   a dot (or two) over a letter for xdot (xdotdot), and primes;
-;;;   raised and lowered digits, on the line, for whole-number exponents
-;;;   and subscripts;
+;;;   exponents and subscripts in raised and lowered characters, on the
+;;;   line, where Unicode and the fonts have them all (ẋᵣ², q¹⁺ⁿ); else a
+;;;   line above or below.  A subscript and an exponent go in one column
+;;;   after the name, as in TeX;
 ;;;   the partial sign with its index lowered, and the root sign;
 ;;;   a fraction of numbers on the line, if nothing beside it is tall;
 ;;;   drawn fraction bars, parentheses and brackets.  An up is in
@@ -1376,22 +1378,38 @@ USA.
 (define (box->string box)		;a one-line box's text
   (apply string-append (line-elements (car (box-lines box)))))
 
-;;; BOX's text in the characters of TABLE, an alist; #f if BOX is taller
-;;; than a line or TABLE does not have them all.
+;;; BOX's text in the characters of TABLE, an alist, without its spaces
+;;; (1 + n raised is ¹⁺ⁿ); #f if BOX is taller than a line or TABLE does
+;;; not have them all.
 (define (translate-box box table)
   (and (one-line? box)
        (let ((chars
 	      (map (lambda (char) (assv char table))
-		   (string->list (box->string box)))))
+		   (remove (lambda (char) (char=? char #\space))
+			   (string->list (box->string box))))))
 	 (and (pair? chars)
 	      (every pair? chars)
 	      (list->string (map cdr chars))))))
 
+;;; The raised and lowered characters are those Consolas (conhost's font)
+;;; has that Cascadia Mono (Windows Terminal's) has too, or that Windows
+;;; Terminal draws from Segoe UI, narrower than a cell, by DirectWrite's
+;;; fallback.  (Of these, Cascadia Mono has only the digits and ⁿ ʷ ʸ ᶻ ᶿ;
+;;; WezTerm falls back to the system's fonts.)  Unicode raises no q, C,
+;;; F, Q, S, X, Y or Z, and lowers only a e h i j k l m n o p r s t u v x
+;;; ə of the letters; of those, h k l m n p s t are left out: Consolas
+;;; lacks them and conhost, which has no fallback, draws a box.
+(define (script-table from to)
+  (map cons (string->list from) (string->list to)))
+
 (define superscripts
-  (map cons (string->list "0123456789\x2212;") (string->list "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")))
+  (script-table
+   "0123456789+\x2212;=()abcdefghijklmnoprstuvwxyzABDEGHIJKLMNOPRTUVWαβγδεθιφχ"
+   "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂᵅᵝᵞᵟᵋᶿᶥᵠᵡ"))
 
 (define subscripts
-  (map cons (string->list "0123456789\x2212;") (string->list "₀₁₂₃₄₅₆₇₈₉₋")))
+  (script-table "0123456789+\x2212;=()aeijoruvxəβγρφχ"
+		"₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₒᵣᵤᵥₓₔᵦᵧᵨᵩᵪ"))
 
 (define (ends-raised? box)		;so another exponent would run on
   (and (one-line? box)
@@ -1516,41 +1534,94 @@ USA.
 	  (set! tall-drawn? #t)
 	  (uni:stacked-quotient args)))))
 
-;;; The bar of a fraction of fractions is wider than theirs.
+;;; The bar of a fraction of fractions is wider than theirs (not of a
+;;; fraction with a subscript below a line).
 (define (uni:stacked-quotient args)
+  (define (has-bar? box)
+    (any (lambda (line)
+	   (string-search-forward "─"
+				  (apply string-append (line-elements line))
+				  0))
+	 (box-lines box)))
   (let* ((box1 (car args))
 	 (box2 (cadr args))
 	 (width (max (box-width box1) (box-width box2)))
-	 (bar (make-string (if (and (one-line? box1) (one-line? box2))
-			       width
-			       (+ width 2))
+	 (bar (make-string (if (or (has-bar? box1) (has-bar? box2))
+			       (+ width 2)
+			       width)
 			   #\─)))
     (make-box-with-bp 120 (glue-below (glue-above box1 bar) box2))))
 
+(define (pad-box-right-to-width width box)
+  (let ((pad (make-blank-line-elts (- width (box-width box)))))
+    (make-box (box-voffset box)
+	      width
+	      (box-binding-power box)
+	      (map (lambda (line) (make-line (append (line-elements line) pad)))
+		   (box-lines box)))))
+
+;;; NUCLEUS, a box one line high, with the scripts RAISED and LOWERED (#f
+;;; or boxes) in one column after it, as in TeX: on its line in raised
+;;; and lowered characters (the lowered first, ẋᵣ²) where there are such
+;;; for all of a script, else a line above or below.
+(define (attach-scripts uptable nucleus raised lowered)
+  (let* ((up (and raised (translate-box raised superscripts)))
+	 (down (and lowered (translate-box lowered subscripts)))
+	 (above (and raised (not up) (insure-bp uptable 100 raised)))
+	 (below (and lowered (not down) (insure-bp uptable 140 lowered)))
+	 (line (string-append (or down "") (or up "")))
+	 (width (max (box-width line)
+		     (if above (box-width above) 0)
+		     (if below (box-width below) 0)))
+	 (pad (lambda (box) (pad-box-right-to-width width box)))
+	 (with-above (if above (glue-above (pad above) (pad line)) (pad line)))
+	 (column (if below (glue-below with-above (pad below)) with-above)))
+    (glue-horiz
+     (list nucleus (shift-zero-to (box-voffset nucleus) column)))))
+
+;;; The nucleus and script of each subscripted box, so that an exponent
+;;; goes in the column of the script.
+(define subscripted (make-key-weak-eqv-hash-table))
+
+;;; The exponent of a subscripted name goes in the column of its subscript
+;;; (ẋᵣ², and v² over y); one in raised characters goes on the top line of
+;;; a tall base in brackets.
 (define (uni:unparse-expt uptable args)
-  (let ((raised (translate-box (cadr args) superscripts))
-	(base (insure-bp uptable 140 (car args))))
-    (if (and raised (one-line? base))
-	(make-box-with-bp
-	 130
-	 (glue-horiz (list (if (ends-raised? base)
-			       (uni:parenthesize uptable base)
-			       base)
-			   raised)))
-	(2d:unparse-expt uptable args))))
+  (let* ((base (insure-bp uptable 140 (car args)))
+	 (parts (hash-table-ref/default subscripted base #f)))
+    (make-box-with-bp
+     130
+     (cond (parts
+	    (attach-scripts uptable (car parts) (cadr args) (cdr parts)))
+	   ((one-line? base)
+	    (attach-scripts uptable
+			    (if (ends-raised? base)
+				(uni:parenthesize uptable base)
+				base)
+			    (cadr args)
+			    #f))
+	   ((and (= (box-binding-power base) max-bp)
+		 (translate-box (cadr args) superscripts))
+	    => (lambda (raised)
+		 (glue-horiz
+		  (list base (shift-top-to (box-voffset base) raised)))))
+	   (else
+	    (2d:unparse-expt uptable args))))))
 
 (define (uni:unparse-superscript uptable args)
-  (let ((raised (translate-box (cadr args) superscripts))
-	(top (insure-bp uptable 140 (car args))))
-    (if (and raised (one-line? top))
-	(make-box-with-bp 140 (glue-horiz (list top raised)))
+  (let ((top (insure-bp uptable 140 (car args))))
+    (if (one-line? top)
+	(make-box-with-bp 140 (attach-scripts uptable top (cadr args) #f))
 	(2d:unparse-superscript uptable args))))
 
 (define (uni:unparse-subscript uptable args)
-  (let ((lowered (translate-box (cadr args) subscripts))
-	(top (insure-bp uptable 140 (car args))))
-    (if (and lowered (one-line? top))
-	(make-box-with-bp 140 (glue-horiz (list top lowered)))
+  (let ((top (insure-bp uptable 140 (car args))))
+    (if (one-line? top)
+	(let ((box
+	       (make-box-with-bp 140
+				 (attach-scripts uptable top #f (cadr args)))))
+	  (hash-table-set! subscripted box (cons top (cadr args)))
+	  box)
 	(2d:unparse-subscript uptable args))))
 
 (define (uni:unparse-second-derivative uptable args)
