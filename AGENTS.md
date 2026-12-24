@@ -91,8 +91,11 @@ Things that are not obvious:
   text is analysed after, unless another key has come, and drawn again
   if that changed its styles. Only rows that changed are written: ConPTY
   shows a write of more than 4 kB in two frames 16 ms apart, and a
-  122-line input took 31 ms a key. Rows scrolled off the window are left
-  alone, not drawn again into the scrollback.
+  122-line input took 31 ms a key. An input taller than the window fills
+  it as a file fills a full-screen editor: the rows shown follow the
+  cursor, moved by deleting or inserting lines at the window's top, and
+  none goes into the scrollback until the input is left, when all of it
+  is written once (tests\repl\tall.txt).
 - **Repainting** (src/repl/screen.scm): console output is recorded with the
   names of its styles, never their escape sequences, so write in a style
   with `with-style`, and what is not text (cursor moves) with

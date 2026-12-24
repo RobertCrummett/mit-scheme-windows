@@ -6,6 +6,7 @@
 #
 # Besides ptytest's directives, a script's comments can hold:
 #   #program mechanics   run mechanics.exe (not mit-scheme.exe)
+#   #rows N              a window N rows high (else 60), 100 columns wide
 #   #env NAME=VALUE      set an environment variable
 #   #settings TEXT       a line of the REPL settings file (else empty)
 #   #> TEXT              a line of the screen: consecutive #> lines must
@@ -55,6 +56,7 @@ foreach(script IN LISTS scripts)
   string(REPLACE "\r\n" "\n" text "${text}")
 
   set(program mit-scheme)
+  set(rows 60)
   set(settings "")
   set(envs "")
   set(checks "")
@@ -62,6 +64,8 @@ foreach(script IN LISTS scripts)
     pop_line(text line)
     if(line MATCHES "^#program (.*)$")
       set(program "${CMAKE_MATCH_1}")
+    elseif(line MATCHES "^#rows ([0-9]+)$")
+      set(rows "${CMAKE_MATCH_1}")
     elseif(line MATCHES "^#env ([^=]*)=(.*)$")
       set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
       string(APPEND envs "${CMAKE_MATCH_1}\n")
@@ -80,7 +84,7 @@ foreach(script IN LISTS scripts)
   set(ENV{MITSCHEME_REPL_HISTORY} "${WORK}/${name}-history")
 
   execute_process(
-    COMMAND "${PTYTEST}" -s -c 100 -r 60 -t 30 -d mitscheme-repl-test
+    COMMAND "${PTYTEST}" -s -c 100 -r ${rows} -t 30 -d mitscheme-repl-test
       "${script}" "${BIN}/${program}.exe"
     WORKING_DIRECTORY "${WORK}"
     OUTPUT_VARIABLE screen ERROR_VARIABLE errors ENCODING UTF-8

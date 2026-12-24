@@ -13,5 +13,5 @@ send \r
 wait ;Value
 wait ]=>
 send (exit)\r
-#trace= \nkey 114 [^\n]*\ndraw quick {prompt}1 ]=> {}\(car \ndraw full {prompt}1 ]=> {}\({procedure}car \nkey 32 
+#trace= \nkey 114 [^\n]*\ndraw quick [0-9]+ {prompt}1 ]=> {}\(car \ndraw full [0-9]+ {prompt}1 ]=> {}\({procedure}car \nkey 32 
 #trace! \nkey 41 [^\n]*\ndraw [^\n]*\ndraw [^\n]*\ndraw 

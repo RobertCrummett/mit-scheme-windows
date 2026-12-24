@@ -1176,11 +1176,11 @@
   (let ((buf "")
 	(pt 0)
 	(cursor-row 0)			;cursor's row within the drawn region
-	(region-rows 1)
-	(drawn-screen #f)		;its rows as written, or #f: redraw all
+	(drawn-screen #f)		;its rows as written, or #f: none yet
 	(drawn-width #f)		;and the window's size then
 	(drawn-height #f)
-	(top-row 0)			;the region's row at the window's top
+	(view-top #f)			;see write-rows!
+	(view-rows #f)
 	(history-pos -1)		;-1: editing the new entry
 	(draft "")
 	(kill "")
@@ -1304,80 +1304,156 @@
 		      (end-row!)
 		      (set! row (+ row 1))
 		      (chunk (+ i w)))))))
-	(write-rows! (list->vector (reverse screen-rows)) w target-row target-col)
-	(set! drawn-rows (reverse rows))
-	(set! drawn-styles styles)
-	(if trace-file			;the cursor's row, as {style}text
-	    (trace "draw" (if quick "quick" "full")
-		   (apply string-append
-			  (map (lambda (run)
-				 (string-append
-				  "{" (if (car run) (symbol->string (car run)) "")
-				  "}" (cdr run)))
-			       (list-ref drawn-rows target-row)))))))
+	(let ((written
+	       (write-rows! (list->vector (reverse screen-rows))
+			    w target-row target-col)))
+	  (set! drawn-rows (reverse rows))
+	  (set! drawn-styles styles)
+	  ;; How much was written, and the cursor's row as {style}text.
+	  (if trace-file
+	      (trace "draw" (if quick "quick" "full") written
+		     (apply string-append
+			    (map (lambda (run)
+				   (string-append
+				    "{" (if (car run) (symbol->string (car run)) "")
+				    "}" (cdr run)))
+				 (list-ref drawn-rows target-row))))))))
 
     ;; Show the region's ROWS (strings), and put the cursor at TARGET-ROW
-    ;; and TARGET-COL.  Only the rows that changed are written: a key in a
-    ;; long input writes a row, not the input.  (ConPTY shows a write of
-    ;; more than the port's buffer, 4 kB or some 70 rows, in two frames 16
-    ;; ms apart, the first half drawn.)  Rows above TOP-ROW have scrolled
-    ;; off the window, and are left as they are, not drawn again under it.
+    ;; and TARGET-COL.  Only what changed is written: a key in a long input
+    ;; writes a row, not the input.  (ConPTY shows a write of more than the
+    ;; port's buffer, 4 kB or some 70 rows, in two frames 16 ms apart, the
+    ;; first half drawn.)
+    ;;
+    ;; A region that fits in the window is where it was written, and new
+    ;; rows at its end scroll the window up, as text does.  One taller than
+    ;; the window fills it, and is shown as a full-screen editor shows a
+    ;; file: the window's rows, VIEW-ROWS, are the region's from VIEW-TOP,
+    ;; and follow the cursor, moved with lines deleted at the window's top
+    ;; or inserted there, which go to no scrollback.  So none of the
+    ;; region goes into the scrollback until it is left (leave-region!).
     (define (write-rows! rows w target-row target-col)
       (let* ((n (vector-length rows))
 	     (height (let ((h (output-port/y-size port)))
 		       (and (exact-positive-integer? h) h)))
-	     (top (and height
-		       (eqv? w drawn-width)
-		       (eqv? height drawn-height)
-		       top-row))	;#f: where the region is is not known
-	     (old (and top drawn-screen))
-	     (at cursor-row)
+	     (top (or view-top 0))
+	     (cur (- cursor-row top))	;the cursor's row, from the top
 	     (pieces (list (esc "[?25l") sgr-reset)))
 	(define (emit . strings) (set! pieces (append (reverse strings) pieces)))
-	(define (move! to)		;to a row of the region drawn
-	  (cond ((< to at) (emit (esc "[" (number->string (- at to)) "A")))
-		((> to at) (emit (esc "[" (number->string (- to at)) "B"))))
-	  (set! at to))
-	(if (and old
-		 (> n top)
-		 ;; The cursor stays in the window: new rows scroll it up.
-		 (>= target-row (max top (- n height))))
-	    (let ((m (vector-length old)))
-	      (do ((i top (+ i 1)))
-		  ((= i n))
-		(cond ((>= i m)		;a new row, below the others
-		       (move! (- i 1))
-		       (emit "\r\n" (vector-ref rows i) (esc "[K"))
-		       (set! at i))
-		      ((not (string=? (vector-ref rows i) (vector-ref old i)))
-		       (move! i)
-		       (emit "\r" (vector-ref rows i) (esc "[K")))))
-	      (if (< n m)
-		  (begin (move! n) (emit "\r" (esc "[J"))))
-	      (set! top (max top (- n height))))
-	    ;; All of it, from the top of the window if it is taller.
-	    (let ((start (if (and top (> n top) (>= target-row top)) top 0)))
-	      (move! start)
-	      (emit "\r" (esc "[J"))
-	      (do ((i start (+ i 1)))
-		  ((= i n))
-		(if (> i start) (emit "\r\n"))
-		(emit (vector-ref rows i)))
-	      (set! at (- n 1))
-	      (set! top (and height (max (if (= start 0) 0 top) (- n height))))))
-	(move! target-row)
+	(define (go! row)		;to ROW, counted from the top
+	  (cond ((< row cur) (emit (esc "[" (number->string (- cur row)) "A")))
+		((> row cur) (emit (esc "[" (number->string (- row cur)) "B"))))
+	  (set! cur row))
+	;; ROWS where OLD are: those that differ are written again, and
+	;; those beyond OLD's below them.
+	(define (fit! rows old)
+	  (let ((n (vector-length rows))
+		(m (vector-length old)))
+	    (do ((i 0 (+ i 1)))
+		((= i n))
+	      (cond ((>= i m)
+		     (go! (- i 1))
+		     (emit "\r\n" (vector-ref rows i) (esc "[K"))
+		     (set! cur i))
+		    ((not (string=? (vector-ref rows i) (vector-ref old i)))
+		     (go! i)
+		     (emit "\r" (vector-ref rows i) (esc "[K")))))
+	    (if (< n m)
+		(begin (go! n) (emit "\r" (esc "[J"))))))
+	;; The view of ROWS, the region having been M rows: the window
+	;; follows the cursor, and the end if it was at the end.
+	(define (view! m)
+	  (let* ((new-top
+		  (max 0
+		       (min (- n height)
+			    (max (- target-row (- height 1))
+				 (min target-row
+				      (if (= top (- m height)) (- n height) top))))))
+		 (d (- new-top top)))
+	    (cond ((= d 0))
+		  ((< (abs d) height)
+		   (go! 0)
+		   (emit "\r" (esc "[" (number->string (abs d)) (if (> d 0) "M" "L")))
+		   (let ((shifted (make-vector height "")))
+		     (do ((j 0 (+ j 1)))
+			 ((= j height))
+		       (let ((k (+ j d)))
+			 (if (< -1 k height)
+			     (vector-set! shifted j (vector-ref view-rows k)))))
+		     (set! view-rows shifted)))
+		  (else (vector-fill! view-rows #f)))
+	    (set! top new-top)
+	    (do ((j 0 (+ j 1)))
+		((= j height))
+	      (let ((want (if (< (+ top j) n) (vector-ref rows (+ top j)) "")))
+		(if (not (equal? want (vector-ref view-rows j)))
+		    (begin
+		      (go! j)
+		      (emit "\r" want (esc "[K"))
+		      (vector-set! view-rows j want)))))))
+	;; ROWS, which do not fit in the window, where OLD are, which do:
+	;; their first HEIGHT rows fill it, and then the view of them.
+	(define (fill! old)
+	  (fit! (subvector rows 0 height) old)
+	  (set! view-rows (subvector rows 0 height))
+	  (view! height))
+	(cond ((and drawn-screen
+		    (eqv? w drawn-width)
+		    (eqv? height drawn-height))
+	       (cond (view-top (view! (vector-length drawn-screen)))
+		     ((or (not height) (<= n height)) (fit! rows drawn-screen))
+		     (else (fill! drawn-screen))))
+	      (else
+	       ;; A new region; or the window's size changed, and the console
+	       ;; host and the terminal have each wrapped the rows anew.
+	       (go! 0)
+	       (emit "\r" (esc "[J"))
+	       (set! top 0)
+	       (set! cur 0)
+	       (if (or (not height) (<= n height))
+		   (fit! rows (vector ""))
+		   (fill! (vector "")))))
+	(go! (- target-row top))
 	(emit "\r")
 	(if (> target-col 0) (emit (esc "[" (number->string target-col) "C")))
 	(emit (esc "[?25h"))
+	(set! view-top (and height (> n height) top))
 	(set! cursor-row target-row)
-	(set! region-rows n)
 	(set! drawn-screen rows)
 	(set! drawn-width w)
 	(set! drawn-height height)
-	;; A cursor above the window is shown at its top, in the wrong row.
-	(set! top-row (and top (>= target-row top) top))
-	(out (apply string-append (reverse pieces)))
-	(flush-output port)))
+	(let ((written (apply string-append (reverse pieces))))
+	  (out written)
+	  (flush-output port)
+	  (string-length written))))
+
+    ;; Leave the cursor on a fresh line below the region.  A view is
+    ;; written whole from the window's top, so that the scrollback has
+    ;; the region once, in order.
+    (define (leave-region!)
+      (if view-top
+	  (begin
+	    (out (esc "[?25l") sgr-reset)
+	    (let ((up (- cursor-row view-top)))
+	      (if (> up 0) (out (esc "[" (number->string up) "A"))))
+	    (out "\r" (esc "[J"))
+	    (do ((i 0 (+ i 1)))
+		((= i (vector-length drawn-screen)))
+	      (if (> i 0) (out "\r\n"))
+	      (out (vector-ref drawn-screen i)))
+	    (out (esc "[?25h")))
+	  (let ((down (if drawn-screen
+			  (- (vector-length drawn-screen) 1 cursor-row)
+			  0)))
+	    (if (> down 0) (out (esc "[" (number->string down) "B")))))
+      (out "\r\n")
+      (check-size! port)
+      (record-drawn-rows!)
+      (set-port-previous! port #\newline)
+      (set! cursor-row 0)
+      (set! drawn-screen #f)
+      (set! view-top #f)
+      (flush-output port))
 
     ;; After a key, drawn at once in the styles the text had; then, unless
     ;; another key has come, the text is analysed and drawn again if that
@@ -1389,20 +1465,6 @@
       (if (and (not (char-ready? port))
 	       (not (equal? (text-styles buf) drawn-styles)))
 	  (render! #t)))
-
-    ;; Leave the cursor on a fresh line below the region.
-    (define (leave-region!)
-      (let ((down (- region-rows 1 cursor-row)))
-	(if (> down 0) (out (esc "[" (number->string down) "B")))
-	(out "\r\n")
-	(check-size! port)
-	(record-drawn-rows!)
-	(set-port-previous! port #\newline)
-	(set! cursor-row 0)
-	(set! region-rows 1)
-	(set! drawn-screen #f)
-	(set! top-row 0)
-	(flush-output port)))
 
     (define (finish! text)
       (set! search #f)
@@ -1633,14 +1695,14 @@
 			#f))
 		     ((= code 25) (insert! kill) #f)
 		     ((= code 12)	;the lines above the input go to the scrollback
-		      (if (> cursor-row 0)
-			  (out (esc "[" (number->string cursor-row) "A")))
+		      (let ((up (- cursor-row (or view-top 0))))
+			(if (> up 0) (out (esc "[" (number->string up) "A"))))
 		      (out "\r" (esc "[J"))
 		      (editor/clear port)
 		      (set! screen-cleared? #f)
 		      (set! cursor-row 0)
 		      (set! drawn-screen #f)
-		      (set! top-row 0)
+		      (set! view-top #f)
 		      #f)
 		     ((= code 18)
 		      (set! search "")
