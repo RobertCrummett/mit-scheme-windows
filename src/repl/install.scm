@@ -3,6 +3,7 @@
 ;;; this before saving all.com, from which mechanics.com is made too.
 ;;; The editor (line-edit.scm) goes into an environment of its own,
 ;;; extending the package that can see the console port's internals, with
+;;; - styles.scm: how text looks;
 ;;; - names.scm: finds what the names in the input are.
 ;;; Only `line-editor' is added globally.  Whenever the band starts, the
 ;;; editor decides again whether to be on: only when the console's input
@@ -15,6 +16,7 @@
 	    (->environment '(runtime emacs-interface)))))
   (parameterize ((param:suppress-loading-message? #t))
     (let ((directory (directory-pathname (current-load-pathname))))
+      (load (merge-pathnames "styles" directory) env)
       (load (merge-pathnames "line-edit" directory) env)
       (load (merge-pathnames "names" directory) env)))
   ;; For mechanics-band.scm, which teaches it scmutils' procedures.

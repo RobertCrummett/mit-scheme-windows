@@ -1,0 +1,10 @@
+# A terminal with sixteen colours is given the nearest of them.
+#settings (color-depth 4)
+#settings (style 'procedure '("#ff1010"))
+#settings (style 'number '("on-#0000e0"))
+wait ]=>
+send (car '(1 2))\r
+wait ;Value
+send (exit)\r
+#= \({91}car
+#= {44}1

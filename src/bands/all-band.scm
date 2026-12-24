@@ -7,6 +7,7 @@
 (for-each load-option
 	  '(format subprocess synchronous-subprocess regular-expression
 	    mime-codec ordered-vector stepper arithmetic-interface cref))
+(cf "../repl/styles")
 (cf "../repl/line-edit")
 (cf "../repl/names")
 (load "../repl/install")

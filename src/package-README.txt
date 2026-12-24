@@ -98,6 +98,7 @@ which is read again whenever it changes; for example:
   (float-digits 6)     ; values like 3.14159 instead of 3.141592653589793
   (math-display #t)    ; in mechanics, values laid out as mathematics
   (unicode-math #f)    ; mathematics in ASCII: phi, not the Greek letter
+  (style 'string '("#ff8800")) ; any colour, in hexadecimal
   (style 'procedure '(bright-cyan)) ; procedures' names, instead of bold
   (style 'note '(cyan)) ; Scheme's own words in cyan ('() for plain)
 
@@ -108,9 +109,12 @@ colours:
   (line-editor 'style 'procedure '(bright-cyan))
   (line-editor 'unicode-math #f)
 
-A style's words are colours (black red green yellow blue magenta cyan
-white, also as bright-red, on-red, on-bright-red) and bold, dim, italic,
-underline and reverse.
+A style's words are colours and bold, dim, italic, underline and reverse.
+A colour is one of the terminal's own (black red green yellow blue magenta
+cyan white, also as bright-red, on-red, on-bright-red) or any at all, as
+"#ff8800" or "#f80", or "on-#ff8800" behind the text.  A terminal with
+fewer colours gets the nearest it has; if Scheme misjudges the terminal,
+(color-depth 24), 8 (256 colours) or 4 (sixteen) says what it takes.
 
 (line-editor #f) turns the editor off for the session, and setting the
 environment variable MITSCHEME_PLAIN_REPL=1 leaves it off altogether.

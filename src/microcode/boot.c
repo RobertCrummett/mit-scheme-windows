@@ -334,7 +334,7 @@ DEFINE_PRIMITIVE ("SET-FAREWELL-STYLE!", Prim_set_farewell_style, 1, 1,
   "(STRING)\n\
 The escape sequence that the goodbye at exit is written in; \"\" for none.")
 {
-  extern char farewell_style [16];
+  extern char farewell_style [128];
   PRIMITIVE_HEADER (1);
   {
     const char * style = (STRING_ARG (1));

@@ -41,7 +41,7 @@ static void delete_temp_files (void);
 
 /* The escape sequence the goodbye at exit is written in (the REPL's
    note style), or "": set by SET-FAREWELL-STYLE! (boot.c).  */
-char farewell_style [16];
+char farewell_style [128];
 
 #define BYTES_TO_BLOCKS(n) (((n) + 1023) / 1024)
 #define MIN_HEAP_DELTA	50

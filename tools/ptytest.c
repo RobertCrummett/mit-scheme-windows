@@ -181,21 +181,24 @@ capture_thread (LPVOID arg)
 }
 
 /* -s: the screen, from what ConPTY sent.  A cell's attributes are its
-   emphasis bits, then its foreground and background colours (0-255, or
-   256 for the default).  */
+   emphasis bits, then its foreground and background colours (0-255, 256
+   for the default, or a 24-bit colour and A_RGB).  */
 
 #define A_BOLD 1
 #define A_DIM 2
 #define A_ITALIC 4
 #define A_UNDERLINE 8
 #define A_REVERSE 16
-#define A_PLAIN ((256u << 8) | (256u << 17))
-#define A_FG(a) (((a) >> 8) & 511u)
-#define A_BG(a) (((a) >> 17) & 511u)
-#define A_SET_FG(a, c) (((a) & ~(511u << 8)) | (((unsigned) (c)) << 8))
-#define A_SET_BG(a, c) (((a) & ~(511u << 17)) | (((unsigned) (c)) << 17))
+typedef unsigned long long attributes;
+#define A_RGB 0x1000000u
+#define A_COLOUR 0x1FFFFFFull
+#define A_PLAIN ((256ull << 8) | (256ull << 33))
+#define A_FG(a) ((unsigned) (((a) >> 8) & A_COLOUR))
+#define A_BG(a) ((unsigned) (((a) >> 33) & A_COLOUR))
+#define A_SET_FG(a, c) (((a) & ~(A_COLOUR << 8)) | (((attributes) (c)) << 8))
+#define A_SET_BG(a, c) (((a) & ~(A_COLOUR << 33)) | (((attributes) (c)) << 33))
 
-struct cell { char text [5]; unsigned attr; };
+struct cell { char text [5]; attributes attr; };
 
 static int s_rows, s_cols;
 static struct cell * s_cells;
@@ -228,7 +231,7 @@ blank (struct cell * c, int n)
 }
 
 static int
-sgr_text (unsigned attr, char * out)
+sgr_text (attributes attr, char * out)
 {
   static const int bits [] = { A_BOLD, A_DIM, A_ITALIC, A_UNDERLINE, A_REVERSE };
   static const int codes [] = { 1, 2, 3, 4, 7 };
@@ -248,6 +251,12 @@ sgr_text (unsigned attr, char * out)
     n += ((bg < 8) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (40 + bg)))
 	  : (bg < 16) ? (sprintf ((out + n), "%s%u", ((n > 1) ? ";" : ""), (92 + bg)))
 	  : (sprintf ((out + n), "%s48;5;%u", ((n > 1) ? ";" : ""), bg)));
+  if (fg & A_RGB)
+    n += (sprintf ((out + n), "%s38;2;%u;%u;%u", ((n > 1) ? ";" : ""),
+		   ((fg >> 16) & 255), ((fg >> 8) & 255), (fg & 255)));
+  if (bg & A_RGB)
+    n += (sprintf ((out + n), "%s48;2;%u;%u;%u", ((n > 1) ? ";" : ""),
+		   ((bg >> 16) & 255), ((bg >> 8) & 255), (bg & 255)));
   (out [n++]) = '}';
   return (n);
 }
@@ -258,8 +267,8 @@ render_line (struct cell * line, char ** buffer, size_t * length,
 {
   int end = s_cols;
   int i;
-  unsigned attr = A_PLAIN;
-  char code [64];
+  attributes attr = A_PLAIN;
+  char code [96];
   while ((end > 0) && ((strcmp (((line [end - 1]) . text), " ")) == 0))
     end -= 1;
   for (i = 0; (i < end); i += 1)
@@ -285,7 +294,7 @@ scroll_up (void)
 }
 
 static void
-sgr (unsigned * attr, int * p, int np)
+sgr (attributes * attr, int * p, int np)
 {
   int i;
   if (np == 0)
@@ -302,10 +311,10 @@ sgr (unsigned * attr, int * p, int np)
       else if (c == 3) (*attr) |= A_ITALIC;
       else if (c == 4) (*attr) |= A_UNDERLINE;
       else if (c == 7) (*attr) |= A_REVERSE;
-      else if (c == 22) (*attr) &= ~(A_BOLD | A_DIM);
-      else if (c == 23) (*attr) &= ~A_ITALIC;
-      else if (c == 24) (*attr) &= ~A_UNDERLINE;
-      else if (c == 27) (*attr) &= ~A_REVERSE;
+      else if (c == 22) (*attr) &= ~((attributes) (A_BOLD | A_DIM));
+      else if (c == 23) (*attr) &= ~((attributes) A_ITALIC);
+      else if (c == 24) (*attr) &= ~((attributes) A_UNDERLINE);
+      else if (c == 27) (*attr) &= ~((attributes) A_REVERSE);
       else if ((c >= 30) && (c <= 37)) (*attr) = (A_SET_FG ((*attr), (c - 30)));
       else if (c == 39) (*attr) = (A_SET_FG ((*attr), 256));
       else if ((c >= 40) && (c <= 47)) (*attr) = (A_SET_BG ((*attr), (c - 40)));
@@ -320,8 +329,12 @@ sgr (unsigned * attr, int * p, int np)
 	      colour = ((p [i + 2]) & 255);
 	      i += 2;
 	    }
-	  else if ((p [i + 1]) == 2)
-	    i += 4;		/* 24-bit colour: taken as the default */
+	  else if (((p [i + 1]) == 2) && ((i + 4) < np))
+	    {
+	      colour = (A_RGB | (((p [i + 2]) & 255) << 16)
+			| (((p [i + 3]) & 255) << 8) | ((p [i + 4]) & 255));
+	      i += 4;
+	    }
 	  (*attr) = ((c == 38) ? (A_SET_FG ((*attr), colour))
 		     : (A_SET_BG ((*attr), colour)));
 	}
@@ -336,7 +349,7 @@ write_screen (void)
   int wrap = 0;			/* at the last column, a character pending */
   int saved_row = 0;
   int saved_col = 0;
-  unsigned attr = A_PLAIN;
+  attributes attr = A_PLAIN;
   size_t i = 0;
   char * out = 0;
   size_t out_length = 0;

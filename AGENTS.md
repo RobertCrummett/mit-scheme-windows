@@ -14,7 +14,7 @@ CMakeLists.txt). Logs of every Scheme step: build\<toolchain>\logs.
 
 Layout: `src/microcode/` (C), `src/runtime/` (Scheme runtime),
 `src/repl/` (line editor: `line-edit.scm`; `names.scm` finds what each
-name is), `src/scmutils/` (vendored; `windows.scm` is
+name is, `styles.scm` how a style looks), `src/scmutils/` (vendored; `windows.scm` is
 ours), `src/bands/` (the Scheme steps that make the bands), `cmake/`
 (the build's CMake scripts), `tests/`, `tools/`. Output: `build\<tc>\bin\mit-scheme.exe` and
 `mechanics.exe`; `build\<tc>\lib` is the library that is built into the
