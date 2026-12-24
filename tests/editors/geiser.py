@@ -162,12 +162,16 @@ def geiser(program, work, mech):
           and args_of(autodoc, 'string-pad-left') == ([Sym('string'), Sym('n')], [Sym('char')]),
           autodoc)
     if mech:
-        ide = g.request("(environment-bound? system-global-environment 'ide-arglist)")
-        ide = ide.get('result') == ['#t']
-        autodoc = g.result("(geiser:autodoc '(Lagrange-equations literal-function))")
-        check(name + ": autodoc of scmutils' procedures, without nonsense",
-              'No' not in repr(autodoc) and
-              (not ide or (args_of(autodoc, 'Lagrange-equations') or [[]])[0]), autodoc)
+        # Lagrange-equations is compiled without the names of its
+        # parameters; they come from its source (ide-arglist), from
+        # (define ((Lagrange-equations Lagrangian #!optional
+        # dissipation-function) q) ...), as called first.
+        autodoc = g.result("(geiser:autodoc '(Lagrange-equations Gamma literal-function))")
+        check(name + ": autodoc of scmutils' compiled procedures",
+              args_of(autodoc, 'Lagrange-equations')
+              == ([Sym('Lagrangian')], [Sym('dissipation-function')])
+              and (args_of(autodoc, 'Gamma') or [[]])[0][:1] == [Sym('q')]
+              and 'No' not in repr(autodoc), autodoc)
         doc = g.result("(geiser:symbol-documentation 'Lagrange-equations)")
         check(name + ": documentation of scmutils' names", bool(doc) and 'docstring' in repr(doc), doc)
 
