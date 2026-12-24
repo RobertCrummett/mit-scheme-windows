@@ -25,7 +25,8 @@ Each PROGRAM is mit-scheme or mechanics (by its name).  Exit status 1 if
 a check fails.
 """
 
-import json, os, queue, subprocess, sys, threading, time, traceback
+import json, os, pathlib, queue, subprocess, sys, threading, time, traceback
+import urllib.parse, urllib.request
 
 sys.stdout.reconfigure(errors='backslashreplace')
 TIMEOUT = 20
@@ -701,7 +702,7 @@ def main():
         sys.exit(1)
     print('lsp: %d checks passed (%.0f s)' % (passed, seconds))
 
-# ---- What differs on Windows: the environment, paths and URIs ----
+# ---- The environment, paths and URIs ----
 
 def environment(work):
     env = {k: v for k, v in os.environ.items()
@@ -709,25 +710,22 @@ def environment(work):
     env['MITSCHEME_REPL_HISTORY'] = os.path.join(work, 'history')
     env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
     env['SICM_NO_X'] = '1'
-    env['APPDATA'] = work
-    env['LOCALAPPDATA'] = work          # where the library's sources are copied
+    for name in ('APPDATA', 'HOME', 'LOCALAPPDATA'):    # the library's sources go there
+        env[name] = work
     return env
 
 def file_uri(path):                     # C:\a b\c.scm -> file:///C:/a%20b/c.scm
-    from urllib.parse import quote
-    return 'file:///' + quote(os.path.abspath(path).replace('\\', '/'), safe='/:')
+    return pathlib.Path(path).absolute().as_uri()
 
 def uri_path(uri):
-    from urllib.parse import unquote
-    assert uri.startswith('file:///'), uri
-    return unquote(uri[len('file:///'):]).replace('/', '\\')
+    return urllib.request.url2pathname(urllib.parse.urlparse(uri).path)
 
 def same_path(a, b):
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 def inside(path, folder):
     return os.path.normcase(os.path.abspath(path)).startswith(
-        os.path.normcase(os.path.abspath(folder)) + '\\')
+        os.path.normcase(os.path.abspath(folder)) + os.sep)
 
 if __name__ == '__main__':
     main()
