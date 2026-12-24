@@ -15,7 +15,8 @@
 ;;; (ide-note-file! file)          the definitions in FILE are found too
 ;;;
 ;;; Lines and columns count from 0, columns in characters; a file is an
-;;; absolute namestring of a file that exists.  SYMBOL may be a string,
+;;; absolute namestring of a file that exists, as ide-true-name writes it
+;;; (on Windows with C: and backslashes, each part in its own case).  SYMBOL may be a string,
 ;;; ENV anything ->environment takes (#f or left out: the REPL's).  KIND
 ;;; is procedure, macro or variable.  None of these signals an error.
 ;;;
@@ -426,7 +427,8 @@
 	(let ((source
 	       (make-source key
 			    (lambda () (ide-source-text key))
-			    (lambda () (and (file-regular? key) key)))))
+			    (lambda ()
+			      (and (file-regular? key) (ide-true-name key))))))
 	  (set! loaded-files (cons source loaded-files))
 	  source))))
 
@@ -436,7 +438,7 @@
 
 (define (ide-note-file! file)
   (safely (lambda ()
-	    (let ((pathname (merge-pathnames file)))
+	    (let ((pathname (pathname-simplify (merge-pathnames file))))
 	      (if (file-regular? pathname)
 		  (forget-text! (file-source pathname)))))
 	  #f)
@@ -445,7 +447,7 @@
 ;;; The source file that (load NAME) reads, or that the .com or .bin it
 ;;; reads was compiled from.
 (define (loaded-source name)
-  (let* ((pathname (merge-pathnames name))
+  (let* ((pathname (pathname-simplify (merge-pathnames name)))
 	 (type (pathname-type pathname))
 	 (beside (lambda ()
 		   (let ((scm (pathname-new-type pathname "scm")))
@@ -603,7 +605,7 @@
 		      (lambda (port)
 			(write-bytevector (string->utf8 text) port)))
 		    (ide-file-read-only! pathname)))
-	      (->namestring pathname)))))
+	      (ide-true-name (->namestring pathname))))))
    #f))
 
 (define (make-directories directory)
@@ -676,7 +678,7 @@
 	     (and (list? location)
 		  (= (length location) 3)
 		  (string? (car location))
-		  location))))))
+		  (cons (ide-true-name (car location)) (cdr location))))))))
 
 (define (ide-definitions symbol #!optional env)
   (safely

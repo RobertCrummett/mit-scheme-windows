@@ -2,14 +2,28 @@
 ;;; ide.scm is the same in the macOS port; what differs between the
 ;;; systems is here, loaded first into the same environment.
 
+(declare (usual-integrations))
+
 ;;; The folder where ide.scm writes the sources that the library carries
-;;; (scmutils' and the runtime's), so that editors can open them as files.
+;;; (scmutils' and the runtime's), so that editors can open them as files:
+;;; %LOCALAPPDATA%\MIT-Scheme\sources, made here in that case.
 (define (ide-cache-directory)
   (let ((base (or (get-environment-variable "LOCALAPPDATA")
 		  (get-environment-variable "APPDATA"))))
     (and base
-	 (merge-pathnames "MIT-Scheme\\sources\\"
-			  (pathname-as-directory base)))))
+	 (let* ((mit (string-append (if (string-suffix? "\\" base)
+					base
+					(string-append base "\\"))
+				    "MIT-Scheme"))
+		(sources (string-append mit "\\sources")))
+	   (for-each (lambda (folder)
+		       (if (not (file-directory? folder))
+			   ((make-primitive-procedure 'directory-make 1)
+			    ((environment-lookup (->environment '(runtime))
+						 'string-for-primitive)
+			     folder))))
+		     (list mit sources))
+	   (pathname-as-directory (merge-pathnames sources))))))
 
 ;;; Those files are read-only: they are copies, and editing one changes
 ;;; nothing.  (The read-only attribute, which must be cleared before the
@@ -19,3 +33,74 @@
 
 (define (ide-file-writable! pathname)
   (set-file-modes! pathname (fix:andc (file-modes pathname) 1)))
+
+;;; A file's name as editors know it.  Windows matches names without
+;;; regard to case, and MIT Scheme's pathnames are in lower case: this is
+;;; NAMESTRING with each part as its directory lists it, after C: and
+;;; with backslashes.  The listings are kept, and read again when a name
+;;; is not in one.
+(define (ide-true-name namestring)
+  (let ((s (string-map (lambda (c) (if (char=? c #\/) #\\ c)) namestring)))
+    (receive (root rest)
+	(cond ((and (>= (string-length s) 3)
+		    (char-ascii? (string-ref s 0))
+		    (char-alphabetic? (string-ref s 0))
+		    (char=? (string-ref s 1) #\:)
+		    (char=? (string-ref s 2) #\\))
+	       (values (string (char-upcase (string-ref s 0)) ":\\")
+		       (string-tail s 3)))
+	      ((string-prefix? "\\\\" s) ;\\server\share\ as it is
+	       (let* ((server (string-search-forward "\\" s 2))
+		      (share (and server
+				  (string-search-forward "\\" s (+ server 1)))))
+		 (if share
+		     (values (string-head s (+ share 1))
+			     (string-tail s (+ share 1)))
+		     (values #f s))))
+	      (else (values #f s)))
+      (if root
+	  (let loop ((directory root)
+		     (parts (remove string-null? (burst-string rest #\\ #f))))
+	    (if (pair? parts)
+		(let ((name (listed-name directory (car parts))))
+		  (if (pair? (cdr parts))
+		      (loop (string-append directory name "\\") (cdr parts))
+		      (string-append directory name)))
+		directory))
+	  s))))
+
+(define directory-listings		;directory -> (folded name -> name)
+  (make-equal-hash-table))
+
+(define (listed-name directory name)
+  (let ((key (fold-name name)))
+    (define (lookup)
+      (let ((listing (hash-table-ref/default directory-listings directory #f)))
+	(and listing (hash-table-ref/default listing key #f))))
+    (or (lookup)
+	(begin
+	  (read-listing! directory)
+	  (lookup))
+	name)))
+
+(define (read-listing! directory)
+  (let ((listing (make-equal-hash-table)))
+    (call-with-current-continuation
+      (lambda (k)
+	(bind-condition-handler (list condition-type:error)
+	    (lambda (condition) condition (k #f))
+	  (lambda ()
+	    (let ((channel (directory-channel-open directory)))
+	      (let loop ()
+		(let ((name (directory-channel-read channel)))
+		  (if name
+		      (begin
+			(hash-table-set! listing (fold-name name) name)
+			(loop)))))
+	      (directory-channel-close channel))))))
+    (hash-table-set! directory-listings directory listing)))
+
+(define (fold-name name)		;as MIT Scheme's pathnames fold it
+  (string-map (lambda (c)
+		(if (and (char<=? #\A c) (char<=? c #\Z)) (char-downcase c) c))
+	      name))
