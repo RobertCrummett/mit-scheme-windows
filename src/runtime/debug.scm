@@ -62,23 +62,24 @@ USA.
 		(let ((thread (dstate/other-thread dstate)))
 		  (if thread
 		      (begin
-			(write-string "This error occurred in another thread: "
-				      port)
+			(note port "This error occurred in another thread: ")
 			(write thread port)
 			(newline port))))
-		(let ((n (count-subproblems dstate)))
-		  (write-string "There " port)
-		  (write-string (if (= n 1) "is" "are") port)
-		  (write-string " " port)
-		  (if (> n debugger:count-subproblems-limit)
-		      (begin
-			(write-string "more than " port)
-			(write debugger:count-subproblems-limit port))
-		      (write n port))
-		  (write-string " subproblem" port)
-		  (if (not (= n 1))
-		      (write-string "s" port)))
-		(write-string " on the stack." port)
+		(with-note-style port
+		  (lambda ()
+		    (let ((n (count-subproblems dstate)))
+		      (write-string "There " port)
+		      (write-string (if (= n 1) "is" "are") port)
+		      (write-string " " port)
+		      (if (> n debugger:count-subproblems-limit)
+			  (begin
+			    (write-string "more than " port)
+			    (write debugger:count-subproblems-limit port))
+			  (write n port))
+		      (write-string " subproblem" port)
+		      (if (not (= n 1))
+			  (write-string "s" port)))
+		    (write-string " on the stack." port)))
 		(newline port)
 		(newline port)
 		(print-subproblem dstate port)))
@@ -265,10 +266,10 @@ USA.
     (if (pair? reductions)
 	(debugger-presentation port
 	  (lambda ()
-	    (write-string "Execution history for this subproblem:" port)
+	    (note port "Execution history for this subproblem:")
 	    (let loop ((reductions reductions) (number 0))
 	      (newline port)
-	      (write-string "----------------------------------------" port)
+	      (note port "----------------------------------------")
 	      (newline port)
 	      (print-reduction (car reductions) subproblem-level number port)
 	      (if (pair? (cdr reductions))
@@ -282,14 +283,15 @@ USA.
     (lambda ()
       (let ((expression (dstate/expression dstate)))
 	(cond ((debugging-info/compiled-code? expression)
-	       (write-string ";compiled code" port))
+	       (note port ";compiled code"))
 	      ((not (debugging-info/undefined-expression? expression))
-	       (pretty-print expression port #t 0))
+	       (call-with-styled-output port 'code
+		 (lambda (port)
+		   (pretty-print expression port #t 0))))
 	      ((debugging-info/noise? expression)
-	       (write-string ";" port)
-	       (write-string ((debugging-info/noise expression) #f) port))
+	       (note port ";" ((debugging-info/noise expression) #f)))
 	      (else
-	       (write-string ";undefined expression" port)))))))
+	       (note port ";undefined expression")))))))
 
 (define-command (command/print-environment-procedure dstate port)
   (with-current-environment dstate port
@@ -305,27 +307,29 @@ USA.
 
 (define (print-subproblem-identification dstate port)
   (let ((subproblem (dstate/subproblem dstate)))
-    (write-string "Subproblem level: " port)
-    (let ((level (dstate/subproblem-number dstate))
-	  (qualify-level
-	   (lambda (adjective)
-	     (write-string " (this is the " port)
-	     (write-string adjective port)
-	     (write-string " subproblem level)" port))))
-      (write level port)
-      (cond ((not (next-subproblem subproblem))
-	     (qualify-level (if (zero? level) "only" "highest")))
-	    ((zero? level)
-	     (qualify-level "lowest"))))))
+    (with-note-style port
+      (lambda ()
+	(write-string "Subproblem level: " port)
+	(let ((level (dstate/subproblem-number dstate))
+	      (qualify-level
+	       (lambda (adjective)
+		 (write-string " (this is the " port)
+		 (write-string adjective port)
+		 (write-string " subproblem level)" port))))
+	  (write level port)
+	  (cond ((not (next-subproblem subproblem))
+		 (qualify-level (if (zero? level) "only" "highest")))
+		((zero? level)
+		 (qualify-level "lowest"))))))))
 
 (define (print-subproblem-expression dstate port)
   (let ((expression (dstate/expression dstate))
 	(subproblem (dstate/subproblem dstate)))
     (cond ((not (invalid-expression? expression))
-	   (write-string (if (stack-frame/compiled-code? subproblem)
-			     "Compiled code expression (from stack):"
-			     "Expression (from stack):")
-			 port)
+	   (note port
+		 (if (stack-frame/compiled-code? subproblem)
+		     "Compiled code expression (from stack):"
+		     "Expression (from stack):"))
 	   (newline port)
 	   (let ((subexpression (dstate/subexpression dstate)))
 	     (if (or (debugging-info/undefined-expression? subexpression)
@@ -339,18 +343,23 @@ USA.
 		    expression-indentation
 		    port)
 		   (newline port)
-		   (write-string " subproblem being executed (marked by " port)
-		   (write subexpression-marker port)
-		   (write-string "):" port)
+		   (with-note-style port
+		     (lambda ()
+		       (write-string " subproblem being executed (marked by "
+				     port)
+		       (write-styled (write-to-string subexpression-marker)
+				     'debug-mark
+				     port)
+		       (write-string "):" port)))
 		   (newline port)
 		   (debugger-pp subexpression expression-indentation port)))))
 	  ((debugging-info/noise? expression)
-	   (write-string ((debugging-info/noise expression) #t) port))
+	   (note port ((debugging-info/noise expression) #t)))
 	  (else
-	   (write-string (if (stack-frame/compiled-code? subproblem)
-			     "Compiled code expression unknown"
-			     "Expression unknown")
-			 port)
+	   (note port
+		 (if (stack-frame/compiled-code? subproblem)
+		     "Compiled code expression unknown"
+		     "Expression unknown"))
 	   (newline port)
 	   (write (stack-frame/return-address subproblem) port)))))
 
@@ -362,22 +371,25 @@ USA.
 	(print-environment (car environment-list) port)
 	(begin
 	  (newline port)
-	  (write-string "There is no current environment." port)))))
+	  (note port "There is no current environment.")))))
 
 (define (print-subproblem-reduction dstate port)
   (let ((n-reductions (dstate/number-of-reductions dstate)))
     (newline port)
-    (if (positive? n-reductions)
-	(begin
-	  (write-string "The execution history for this subproblem contains "
-			port)
-	  (write n-reductions port)
-	  (write-string " reduction" port)
-	  (if (> n-reductions 1)
-	      (write-string "s" port))
-	  (write-string "." port))
-	(write-string "There is no execution history for this subproblem."
-		      port))))
+    (with-note-style port
+      (lambda ()
+	(if (positive? n-reductions)
+	    (begin
+	      (write-string
+	       "The execution history for this subproblem contains "
+	       port)
+	      (write n-reductions port)
+	      (write-string " reduction" port)
+	      (if (> n-reductions 1)
+		  (write-string "s" port))
+	      (write-string "." port))
+	    (write-string "There is no execution history for this subproblem."
+			  port))))))
 
 (define (print-reduction reduction subproblem-number reduction-number port)
   (print-reduction-identification subproblem-number reduction-number port)
@@ -387,13 +399,11 @@ USA.
 
 (define (print-reduction-identification subproblem-number reduction-number
 					port)
-  (write-string "Subproblem level: " port)
-  (write subproblem-number port)
-  (write-string "  Reduction number: " port)
-  (write reduction-number port))
+  (note port "Subproblem level: " subproblem-number
+	"  Reduction number: " reduction-number))
 
 (define (print-reduction-expression reduction port)
-  (write-string "Expression (from execution history):" port)
+  (note port "Expression (from execution history):")
   (newline port)
   (debugger-pp (reduction-expression reduction) expression-indentation port))
 
@@ -410,12 +420,13 @@ USA.
 	  (if (eq? arguments 'unknown)
 	      (show-environment-bindings environment #t port)
 	      (begin
-		(write-string " applied to: " port)
-		(write-string
+		(note port " applied to: ")
+		(write-styled
 		 (cdr
 		  (write-to-string
 		   arguments
 		   (- (output-port/x-size port) 11)))
+		 'datum
 		 port)))))))
 
 ;;;; Subproblem summary
@@ -428,7 +439,7 @@ USA.
 	       (car (last-pair previous-subproblems))))))
     (debugger-presentation port
       (lambda ()
-	(write-string "SL#  Procedure-name          Expression" port)
+	(note port "SL#  Procedure-name          Expression")
 	(newline port)
 	(let loop ((frame top-subproblem) (level 0))
 	  (if frame
@@ -446,37 +457,38 @@ USA.
   (newline port)
   (write-string (string-pad-right (number->string level) 4) port)
   (write-string " " port)
-  (write-string
-   (string-pad-right
-    (let ((name
-	   (and (environment? environment)
-		(environment-procedure-name environment))))
-      (if (or (not name)
-	      (special-form-procedure-name? name))
-	  ""
-	  (output-to-string 20
-	    (lambda ()
-	      (write-dbg-name name (current-output-port))))))
-    20)
-   port)
+  (let ((name
+	 (let ((name
+		(and (environment? environment)
+		     (environment-procedure-name environment))))
+	   (if (or (not name)
+		   (special-form-procedure-name? name))
+	       ""
+	       (output-to-string 20
+		 (lambda ()
+		   (write-dbg-name name (current-output-port))))))))
+    (write-styled name 'procedure port)
+    (write-string (make-string (max 0 (- 20 (string-length name))) #\space)
+		  port))
   (write-string "    " port)
-  (write-string
-   (cond ((debugging-info/compiled-code? expression)
-	  ";compiled code")
-	 ((not (debugging-info/undefined-expression? expression))
-	  (output-to-string
-	   50
-	   (lambda ()
-	     (parameterize ((param:print-primitives-by-name? #t))
-	       (write (unsyntax expression))))))
-	 ((debugging-info/noise? expression)
-	  (output-to-string
-	   50
-	   (lambda ()
-	     (write-string ((debugging-info/noise expression) #f)))))
-	 (else
-	  ";undefined expression"))
-   port))
+  (cond ((debugging-info/compiled-code? expression)
+	 (note port ";compiled code"))
+	((not (debugging-info/undefined-expression? expression))
+	 (write-styled (output-to-string
+			50
+			(lambda ()
+			  (parameterize ((param:print-primitives-by-name? #t))
+			    (write (unsyntax expression)))))
+		       'code
+		       port))
+	((debugging-info/noise? expression)
+	 (note port
+	       (output-to-string
+		50
+		(lambda ()
+		  (write-string ((debugging-info/noise expression) #f))))))
+	(else
+	 (note port ";undefined expression"))))
 
 ;;;; Subproblem motion
 
@@ -701,7 +713,9 @@ USA.
     (if condition
 	(debugger-presentation port
 	  (lambda ()
-	    (write-condition-report condition port)))
+	    (call-with-styled-output port 'error
+	      (lambda (port)
+		(write-condition-report condition port)))))
 	(debugger-failure port "No condition to report."))))
 
 (define-command (command/condition-restart dstate port)
@@ -952,7 +966,9 @@ using the read-eval-print environment instead.")
 		 (param:printer-list-breadth-limit debugger:list-breadth-limit)
 		 (param:printer-string-length-limit
 		  debugger:string-length-limit))
-    (pretty-print expression port #t indentation)))
+    (call-with-styled-output port 'code
+      (lambda (port)
+	(pretty-print expression port #t indentation)))))
 
 (define expression-indentation 4)
 

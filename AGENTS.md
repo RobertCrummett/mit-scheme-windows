@@ -88,6 +88,11 @@ Things that are not obvious:
   and scrollback are erased and the record replayed. Neither may lose or
   change a character, so everything that reaches the console must be
   recorded.
+- **Styles from the runtime**: the runtime's own words go through
+  `with-note-style`, and the debugger's text through `write-styled` and
+  `call-with-styled-output` (usrint.scm), which a port without the
+  editor's operations turns into plain writes, so the output is then
+  exactly upstream's.
 - **Unicode mathematics** (display/exdisplay.scm) is drawn on a console;
   files and pipes get upstream's ASCII. That file is compiled with the
   reader folding case, so names with capitals are written as strings.

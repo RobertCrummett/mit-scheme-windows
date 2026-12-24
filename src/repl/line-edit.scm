@@ -5,7 +5,7 @@
 ;;; internals.  It gives the console port its own `prompt-for-command-
 ;;; expression' operation (the hook the Emacs interface uses), so only the
 ;;; REPL's "1 ]=>" prompts are edited; everything else (debugger keys,
-;;; y-or-n questions, programs that read the console) is unchanged.
+;;; y-or-n questions, programs that read the console) is read as before.
 ;;;
 ;;; Keys:  Enter submits when the input is a complete expression, and
 ;;; otherwise starts a new, indented line.  Ctrl-Enter or Alt-Enter (or
@@ -117,6 +117,8 @@
 		    ,editor/prompt-for-command-expression)
 		   (clear ,editor/clear)
 		   (note-style ,(lambda (port thunk) (with-style port 'note thunk)))
+		   (write-styled ,editor/write-styled)
+		   (prompt-for-command-char ,editor/prompt-for-command-char)
 		   ,@(recording-operations base-port-type)
 		   ,@(echo-recording-operations base-port-type))
 		 base-port-type))
@@ -443,6 +445,7 @@
     (hint bright-black)
     (value)
     (error bold red)
+    (debug-mark bold red)		;the debugger's <!>
     (note bright-black)			;";Value:", ";Loading ... done"
     (restarts bright-black)		;";Use (restart 1) to return ..."
     (time bright-black)))		;";Took 2.5 s"
@@ -906,6 +909,121 @@
      (restore-hook! 'make-repl-message colored-repl-message saved-repl-message)
      (restore-hook! 'hook/repl-eval timed-repl-eval saved-repl-eval)
      (restore-hook! 'hook/error-decision editor-error-decision #f))))
+
+;;;; The debugger
+
+;;; The debugger writes its text with write-styled (in the runtime's
+;;; usrint.scm): Scheme code (the subproblem's expression, `l', `o', `h'),
+;;; data (the arguments a procedure was applied to), or text in a style it
+;;; names (its own words as notes, a binding's value as a value).  Code is
+;;; coloured as input is, and the <!> that marks the subexpression being
+;;; executed is in the debug-mark style; an object written as #[...] is
+;;; plain.  Its prompt, "3 debug>", is a note: there a key is a command, and
+;;; nothing is evaluated.
+
+(define (editor/write-styled port string kind)
+  (cond ((not colors?)
+	 (write-string string port))
+	((memq kind '(code datum))
+	 (write-painted port string
+			(or (quietly
+			     (lambda ()
+			       (unpaint-objects!
+				string
+				(if (eq? kind 'code)
+				    (code-styles string)
+				    (datum-styles string)))))
+			    (make-vector (string-length string) #f))))
+	(else
+	 (with-style port kind (lambda () (write-string string port))))))
+
+(define (code-styles text)
+  (let ((styles (syntax-styles text (nearest-repl/environment) #t))
+	(n (string-length text)))
+    (let loop ((start 0))
+      (let ((i (string-search-forward "<!>" text start)))
+	(if i
+	    (begin
+	      (if (not (memq (vector-ref styles i) '(string comment)))
+		  (do ((j i (+ j 1))) ((= j (+ i 3)))
+		    (vector-set! styles j 'debug-mark)))
+	      (if (< (+ i 3) n) (loop (+ i 3)))))))
+    styles))
+
+(define (datum-styles text)		;as if quoted
+  (let ((styles
+	 (syntax-styles (string-append "'" text) (nearest-repl/environment) #f)))
+    (subvector styles 1 (vector-length styles))))
+
+;; #[compound-procedure 12 f] and the like, outside strings, made plain.
+(define (unpaint-objects! text styles)
+  (let ((n (string-length text)))
+    (let loop ((start 0))
+      (let ((i (and (< start n) (string-search-forward "#[" text start))))
+	(if i
+	    (let ((end
+		   (let scan ((j (+ i 2)) (depth 1))
+		     (cond ((>= j n) n)
+			   ((char=? (string-ref text j) #\])
+			    (if (= depth 1) (+ j 1) (scan (+ j 1) (- depth 1))))
+			   ((char=? (string-ref text j) #\[)
+			    (scan (+ j 1) (+ depth 1)))
+			   (else (scan (+ j 1) depth))))))
+	      (if (memq (vector-ref styles i) '(string comment))
+		  (loop (+ i 2))
+		  (begin
+		    (do ((j i (+ j 1))) ((= j end))
+		      (vector-set! styles j #f))
+		    (loop end))))))))
+  styles)
+
+;; TEXT, each character in the style STYLES gives it (#f: plain).
+(define (write-painted port text styles)
+  (let ((outer current-style)
+	(n (string-length text)))
+    (dynamic-wind
+     (lambda () unspecific)
+     (lambda ()
+       (let loop ((i 0))
+	 (if (< i n)
+	     (let ((style (vector-ref styles i)))
+	       (let run ((j (+ i 1)))
+		 (if (and (< j n) (eq? (vector-ref styles j) style))
+		     (run (+ j 1))
+		     (begin
+		       (write-style port (or style outer))
+		       (write-string text port i j)
+		       (loop j))))))))
+     (lambda () (write-style port outer)))))
+
+;; As the runtime's default, with the prompt as a note.
+(define (editor/prompt-for-command-char port prompt level)
+  (with-output-port-terminal-mode port 'cooked
+    (lambda ()
+      (fresh-line port)
+      (newline port)
+      (with-style port 'note
+	(lambda ()
+	  (if (and (pair? prompt) (eq? 'standard (car prompt)))
+	      (begin
+		(write level port)
+		(write-string " " port)
+		(write-string (cdr prompt) port))
+	      (write-string prompt port))))
+      (flush-output port)))
+  (let loop ()
+    (let ((char
+	   (with-input-port-terminal-mode port 'raw
+	     (lambda ()
+	       (read-char port)))))
+      (cond ((eof-object? char) (exit 14))
+	    ((char-graphic? char)
+	     (with-output-port-terminal-mode port 'cooked
+	       (lambda ()
+		 (write-char char port)
+		 (flush-output port)))
+	     char)
+	    (else (loop))))))
 
 ;;;; Keys
 

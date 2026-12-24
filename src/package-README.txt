@@ -92,6 +92,13 @@ Scheme's own "2 error>" levels, with its debugger, put (error-levels #t)
 in the settings file below.  A misspelt name gets a suggestion
 (";Did you mean square?").
 
+With error levels on, (debug) after an error starts the debugger at the
+"3 debug>" prompt (grey: each key is a command).  u and d go up and down
+the stack, l shows the expression, c the bindings, h a summary of the
+stack, e opens a REPL in the frame's environment (Ctrl-U comes back), ?
+lists the rest and q quits.  Its expressions are coloured as input is, and
+the <!> that marks the part being evaluated is in the debug-mark style.
+
 Earlier inputs are kept in %APPDATA%\MIT-Scheme\repl-history.  Colours
 and the like can be set in %APPDATA%\MIT-Scheme\repl-settings.scm,
 which is read again whenever it changes; for example:

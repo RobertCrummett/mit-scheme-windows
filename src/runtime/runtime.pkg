@@ -5541,7 +5541,9 @@ USA.
 	  prompt-for-expression
 	  prompt-for-string
 	  call-with-pass-phrase
+	  call-with-styled-output
 	  with-note-style
+	  write-styled
 	  with-notification)
   (export (runtime rep)
 	  port/set-default-environment

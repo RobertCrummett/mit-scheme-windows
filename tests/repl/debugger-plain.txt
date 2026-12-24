@@ -1,0 +1,24 @@
+# NO_COLOR: the debugger is plain too.
+#env NO_COLOR=1
+#settings (error-levels #t)
+wait ]=>
+send (define (f x) (let ((a (car x 1))) a))\r
+wait ;Value
+send (f '(1 2))\r
+wait error>
+send (debug)\r
+wait debug>
+send u
+wait debug>
+send h
+wait debug>
+send ?
+wait debug>
+send q
+wait error>
+send (exit)\r
+#> 3 debug> u
+#> Subproblem level: 1
+#> Expression (from stack):
+#>     (let ((a <!>))
+#! {

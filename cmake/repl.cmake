@@ -148,17 +148,19 @@ foreach(script IN LISTS scripts)
 endforeach()
 
 # Piped input and output: no editor, so no colours, whatever the
-# settings say.
-file(WRITE "${WORK}/piped.scm" "(display \"piped\")\n(squar 2)\n")
+# settings say, in the debugger too.
+file(WRITE "${WORK}/piped.scm"
+  "(display \"piped\")\n(squar 2)\n(debug)\nuhq(exit)\n")
 file(WRITE "${WORK}/piped-settings.scm" "(colors #t)\n")
 set(ENV{MITSCHEME_REPL_SETTINGS} "${WORK}/piped-settings.scm")
 execute_process(
   COMMAND "${BIN}/mechanics.exe" INPUT_FILE "${WORK}/piped.scm"
-  WORKING_DIRECTORY "${WORK}"
+  WORKING_DIRECTORY "${WORK}" TIMEOUT 60
   OUTPUT_VARIABLE output ERROR_VARIABLE output ENCODING UTF-8)
 string(ASCII 27 escape)
 string(FIND "${output}" "${escape}" at)
-if(output MATCHES "piped" AND at EQUAL -1)
+if(output MATCHES "piped" AND output MATCHES "debug> u\nSubproblem level: 1"
+   AND at EQUAL -1)
   message("repl piped: ok")
 else()
   message("repl piped: FAILED: escapes, or no output:\n${output}")

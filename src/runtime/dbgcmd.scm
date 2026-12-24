@@ -87,20 +87,32 @@ USA.
 		       (begin
 			 (beep port)
 			 (newline port)
-			 (write-string "Unknown command character" port)
+			 (note port "Unknown command character")
 			 (loop))))))))))))
   (cmdl-message/null))
 
+;; Each letter in the keyword style, and what it does as a note.
 (define ((standard-help-command command-set) state port)
   state					;ignore
   (for-each (lambda (entry)
 	      (newline port)
 	      (write-string "   " port)
-	      (write-char (car entry) port)
+	      (write-styled (string (car entry)) 'keyword port)
 	      (write-string "   " port)
-	      (write-string (caddr entry) port))
+	      (note port (caddr entry)))
 	    (cdr command-set))
   unspecific)
+
+;; Windows port: the debugger's own words, as notes (grey at the line
+;; editor).  Strings are written as they are, other objects with write.
+(define (note port . objects)
+  (with-note-style port
+    (lambda ()
+      (for-each (lambda (object)
+		  (if (string? object)
+		      (write-string object port)
+		      (write object port)))
+		objects))))
 
 (define (standard-exit-command state port)
   state					;ignore
@@ -127,9 +139,15 @@ USA.
        (lambda ()
 	 (read-eval-print
 	  environment
-	  (cmdl-message/strings
-	   (string-append "You are now in " to ".")
-	   (string-append "Type C-c C-u to return to " from "."))
+	  (cmdl-message/append
+	   (cmdl-message/note (string-append "You are now in " to "."))
+	   (cmdl-message/note
+	    (string-append "Type "
+			   ;; Emacs's key, or the console's interrupt key.
+			   (if ((ucode-primitive under-emacs? 0))
+			       "C-c C-u"
+			       "Ctrl-U")
+			   " to return to " from ".")))
 	  user-initial-prompt))))))
 
 (define (debug/eval expression environment)
