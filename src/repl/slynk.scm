@@ -399,16 +399,24 @@
 	  ((eq? (car options) key) (cadr options))
 	  (else (loop (cddr options))))))
 
-;;; The environment for PACKAGE, as SLY names one ("(user)", from the
-;;; REPL's prompt), or the REPL's.
+;;; The environment for PACKAGE, as SLY names one ("(user)", or as the
+;;; REPL's prompt does, "user" or "mechanics"), or the REPL's.  Found as
+;;; (ENVIRONMENT): system-global-environment is #f itself.
 (define (slynk-package-env package)
-  (or (and (string? package)
-	   (let ((env (ignore-errors
-		       (lambda ()
-			 (parameterize ((*buffer-pstring* package))
-			   (pstring->env package))))))
-	     (and (environment? env) env)))
-      (nearest-repl/environment)))
+  (let ((found
+	 (and (string? package)
+	      (or (let ((env (ignore-errors
+			      (lambda ()
+				(parameterize ((*buffer-pstring* package))
+				  (pstring->env package))))))
+		    (and (environment? env) (list env)))
+		  (find (lambda (found) (string=? (slynk-env-nickname (car found)) package))
+			(map list
+			     (filter environment?
+				     (list (slynk-scmutils-env)
+					   user-initial-environment
+					   system-global-environment))))))))
+    (if found (car found) (nearest-repl/environment))))
 
 (define (slynk-buffer-env)
   (slynk-package-env (*buffer-pstring*)))

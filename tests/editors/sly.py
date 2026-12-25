@@ -134,6 +134,13 @@ def session(name, port, work, mech, console, pid):
     check(name + ' sly: the REPL\'s banner', 'MIT/GNU Scheme' in output_of(repl.opening),
           repl.opening)
     package = elisp(prompt[1]) if prompt else 'nil'
+    # The environment by the name a prompt shows, there and back.
+    v = s.value('(slynk:set-package "system-global")')
+    check(name + " sly: set-package by a prompt's name",
+          isinstance(v, list) and v[1] == 'system-global', v)
+    v = s.value('(slynk:set-package %s)' % elisp(prompt[2] if prompt else 'user'))
+    check(name + " sly: set-package by the REPL's prompt name",
+          isinstance(v, list) and prompt and v[1] == prompt[2], v)
 
     # The REPL.
     ev = repl.eval('(+ 1 2)')
