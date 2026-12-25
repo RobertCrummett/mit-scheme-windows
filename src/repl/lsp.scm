@@ -1203,24 +1203,32 @@
 	  (binding-documentation (document-check document) binding)
 	  (global-documentation symbol)))))
 
-;;; ide-documentation's text is the arglist, a sentence, and the comment
-;;; and first lines of the definition: code in Markdown's fences, the
-;;; sentence as text.
+;;; ide-documentation's parts: the arglist, then what the name is and where
+;;; it is defined as text, then the comment above the definition and its
+;;; first 10 lines, all code in Markdown's fences.
 (define (global-documentation symbol)
-  (let ((text (ide-documentation symbol environment)))
-    (and text
-	 (let* ((lines (burst-string (string-trim-right text) #\newline #f))
-		(arglist (and (pair? lines) (string-prefix? "(" (car lines))
-			      (car lines)))
-		(lines (if arglist (cdr lines) lines))
-		(code (if (pair? lines)
-			  (drop-while (lambda (line) (string-null? (string-trim line)))
-				      (cdr lines))
-			  '())))
-	   (string-append
-	    (if arglist (scheme-fence (list arglist)) "")
-	    (if (pair? lines) (markdown-text (car lines)) "")
-	    (if (pair? code) (string-append "\n" (scheme-fence code)) ""))))))
+  (let ((parts (ide-documentation-parts symbol environment)))
+    (and parts
+	 (apply
+	  (lambda (arglist sentence location comment code)
+	    (string-append
+	     (if arglist (scheme-fence (list arglist)) "")
+	     (markdown-text
+	      (if location
+		  (string-append sentence ", defined in " (car location)
+				 ", line " (number->string (+ (cadr location) 1)) ".")
+		  sentence))
+	     (if location
+		 (string-append
+		  "\n"
+		  (scheme-fence
+		   (append comment
+			   (if (pair? comment) '("") '())
+			   (if (> (length code) 10)
+			       (append (list-head code 10) '("  ..."))
+			       code))))
+		 "")))
+	  parts))))
 
 (define (scheme-fence lines)
   (string-append "```scheme\n"
@@ -1339,7 +1347,7 @@
 				  (shape-procedure (make-ref-shape meaning)))))
 		 (and procedure
 		      (string-append (symbol->string (binding-name meaning)) ": takes "
-				     (arity-phrase (proc-shape-arity procedure)))))))
+				     (ide-arity-text (proc-shape-arity procedure)))))))
 	  ((eq? meaning 'global)
 	   (ide-arglist (node-datum head) environment))
 	  (else #f))))

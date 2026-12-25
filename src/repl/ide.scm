@@ -858,8 +858,6 @@
 
 ;;;; Documentation
 
-;;; NAME's arglist, what it is and where it is defined, the comment just
-;;; above the definition and the definition's first lines.
 ;;; The parts of what ide-documentation writes, for an editor to show
 ;;; as it likes: (ARGLIST SENTENCE LOCATION COMMENT CODE).  ARGLIST is
 ;;; ide-arglist's (or #f); SENTENCE says what the name is ("A
@@ -883,6 +881,8 @@
 		    (if definition (text-lines (definition-text definition)) '()))))))
    #f))
 
+;;; NAME's arglist, what it is and where it is defined, the comment just
+;;; above the definition and the definition's first lines.
 (define (ide-documentation symbol #!optional env)
   (let ((parts (ide-documentation-parts symbol env)))
     (and parts
