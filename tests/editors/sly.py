@@ -2,7 +2,7 @@
 """What SLY gets from MIT Scheme's slynk (src/repl/slynk.scm), checked
 without Emacs: a client that sends what SLY 1.0.43 sends, as M-x sly
 does when it starts the program with (start-slynk PORT-FILE), and reads
-the replies as Emacs does (editors.py's reader: conses, symbols, numbers
+the replies as Emacs does (common.py's reader: conses, symbols, numbers
 and strings only).
 
    python3 sly.py WORK PROGRAM... [--ptytest PTYTEST]
@@ -15,16 +15,16 @@ Ctrl-C into a pseudoconsole while code from SLY runs (the last section).
 Exit status 1 if a check fails.
 """
 
-import os, socket, subprocess, sys, threading, time
+import os, socket, sys, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Sym, parse, elisp, plist, head
+from common import (Checks, Slynk, Sym, arguments, debug_of, elisp, head, in_console,
+                    is_mechanics, outside_address, plist, program_name, reachable,
+                    remove, scheme_path, serve, wait_for_file, wait_or_kill)
 
-sys.stdout.reconfigure(errors='backslashreplace')
-TIMEOUT = 30
-failures = []
-passed = 0
+TIMEOUT = Slynk.timeout
+check = Checks('sly')
 
 # How the program is told to serve: as sly-mit-scheme-init, the :init
 # that slynk.scm and the README suggest, but on a port of the test's own
@@ -36,87 +36,7 @@ def free_port():
         s.bind(('127.0.0.1', 0))
         return s.getsockname()[1]
 
-def check(name, ok, detail=''):
-    global passed
-    if ok:
-        passed += 1
-    else:
-        failures.append(name)
-        print('FAIL  %s: %s' % (name, ascii(detail)[:600]))
-        sys.stdout.flush()
-
-def environment(work):
-    env = {k: v for k, v in os.environ.items()
-           if k not in ('NO_COLOR', 'TERM', 'INSIDE_EMACS', 'MITSCHEME_PLAIN_REPL')}
-    env['MITSCHEME_REPL_HISTORY'] = os.path.join(work, 'history')
-    env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
-    env['SICM_NO_X'] = '1'
-    env['APPDATA'] = env['HOME'] = work  # the user's folder, on Windows and Unix
-    env['LOCALAPPDATA'] = work          # ide.scm's cache of the library's sources
-    return env
-
-def wait_for_file(path, seconds=60):
-    end = time.time() + seconds
-    while time.time() < end:
-        if os.path.exists(path):
-            text = open(path).read().strip()
-            if text:
-                return int(text)
-        time.sleep(0.05)
-    return None
-
-# ---- A SLY connection ----
-
-class Slynk:
-    def __init__(self, port):
-        self.sock = socket.create_connection(('127.0.0.1', port), timeout=TIMEOUT)
-        self.buf = b''
-        self.id = 0
-
-    def send(self, text):
-        data = text.encode('utf-8')
-        self.sock.sendall(b'%06x' % len(data) + data)
-
-    def read(self, timeout=TIMEOUT):
-        self.sock.settimeout(timeout)
-        while len(self.buf) < 6 or len(self.buf) < 6 + int(self.buf[:6], 16):
-            data = self.sock.recv(65536)
-            if not data:
-                raise EOFError('the connection closed')
-            self.buf += data
-        n = int(self.buf[:6], 16)
-        text = self.buf[6:6 + n].decode('utf-8')
-        self.buf = self.buf[6 + n:]
-        return parse(text)
-
-    def until(self, done, timeout=TIMEOUT):
-        """The messages up to the first for which DONE is true."""
-        events = []
-        end = time.time() + timeout
-        while True:
-            msg = self.read(max(0.1, end - time.time()))
-            events.append(msg)
-            if done(msg):
-                return events
-
-    def start(self, form, package='nil', thread='t'):
-        self.id += 1
-        self.send('(:emacs-rex %s %s %s %d)' % (form, package, thread, self.id))
-        return self.id
-
-    def rex(self, form, package='nil', thread='t', timeout=TIMEOUT):
-        """The reply to FORM, (:ok VALUE) or (:abort REPORT), and the
-        messages before it."""
-        rid = self.start(form, package, thread)
-        events = self.until(lambda m: head(m) == ':return' and m[-1] == rid, timeout)
-        return events[-1][1], events[:-1]
-
-    def value(self, form, package='nil'):
-        reply, _ = self.rex(form, package)
-        return reply[1] if head(reply) == ':ok' else ('ABORT', reply)
-
-    def process(self, channel, text):
-        self.send('(:emacs-channel-send %d (:process %s))' % (channel, elisp(text)))
+# ---- SLY ----
 
 def until_all(s, tests, timeout=TIMEOUT):
     """The messages up to one for each of TESTS, in any order."""
@@ -163,29 +83,17 @@ def prompt_of(events, channel=1):
     prompts = channel_messages(events, channel, ':prompt')
     return prompts[-1] if prompts else None
 
-def debug_of(events):
-    return next((m for m in events if head(m) == ':debug'), None)
-
 def restart_index(debug, name):
     restarts = debug[4]
     return next((i for i, r in enumerate(restarts) if r[0] == name), None)
 
 # ---- The checks ----
 
-def serve(program, work, mech):
-    name = os.path.basename(program).split('.')[0]
+def sly(program, work, mech):
+    name = program_name(program)
     portfile = os.path.join(work, 'sly-port')
-    if os.path.exists(portfile):
-        os.remove(portfile)
-    proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, cwd=work, env=environment(work))
-    console = []
-    threading.Thread(target=lambda: console.extend(iter(lambda: proc.stdout.read(1), b'')),
-                     daemon=True).start()
-    proc.stdin.write((START_FORM % (elisp(portfile.replace(os.sep, '/')), free_port())
-                      + '\n').encode())
-    proc.stdin.flush()
-    port = wait_for_file(portfile)
+    proc, console, port = serve(program, work, START_FORM % (scheme_path(portfile), free_port()),
+                                portfile)
     check(name + ' sly: start-slynk writes its port', port, b''.join(console)[-300:])
     if not port:
         proc.kill()
@@ -193,25 +101,14 @@ def serve(program, work, mech):
     try:
         session(name, port, work, mech, console)
     finally:
-        try:
-            proc.wait(20)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        wait_or_kill(proc, 20)
     check(name + ' sly: quit-lisp ends Scheme', proc.returncode is not None, proc.returncode)
 
 def session(name, port, work, mech, console):
     # Only 127.0.0.1 listens.
-    try:
-        outside = socket.gethostbyname(socket.gethostname())
-    except OSError:
-        outside = None
-    if outside and not outside.startswith('127.'):
-        try:
-            socket.create_connection((outside, port), timeout=3).close()
-            reached = True
-        except OSError:
-            reached = False
-        check(name + ' sly: not listening outside 127.0.0.1', not reached, outside)
+    address = outside_address()
+    if address:
+        check(name + ' sly: not listening outside 127.0.0.1', not reachable(address, port), address)
 
     s = Slynk(port)
 
@@ -347,7 +244,7 @@ def session(name, port, work, mech, console):
     source = os.path.join(work, 'sly-definitions.scm')
     with open(source, 'w', newline='\n') as f:
         f.write(';;; For M-.\n\n(define (sly-test-cube x)\n  (* x x x))\n')
-    v = s.value('(slynk:load-file %s)' % elisp(source.replace(os.sep, '/')))
+    v = s.value('(slynk:load-file %s)' % scheme_path(source))
     check(name + ' sly: load-file', isinstance(v, str) and v.startswith('Loaded'), v)
     v = s.value('(slynk:find-definitions-for-emacs "sly-test-cube")')
     loc = v[0][1] if isinstance(v, list) and v else None
@@ -367,7 +264,7 @@ def session(name, port, work, mech, console):
         f.write('(define (sly-test-next x)\n  (+ x 1))\n')
     v = s.value('(slynk:compile-string-for-emacs "(define (sly-test-next x)\\n  (+ x 1))" '
                 '"sly-unloaded.scm" \'((:position 1) (:line 1 0)) %s nil)'
-                % elisp(unloaded.replace(os.sep, '/')))
+                % scheme_path(unloaded))
     check(name + ' sly: C-c C-c', head(v) == ':compilation-result' and v[2] == Sym('t'), v)
     v = s.value('(slynk:interactive-eval "(sly-test-next 41)")')
     check(name + ' sly: C-c C-c defined it', v == '42', v)
@@ -377,7 +274,7 @@ def session(name, port, work, mech, console):
           loc and os.path.normcase(plist(loc[1]).get(Sym(':file'), '')) == os.path.normcase(unloaded),
           v)
     # C-c C-k: compiled with cf, then loaded as SLY does.
-    v = s.value('(slynk:compile-file-for-emacs %s t)' % elisp(source.replace(os.sep, '/')))
+    v = s.value('(slynk:compile-file-for-emacs %s t)' % scheme_path(source))
     fasl = v[5] if head(v) == ':compilation-result' and len(v) == 6 else None
     check(name + ' sly: C-c C-k compiles', fasl and os.path.exists(fasl) and v[4] == Sym('t'), v)
     if fasl:
@@ -480,18 +377,13 @@ def session(name, port, work, mech, console):
 def two_servers(program, work):
     """(start-slynk FILE), as M-x sly starts it, takes the first free port
     from 4005: two servers at once get two ports, each its own."""
-    name = os.path.basename(program).split('.')[0]
+    name = program_name(program)
     procs, ports = [], []
     for i in (1, 2):
         portfile = os.path.join(work, 'sly-port-%d' % i)
-        if os.path.exists(portfile):
-            os.remove(portfile)
-        proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.STDOUT, cwd=work, env=environment(work))
-        proc.stdin.write(('(start-slynk %s)\n' % elisp(portfile.replace(os.sep, '/'))).encode())
-        proc.stdin.flush()
+        proc, _, port = serve(program, work, '(start-slynk %s)' % scheme_path(portfile), portfile)
         procs.append(proc)
-        ports.append(wait_for_file(portfile))
+        ports.append(port)
     try:
         check(name + ' sly: two servers, two ports',
               all(ports) and ports[0] != ports[1] and min(ports) >= 4005, ports)
@@ -511,18 +403,11 @@ def two_servers(program, work):
 # desktop of its own, made by tools/ptytest) enters sly-db too.
 
 def windows_interrupt(program, work, ptytest):
-    name = os.path.basename(program).split('.')[0]
+    name = program_name(program)
     portfile = os.path.join(work, 'sly-port-pty')
-    if os.path.exists(portfile):
-        os.remove(portfile)
-    script = os.path.join(work, 'sly-interrupt.txt')
-    with open(script, 'w') as f:
-        f.write('wait ]=>\nsend %s\\r\nwait spinning\nsleep 300\nsend \\x03\n'
-                % (START_FORM % (elisp(portfile.replace(os.sep, '/')), free_port())))
-    pty = subprocess.Popen([ptytest, '-t', '90', '-d', 'mitscheme-sly-test', script, program],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=work,
-                           env=environment(work))
-    threading.Thread(target=pty.communicate, daemon=True).start()
+    remove(portfile)
+    pty = in_console(ptytest, program, work, START_FORM % (scheme_path(portfile), free_port()),
+                     'mitscheme-sly-test', 90)
     port = wait_for_file(portfile)
     check(name + ' sly: start-slynk in a console', port)
     if not port:
@@ -541,40 +426,22 @@ def windows_interrupt(program, work, ptytest):
     ev = repl.eval('(+ 2 2)')
     check(name + ' sly: the REPL after Ctrl-C', values_of(ev) == ['4'], ev)
     s.start('(slynk:quit-lisp)')
-    try:
-        pty.wait(20)
-    except subprocess.TimeoutExpired:
-        pty.kill()
+    wait_or_kill(pty, 20)
 
 def main():
-    args = sys.argv[1:]
-    ptytest = None
-    if '--ptytest' in args:
-        i = args.index('--ptytest')
-        ptytest = args[i + 1]
-        del args[i:i + 2]
-    work, programs = os.path.abspath(args[0]), [os.path.abspath(p) for p in args[1:]]
-    started = time.time()
+    work, programs, ptytest = arguments()
     for program in programs:
-        mech = os.path.basename(program).startswith('mechanics')
-        here = os.path.join(work, os.path.basename(program).split('.')[0])
+        mech = is_mechanics(program)
+        here = os.path.join(work, program_name(program))
         os.makedirs(here, exist_ok=True)
-        tests = [lambda: serve(program, here, mech)]
+        tests = [lambda: sly(program, here, mech)]
         if not mech:
             tests.append(lambda: two_servers(program, here))
         if ptytest:
             tests.append(lambda: windows_interrupt(program, here, ptytest))
         for test in tests:
-            try:
-                test()
-            except Exception as e:
-                check(os.path.basename(program) + ' sly (a check stopped)', False,
-                      '%s: %s' % (type(e).__name__, e))
-    seconds = time.time() - started
-    if failures:
-        print('sly: %d checks passed, %d failed (%.0f s)' % (passed, len(failures), seconds))
-        sys.exit(1)
-    print('sly: %d checks passed (%.0f s)' % (passed, seconds))
+            check.attempt(os.path.basename(program) + ' sly', test)
+    check.finish()
 
 if __name__ == '__main__':
     main()
