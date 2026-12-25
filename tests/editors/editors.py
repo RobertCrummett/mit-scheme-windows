@@ -199,6 +199,10 @@ def swank(program, work, mech):
     ret, ev = s.rex('(swank:operator-arglist "map" nil)')
     check(name + " swank: operator-arglist of an entity, without the entity",
           ok_value(ret) == '(map procedure first . rest)', ret)
+    if mech:
+        ret, ev = s.rex('(swank:operator-arglist "dot-product" nil)')
+        check(name + " swank: a generic operator's arglist, from its arity",
+              ok_value(ret) == '(dot-product a1 a2)', ret)
     ret, ev = s.rex('(swank:describe-symbol "string-pad-left")')
     check(name + ' swank: describe-symbol, with where it is defined',
           'defined in' in str(ok_value(ret)) and 'string.scm' in str(ok_value(ret)), ret)

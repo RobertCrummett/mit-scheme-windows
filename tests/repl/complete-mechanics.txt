@@ -1,10 +1,18 @@
-# In mechanics Tab completes scmutils' names.
+# In mechanics Tab completes scmutils' names, and Shift-Tab shows a
+# generic operator's parameters from its arity, as MIT Scheme names a
+# primitive's: (dot-product a1 a2).
 #program mechanics
 wait ]=>
 send (Lagrange-equa
 sleep 200
 send \t
 wait Lagrange-equations
+send \x07
+wait Quit!
+send (dot-product
+sleep 200
+send \e[Z
+wait (dot-product a1 a2)
 send \x07
 wait Quit!
 send (exit)\r
