@@ -130,23 +130,17 @@ USA.
 	 ((ucode-primitive string-length 1) gc-boot-death-message))
 	((ucode-primitive exit-with-value 1) #x14))
       (abort->nearest
-       (cond ((running-script?)
-	      ;; The script's one line: "FILE:LINE: out of memory; ..."
-	      out-of-memory-message)
-	     ((nearest-cmdl/batch-mode?)
-	      ;; No REPL to go back to: one line, and exit.
-	      (cmdl-message/active
-	       (lambda (port)
-		 port
-		 (out-of-memory-exit))))
-	     (else
-	      (cmdl-message/append
-	       (cmdl-message/note "Aborting!: out of memory")
-	       ;; Clean up whatever possible to avoid a reoccurrence.
-	       (cmdl-message/active
-		(lambda (port)
-		  port
-		  (with-gc-notification! #t gc-clean)))))))))
+       (if (or (running-script?) (nearest-cmdl/batch-mode?))
+	   ;; As any abort there: one line, "FILE:LINE: out of memory; ...",
+	   ;; and status 14 (runtime/command-line.scm).
+	   out-of-memory-message
+	   (cmdl-message/append
+	    (cmdl-message/note "Aborting!: out of memory")
+	    ;; Clean up whatever possible to avoid a reoccurrence.
+	    (cmdl-message/active
+	     (lambda (port)
+	       port
+	       (with-gc-notification! #t gc-clean))))))))
 
 (define gc-boot-loading?)
 

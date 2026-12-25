@@ -97,11 +97,11 @@ message_check(mit-scheme "--heap lots" - 1 "mit-scheme: --heap lots: not a numbe
 message_check(mit-scheme "--heap" - 1
   "mit-scheme: --heap needs a value \\(see mit-scheme --help\\)\\.\n")
 message_check(mechanics "--heap 100 --quiet" "(display (length (iota 1000)))\n" 0 "1000")
-message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
+message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 14
   "mit-scheme: out of memory; try a larger --heap\\.\n")
 # In a script, as an abort there: its line.
 file(WRITE "${WORK}/oom.scm" ";;; Too much for --heap 100:\n(define l (iota 1000000))\n")
-message_check(mit-scheme "--heap 100 oom.scm" - 1
+message_check(mit-scheme "--heap 100 oom.scm" - 14
   "oom\\.scm:2: out of memory; try a larger --heap\\.\n")
 # Environment variables, by names in any case, as Windows has them: also
 # a name outside ASCII.
@@ -127,23 +127,28 @@ message_check("${moved}/mit-scheme.exe" "--quiet" "(display (+ 1 2))\n" 0 "3")
 message_check("${moved}/mechanics.exe" "--quiet" "${cubed}" 0
   "\\(\\* 3 \\(expt a 2\\)\\)")
 # Scripts, and batch mode
+# A script that can't be loaded is a mistake in the command line: 1.
 message_check(mit-scheme "nosuch.scm" - 1
   "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
+# But a file that it loads, not there, is an error in it: 14.
+file(WRITE "${WORK}/loads-missing.scm" ";;; Loads a file that is not there.\n(load \"nosuch-inner.scm\")\n")
+message_check(mit-scheme "loads-missing.scm" - 14
+  "loads-missing\\.scm:2: Unable to find file \"nosuch-inner\\.scm\" because: File does not exist\\.\n")
 # The line where it happened, in a procedure that a file defines.
-message_check(mit-scheme "error.scm" - 1 "error\\.scm:4: ${car-error}\n")
-message_check(mit-scheme "\"${typed}\"" - 1 "${typed-regex}:4: ${car-error}\n")
-message_check(mit-scheme "loads.scm" - 1 "loaded\\.scm:4: ${car-error}\n")
-message_check(mit-scheme "lines.scm" - 1 "lines\\.scm:9: ${car-error}\n")
+message_check(mit-scheme "error.scm" - 14 "error\\.scm:4: ${car-error}\n")
+message_check(mit-scheme "\"${typed}\"" - 14 "${typed-regex}:4: ${car-error}\n")
+message_check(mit-scheme "loads.scm" - 14 "loaded\\.scm:4: ${car-error}\n")
+message_check(mit-scheme "lines.scm" - 14 "lines\\.scm:9: ${car-error}\n")
 message_check(mit-scheme "attributes.scm" - 0 "#t")
 # A form not closed: where it starts, also the first form, which is read
 # to see whether the file is R7RS.
 file(WRITE "${WORK}/unclosed.scm" "(display \"hi\")\n(newline\n")
-message_check(mit-scheme "unclosed.scm" - 1
+message_check(mit-scheme "unclosed.scm" - 14
   "hi\nunclosed\\.scm:2: Premature EOF: the form that starts here is not closed\n")
 file(WRITE "${WORK}/unclosed-first.scm" ";;; Not closed:\n(display \"hi\"\n")
-message_check(mit-scheme "unclosed-first.scm" - 1
+message_check(mit-scheme "unclosed-first.scm" - 14
   "unclosed-first\\.scm:2: Premature EOF: the form that starts here is not closed\n")
-message_check(mit-scheme "deep.scm" - 1
+message_check(mit-scheme "deep.scm" - 14
   "deep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
 # And in batch mode with input from a file, which then ends, as for an
 # error: the line of the form if a file was being loaded.
@@ -155,13 +160,13 @@ message_check(mit-scheme "--quiet" "(load \"deep.scm\")\n(display \"after\")\n" 
 # Also when the code blocks interrupts as it runs and as it unwinds,
 # which on the full stack would signal the overflow again: the after
 # thunk runs once the stack is empty.
-message_check(mit-scheme "unwind.scm" - 1
+message_check(mit-scheme "unwind.scm" - 14
   "unwind\\.scm:4: Aborting!: maximum recursion depth exceeded\n")
 message_check(mit-scheme "--quiet" "(load \"unwind.scm\")\n" 14
   "\n;Loading \"unwind\\.scm\"\\.\\.\\.[^\n]*\nunwind\\.scm:4: Aborting!: maximum recursion depth exceeded\n")
 message_check(mit-scheme "--quiet --args a b --eval \"(begin (display (command-line-arguments)) (exit))\"" "(exit 7)\n" 0
   "\\(a b\\)")
-message_check(mechanics "unbound.scm" - 1
+message_check(mechanics "unbound.scm" - 14
   "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
 message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14
   "before\nmit-scheme: ${car-error}\n")

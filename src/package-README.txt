@@ -365,9 +365,10 @@ Scripts and the command line
   mechanics.exe file.scm         the same, with scmutils
 
 A script prints only what it writes, and exits with the code it gives
-to (exit n), 0 at its end, or 1 after an error, which it reports on the
-error output as one line, "file.scm:12: message", with the line where it
-happened, inside a procedure if a file defined it.  (To look into the
+to (exit n), 0 at its end, or 14 after an error, an abort or running out
+of memory, which it reports on the error output as one line,
+"file.scm:12: message", with the line where it happened, inside a
+procedure if a file defined it.  (To look into the
 error, load the file instead: mechanics.exe --load file.scm.)  A first
 line like "#!/usr/bin/env mit-scheme" is ignored.
 The options for memory and the library come before the file:
@@ -376,15 +377,17 @@ The options for memory and the library come before the file:
                                           1024 words
 
 The other options are for the REPL, without a file.  An option Scheme
-does not know is an error (exit code 1), which names the nearest one.
+does not know is an error (exit code 1), which names the nearest one, as
+is a file to run that is not there.
 
   mit-scheme.exe --help          the options
   mit-scheme.exe --version       the version
   mechanics.exe --load file.scm  load a file, then the REPL
   mit-scheme.exe --eval "(display 42)"
   mit-scheme.exe --quiet < in    no banner, prompts or values: for input
-                                 from a pipe or a file; an error or an
-                                 abort ends it, with one line (exit code 14)
+                                 from a pipe or a file; an error, an abort
+                                 or running out of memory ends it, with
+                                 one line (exit code 14)
 
 Scheme's library (its bands, debugging information, and scmutils'
 sources) is built into mit-scheme.exe; mechanics.exe uses the one in

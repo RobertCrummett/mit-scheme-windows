@@ -168,8 +168,9 @@ USA.
   (exit code))
 
 ;;; mit-scheme FILE ARG ...: load FILE, then exit.  An error or an abort
-;;; (as when the stack overflows) ends it with one line, "FILE:LINE:
-;;; message", and status 1.  (To debug, mit-scheme --load FILE.)
+;;; (as when the stack overflows, or memory runs out) ends it with one
+;;; line, "FILE:LINE: message", and status 14, MIT's for an error in batch
+;;; mode.  (To debug, mit-scheme --load FILE.)
 (define (run-script filename)
   (run-in-nearest-repl
    (lambda (repl)
@@ -185,7 +186,7 @@ USA.
 	     (set-interrupt-enables! interrupt-mask/all)
 	     (write-one-line (car abort)
 			     (lambda (port) (write-string (cdr abort) port)))
-	     (exit-quietly 1))))
+	     (exit-quietly 14))))
      (exit))))
 
 ;;; While a script runs, where an abort goes: a procedure of
@@ -210,9 +211,8 @@ USA.
 ;;; ends Scheme as an error there does (exit-if-batch-error): one line,
 ;;; "FILE:LINE: message" while a source file loads, or else "mit-scheme:
 ;;; message", and status 14.  (The REPL would go on reading the input.)
-;;; Out of memory has a message of its own, which exits (gc.scm).  Little
-;;; is done before the stack is unwound, which may be full: asking whether
-;;; the input is a terminal there crashes, after a stack overflow.
+;;; Little is done before the stack is unwound, which may be full: asking
+;;; whether the input is a terminal there crashes, after a stack overflow.
 (define (batch-abort-message message)
   (let ((where (let ((where (current-load-location)))
 		 (and where (cons (car where) (cdr where)))))
@@ -230,26 +230,23 @@ USA.
 	     (exit-quietly 14)))))))
 
 ;;; An error that no handler took (scmutils' default handlers have had
-;;; their turn), where there is no REPL to show it to: in a script, exit 1;
-;;; in batch mode (--quiet) with input that isn't typed, as from a pipe,
-;;; exit 14.  Either way, one line.  Called by standard-error-handler.
+;;; their turn), where there is no REPL to show it to: in a script, or in
+;;; batch mode (--quiet) with input that isn't typed, as from a pipe: one
+;;; line, and status 14.  But a script that isn't there is a mistake in
+;;; the command line, status 1: its error comes while no file is loading.
+;;; Called by standard-error-handler.
 (define (exit-if-batch-error condition)
-  (cond ((param:script-abort)
-	 (report-error condition)
-	 (exit-quietly 1))
-	((and (nearest-cmdl/batch-mode?)
-	      (not (channel-type=terminal? (tty-input-channel))))
-	 (report-error condition)
-	 (exit-quietly 14))))
+  (let ((script? (param:script-abort)))
+    (if (or script?
+	    (and (nearest-cmdl/batch-mode?)
+		 (not (channel-type=terminal? (tty-input-channel)))))
+	(begin
+	  (report-error condition)
+	  (exit-quietly (if (and script? (not (current-load-location))) 1 14))))))
 
-;;; Out of memory with no REPL to go back to (gc.scm): in a script, its
-;;; one line has this message, for an abort; in batch mode, one line and
-;;; exit.
+;;; Out of memory in a script, or in batch mode: the abort's message
+;;; (gc.scm), which ends it as any abort there.
 (define out-of-memory-message "out of memory; try a larger --heap.")
-
-(define (out-of-memory-exit)
-  (exit-with-message (string-append (program-name) ": " out-of-memory-message)
-		     'gc-out-of-space))
 
 (define (running-script?)
   (if (param:script-abort) #t #f))
