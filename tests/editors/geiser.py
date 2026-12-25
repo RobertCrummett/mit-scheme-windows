@@ -20,23 +20,12 @@ a check fails.
 
 import os, queue, re, shutil, subprocess, sys, threading, time
 
-sys.dont_write_bytecode = True
+sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import parse, Sym, environment
+from common import Checks, Sym, arguments, environment, is_mechanics, parse, program_name
 
-sys.stdout.reconfigure(errors='backslashreplace')
 TIMEOUT = 60
-failures = []
-passed = 0
-
-def check(name, ok, detail=''):
-    global passed
-    if ok:
-        passed += 1
-    else:
-        failures.append(name)
-        print('FAIL  %s: %s' % (name, ascii(detail)[:600]))
-        sys.stdout.flush()
+check = Checks('geiser')
 
 PROMPT = re.compile(r'[0-9]+ \([^)]+\) => $')          # geiser-mit--prompt-regexp
 DEBUGGER = re.compile(r'[0-9]+ error> $')              # and its debugger's
@@ -210,22 +199,13 @@ def geiser(program, work, mech):
     check(name + ': exits', g.proc.returncode == 0, g.proc.returncode)
 
 def main():
-    work, programs = os.path.abspath(sys.argv[1]), [os.path.abspath(p) for p in sys.argv[2:]]
-    started = time.time()
+    work, programs, _ = arguments()
     for program in programs:
-        mech = os.path.basename(program).startswith('mechanics')
-        here = os.path.join(work, os.path.basename(program).split('.')[0])
+        mech = is_mechanics(program)
+        here = os.path.join(work, program_name(program))
         os.makedirs(here, exist_ok=True)
-        try:
-            geiser(program, here, mech)
-        except Exception as e:
-            check(os.path.basename(program) + ' geiser (a check stopped)', False,
-                  '%s: %s' % (type(e).__name__, e))
-    seconds = time.time() - started
-    if failures:
-        print('geiser: %d checks passed, %d failed (%.0f s)' % (passed, len(failures), seconds))
-        sys.exit(1)
-    print('geiser: %d checks passed (%.0f s)' % (passed, seconds))
+        check.attempt(os.path.basename(program) + ' geiser', lambda: geiser(program, here, mech))
+    check.finish()
 
 if __name__ == '__main__':
     main()

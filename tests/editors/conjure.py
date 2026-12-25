@@ -27,19 +27,13 @@ a check fails.
 
 import os, queue, random, re, signal, subprocess, sys, threading, time
 
-sys.stdout.reconfigure(errors='backslashreplace')
-TIMEOUT = 30
-failures = []
-passed = 0
+sys.dont_write_bytecode = True        # no __pycache__ in the sources
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import Checks, arguments, is_mechanics, program_name
+from common import environment as scheme_environment
 
-def check(name, ok, detail=''):
-    global passed
-    if ok:
-        passed += 1
-    else:
-        failures.append(name)
-        print('FAIL  %s: %s' % (name, ascii(detail)[:600]))
-        sys.stdout.flush()
+TIMEOUT = 30
+check = Checks('conjure')
 
 # ---- Conjure ----
 
@@ -93,12 +87,7 @@ def shim_format_msg(out):
     return [line for reply in found + [rest] for line in lines_of(reply, True)]
 
 def environment(work):
-    env = {k: v for k, v in os.environ.items()
-           if k not in ('NO_COLOR', 'TERM', 'INSIDE_EMACS', 'MITSCHEME_PLAIN_REPL')}
-    env['MITSCHEME_REPL_HISTORY'] = os.path.join(work, 'history')
-    env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
-    env['SICM_NO_X'] = '1'
-    env['APPDATA' if os.name == 'nt' else 'HOME'] = work
+    env = scheme_environment(work)
     # What conjure.remote.stdio adds.
     env['INPUTRC'] = '/dev/null'
     env['TERM'] = 'dumb'
@@ -380,22 +369,13 @@ def conjure(program, work, mech):
               or (len(r.log), len(c.log), r.prompts[:2], r.current))
 
 def main():
-    work, programs = os.path.abspath(sys.argv[1]), [os.path.abspath(p) for p in sys.argv[2:]]
-    started = time.time()
+    work, programs, _ = arguments()
     for program in programs:
-        mech = os.path.basename(program).startswith('mechanics')
-        here = os.path.join(work, os.path.basename(program).split('.')[0])
+        mech = is_mechanics(program)
+        here = os.path.join(work, program_name(program))
         os.makedirs(here, exist_ok=True)
-        try:
-            conjure(program, here, mech)
-        except Exception as e:
-            check(os.path.basename(program) + ' conjure (a check stopped)', False,
-                  '%s: %s' % (type(e).__name__, e))
-    seconds = time.time() - started
-    if failures:
-        print('conjure: %d checks passed, %d failed (%.0f s)' % (passed, len(failures), seconds))
-        sys.exit(1)
-    print('conjure: %d checks passed (%.0f s)' % (passed, seconds))
+        check.attempt(os.path.basename(program) + ' conjure', lambda: conjure(program, here, mech))
+    check.finish()
 
 if __name__ == '__main__':
     main()
