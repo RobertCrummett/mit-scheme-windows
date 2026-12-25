@@ -1,0 +1,14 @@
+# The heap where the program asks for it is taken: the program has it
+# elsewhere, and the band is relocated there.  Then a GC, and scmutils.
+#program mechanics
+#take 400000000000
+wait ]=>
+send (let ((a (object-datum (cons 1 2)))) (display (if (and (>= a #x400000000000) (< a #x400100000000)) "fixed" "elsewhere")))\r
+wait ]=>
+send (gc-flip)\r
+wait ]=>
+send (display (simplify ((D (lambda (x) (* x x x))) 'a)))\r
+wait ]=>
+send (exit)\r
+#= \nelsewhere
+#= \n\(\* 3 \(expt a 2\)\)

@@ -2,10 +2,14 @@
    Windows Terminal and WezTerm do), with no window, type into it from
    a script, and write everything it displays to standard output.
 
-     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-s] SCRIPT COMMAND...
+     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS] [-s]
+             SCRIPT COMMAND...
 
    -d runs the program on a desktop of that name (made if need be), not
    the user's, so that any window it opens stays out of sight.
+
+   -a takes the megabyte at ADDRESS (hexadecimal) in the program's
+   process before the program starts, so that it cannot have it.
 
    -s writes, instead, the text the program left on the screen at the
    end, as a terminal would show it: the lines scrolled off the top,
@@ -900,6 +904,7 @@ main (int argc, char ** argv)
   int seconds = 60;
   const char * desktop_name = 0;
   char desktop_path [256];
+  void * taken = 0;
   int i = 1;
   while ((i < argc) && ((argv [i] [0]) == '-') && ((i + 1) < argc))
     {
@@ -913,12 +918,14 @@ main (int argc, char ** argv)
       else if (strcmp ((argv [i]), "-r") == 0) rows = ((short) (atoi (argv [i + 1])));
       else if (strcmp ((argv [i]), "-t") == 0) seconds = (atoi (argv [i + 1]));
       else if (strcmp ((argv [i]), "-d") == 0) desktop_name = (argv [i + 1]);
+      else if (strcmp ((argv [i]), "-a") == 0)
+	taken = ((void *) ((ULONG_PTR) (strtoull ((argv [i + 1]), 0, 16))));
       else break;
       i += 2;
     }
   if ((argc - i) < 2)
     {
-      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-s] SCRIPT COMMAND...\n");
+      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS] [-s] SCRIPT COMMAND...\n");
       return (2);
     }
   const char * script_name = (argv [i++]);
@@ -998,12 +1005,26 @@ main (int argc, char ** argv)
 			     console, (sizeof console), 0, 0);
   PROCESS_INFORMATION pi;
   if (!CreateProcessA (0, command, 0, 0, FALSE,
-		       EXTENDED_STARTUPINFO_PRESENT, 0, 0,
-		       (&si . StartupInfo), (&pi)))
+		       (EXTENDED_STARTUPINFO_PRESENT
+			| ((taken == 0) ? 0 : CREATE_SUSPENDED)),
+		       0, 0, (&si . StartupInfo), (&pi)))
     {
       fprintf (stderr, "ptytest: cannot run: %s (error %lu)\n", command,
 	       GetLastError ());
       return (2);
+    }
+  if (taken != 0)
+    {
+      if ((VirtualAllocEx ((pi . hProcess), taken, 0x100000, MEM_RESERVE,
+			   PAGE_NOACCESS))
+	  != taken)
+	{
+	  fprintf (stderr, "ptytest: cannot take %p (error %lu)\n", taken,
+		   GetLastError ());
+	  TerminateProcess ((pi . hProcess), 2);
+	  return (2);
+	}
+      ResumeThread (pi . hThread);
     }
   SetPriorityClass ((pi . hProcess), IDLE_PRIORITY_CLASS);
   HANDLE reader_thread = (CreateThread (0, 0, reader, 0, 0, 0));

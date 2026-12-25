@@ -8,6 +8,8 @@
 #   #program mechanics   run mechanics.exe (not mit-scheme.exe)
 #   #rows N              a window N rows high (else 60), 100 columns wide
 #   #env NAME=VALUE      set an environment variable
+#   #take ADDRESS        take the megabyte at ADDRESS (hexadecimal) in the
+#                        program's process before it starts (ptytest -a)
 #   #settings TEXT       a line of the REPL settings file (else empty)
 #   #> TEXT              a line of the screen: consecutive #> lines must
 #                        be consecutive lines of the screen, as text
@@ -63,6 +65,7 @@ foreach(script IN LISTS scripts)
   set(rows 60)
   set(settings "")
   set(envs "")
+  set(take "")
   set(checks "")
   while(NOT text STREQUAL "")
     pop_line(text line)
@@ -73,6 +76,8 @@ foreach(script IN LISTS scripts)
     elseif(line MATCHES "^#env ([^=]*)=(.*)$")
       set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
       string(APPEND envs "${CMAKE_MATCH_1}\n")
+    elseif(line MATCHES "^#take ([0-9a-fA-F]+)$")
+      set(take -a "${CMAKE_MATCH_1}")
     elseif(line MATCHES "^#settings (.*)$")
       string(APPEND settings "${CMAKE_MATCH_1}\n")
     elseif(line MATCHES "^#([>=!]|trace[=!])")
@@ -89,7 +94,7 @@ foreach(script IN LISTS scripts)
 
   execute_process(
     COMMAND "${PTYTEST}" -s -c 100 -r ${rows} -t 30 -d mitscheme-repl-test
-      "${script}" "${BIN}/${program}.exe"
+      ${take} "${script}" "${BIN}/${program}.exe"
     WORKING_DIRECTORY "${WORK}"
     OUTPUT_VARIABLE screen ERROR_VARIABLE errors ENCODING UTF-8
     RESULT_VARIABLE result)
