@@ -31,11 +31,14 @@ USA.
    Every shape is a polygon: a line is a rectangle along it, half its
    width longer at each end; each dash of a dashed line is a piece of
    that rectangle; a point is a square.  A polygon is clipped to the
-   clip rectangle, then scan converted as font rasterizers do, by
-   accumulating coverage: each edge adds, to the cells of each row it
-   crosses, the change in the area it encloses that it makes in each
-   cell, so that a sum along the row gives each pixel's coverage, the
-   fraction of it inside the polygon (by the nonzero rule).
+   clip rectangle, then scan converted by accumulating coverage, the
+   method of font-rs (Raph Levien), as in stb_truetype's newer
+   rasterizer: each edge adds, to the cells of each row it crosses, the
+   change in the area it encloses that it makes in each cell, so that a
+   sum along the row gives each pixel's coverage, the fraction of it
+   inside the polygon (by the nonzero rule).  The rows are converted a
+   band at a time, in cells as wide as the picture, kept from one shape
+   to the next.
 
    A pixel is then drawn on in proportion to its coverage: the colour
    the drawing mode makes from the foreground and the pixel (X11's 16
@@ -48,6 +51,12 @@ USA.
 #include <stdlib.h>
 #include <string.h>
 #include "ntraster.h"
+
+/* Rows converted at a time.  */
+#define BAND 32
+/* Corners of a polygon that clipping has room for without more memory:
+   enough for lines and points, quadrilaterals, whatever is cut off.  */
+#define FEW_CORNERS 16
 
 /* BUFFER, of *ROOM items of SIZE, with room for N, the new room zeroed;
    0 if there is no memory for it (BUFFER is as it was).  */
@@ -115,9 +124,10 @@ put (const struct raster * r, unsigned int * p, int a)
     }
 }
 
-/* Add the edge from AX, AY to BX, BY to the cells, W to a row, and to
-   the spans (each row's first and last cell changed).  The edge is
-   within the cells: 0 <= x <= W - 2 and 0 <= y <= the rows.  */
+/* Add the part of the edge from AX, AY to BX, BY within ROWS rows of
+   cells, W to a row, to the cells and to the spans (each row's first and
+   last cell changed).  The edge is within the cells' columns: 0 <= x <=
+   W - 2.  */
 static void
 add_edge (float * cells, int w, int * spans, int rows,
 	  double ax, double ay, double bx, double by)
@@ -134,9 +144,17 @@ add_edge (float * cells, int w, int * spans, int rows,
       t = ay; ay = by; by = t;
       direction = -1;
     }
+  if ((by <= 0) || (ay >= rows))
+    return;
   dxdy = ((bx - ax) / (by - ay));
   dydx = ((dxdy == 0) ? 0 : (1 / ((dxdy < 0) ? (- dxdy) : dxdy)));
-  x = ax;
+  if (ay < 0)
+    {
+      /* From where it enters the rows.  */
+      ax -= (ay * dxdy);
+      ay = 0;
+    }
+  x = ((ax < 0) ? 0 : (ax > (w - 2)) ? (w - 2) : ax);
   y_end = ((int) (ceil (by)));
   if (y_end > rows)
     y_end = rows;
@@ -196,7 +214,8 @@ add_edge (float * cells, int w, int * spans, int rows,
     }
 }
 
-/* Fill the polygon of N corners XY, within the clip rectangle.  */
+/* Fill the polygon of N corners XY, within the clip rectangle, and so
+   within the picture, which R's cells are as wide as.  */
 static int
 fill (struct raster * r, const double * xy, int n)
 {
@@ -205,9 +224,9 @@ fill (struct raster * r, const double * xy, int n)
   double min_y = (xy[1]);
   double max_y = (xy[1]);
   int opaque = (((r -> mode) == 3) || ((r -> mode) == 15));
-  int x0, y0, w, h, i, y;
-  float * cells;
-  int * spans;
+  float * cells = (r -> cells);
+  int * spans = (r -> spans);
+  int x0, y0, w, h, i, y, band;
   for (i = 1; (i < n); i += 1)
     {
       double x = (xy[2 * i]);
@@ -225,55 +244,55 @@ fill (struct raster * r, const double * xy, int n)
   h = (((int) (ceil (max_y))) - y0);
   if ((w <= 2) || (h <= 0))
     return (1);
-  cells = (room_for ((r -> cells), (& (r -> n_cells)),
-		     (((size_t) w) * h), (sizeof (float))));
-  if (cells == 0)
+  /* Never, unless raster_reserve was not called for this picture.  */
+  if (((((size_t) w) * BAND) > (r -> n_cells))
+      || ((r -> n_spans) < (2 * BAND)))
     return (0);
-  (r -> cells) = cells;
-  spans = (room_for ((r -> spans), (& (r -> n_spans)), (2 * ((size_t) h)),
-		     (sizeof (int))));
-  if (spans == 0)
-    return (0);
-  (r -> spans) = spans;
-  for (y = 0; (y < h); y += 1)
+  for (band = 0; (band < h); band += BAND)
     {
-      (spans[2 * y]) = INT_MAX;
-      (spans[(2 * y) + 1]) = -1;
-    }
-  for (i = 0; (i < n); i += 1)
-    {
-      int j = (((i + 1) < n) ? (i + 1) : 0);
-      add_edge (cells, w, spans, h,
-		((xy[2 * i]) - x0), ((xy[(2 * i) + 1]) - y0),
-		((xy[2 * j]) - x0), ((xy[(2 * j) + 1]) - y0));
-    }
-  for (y = 0; (y < h); y += 1)
-    {
-      float * row = (cells + (((size_t) y) * w));
-      unsigned int * pixel
-	= ((r -> pixels) + ((((size_t) (y0 + y)) * (r -> width)) + x0));
-      int last = (spans[(2 * y) + 1]);
-      float sum = 0;
-      int x;
-      for (x = (spans[2 * y]); (x <= last); x += 1)
+      int rows = (((h - band) < BAND) ? (h - band) : BAND);
+      int top = (y0 + band);
+      for (y = 0; (y < rows); y += 1)
 	{
-	  sum += (row[x]);
-	  (row[x]) = 0;
-	  if (x < (w - 2))
+	  (spans[2 * y]) = INT_MAX;
+	  (spans[(2 * y) + 1]) = -1;
+	}
+      for (i = 0; (i < n); i += 1)
+	{
+	  int j = (((i + 1) < n) ? (i + 1) : 0);
+	  add_edge (cells, w, spans, rows,
+		    ((xy[2 * i]) - x0), ((xy[(2 * i) + 1]) - top),
+		    ((xy[2 * j]) - x0), ((xy[(2 * j) + 1]) - top));
+	}
+      /* Each cell changed is read once, and left 0 for the next.  */
+      for (y = 0; (y < rows); y += 1)
+	{
+	  float * row = (cells + (((size_t) y) * w));
+	  unsigned int * pixel
+	    = ((r -> pixels) + ((((size_t) (top + y)) * (r -> width)) + x0));
+	  int last = (spans[(2 * y) + 1]);
+	  float sum = 0;
+	  int x;
+	  for (x = (spans[2 * y]); (x <= last); x += 1)
 	    {
-	      float coverage = ((sum < 0) ? (- sum) : sum);
-	      if (coverage >= 1)
+	      sum += (row[x]);
+	      (row[x]) = 0;
+	      if (x < (w - 2))
 		{
-		  if (opaque)
-		    (pixel[x]) = (r -> foreground);
+		  float coverage = ((sum < 0) ? (- sum) : sum);
+		  if (coverage >= 1)
+		    {
+		      if (opaque)
+			(pixel[x]) = (r -> foreground);
+		      else
+			put (r, (pixel + x), 255);
+		    }
 		  else
-		    put (r, (pixel + x), 255);
-		}
-	      else
-		{
-		  int a = ((int) ((coverage * 255) + 0.5f));
-		  if (a > 0)
-		    put (r, (pixel + x), a);
+		    {
+		      int a = ((int) ((coverage * 255) + 0.5f));
+		      if (a > 0)
+			put (r, (pixel + x), a);
+		    }
 		}
 	    }
 	}
@@ -523,6 +542,34 @@ raster_mask (struct raster * r, const unsigned char * coverage, int step,
 	  pixel += 1;
 	}
     }
+}
+
+int
+raster_reserve (struct raster * r, int width)
+{
+  float * cells
+    = (room_for ((r -> cells), (& (r -> n_cells)),
+		 ((((size_t) width) + 2) * BAND), (sizeof (float))));
+  int * spans;
+  int k;
+  if (cells == 0)
+    return (0);
+  (r -> cells) = cells;
+  spans = (room_for ((r -> spans), (& (r -> n_spans)), (2 * BAND),
+		     (sizeof (int))));
+  if (spans == 0)
+    return (0);
+  (r -> spans) = spans;
+  for (k = 0; (k < 2); k += 1)
+    {
+      double * corners
+	= (room_for (((r -> corners) [k]), (& ((r -> n_corners) [k])),
+		     (4 * FEW_CORNERS), (sizeof (double))));
+      if (corners == 0)
+	return (0);
+      ((r -> corners) [k]) = corners;
+    }
+  return (1);
 }
 
 void

@@ -1118,6 +1118,12 @@ make_bitmap (struct graphics_window * w, int width, int height, int dpi)
   int old_dpi = (w -> dpi);
   if (bitmap == 0)
     return (0);
+  /* Room to draw in it, so that drawing needs no more memory.  */
+  if (! (raster_reserve ((&w -> raster), bitmap_width)))
+    {
+      DeleteObject (bitmap);
+      return (0);
+    }
   if ((w -> dc) == 0)
     {
       HDC dc = (CreateCompatibleDC (0));

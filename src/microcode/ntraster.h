@@ -48,7 +48,7 @@ struct raster
   unsigned int foreground;	/* 0xRRGGBB */
   unsigned int background;
   int mode;			/* how it is drawn on a pixel: 0-15 */
-  /* Scratch space, kept from one shape to the next.  */
+  /* Scratch space, kept from one shape to the next (raster_reserve).  */
   float * cells;
   size_t n_cells;
   int * spans;
@@ -56,6 +56,11 @@ struct raster
   double * corners [2];
   size_t n_corners [2];
 };
+
+/* Make room to draw in a picture WIDTH pixels wide: false if there is
+   no memory for it, with R as it was.  Lines, points and polygons of a
+   few corners then need no more memory.  */
+extern int raster_reserve (struct raster *, int);
 
 /* Each of these three is false if there was no memory to draw it.  */
 
