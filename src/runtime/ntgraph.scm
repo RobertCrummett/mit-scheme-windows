@@ -185,11 +185,13 @@ USA.
   (declare (ignore palette))
   (let* ((width (if (default-object? width) 512 width))
 	 (height (if (default-object? height) 512 height))
+	 (index ((ucode-primitive win32-graphics-open 5)
+		 width height (utf8 "Scheme Graphics")
+		 -1000000 -1000000))	;the system's choice
 	 (window
-	  (%make-window ((ucode-primitive win32-graphics-open 5)
-			 width height (utf8 "Scheme Graphics")
-			 -1000000 -1000000)	;the system's choice
-			width height)))
+	  (if index
+	      (%make-window index width height)
+	      (error "Too many graphics windows are open; close one first."))))
     (set-window-foreground! window #x000000)
     (set-window-background! window #xFFFFFF)
     (set-window-line-style! window 0)

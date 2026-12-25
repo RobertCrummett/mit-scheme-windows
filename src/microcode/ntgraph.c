@@ -836,7 +836,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-OPEN", Prim_win32_graphics_open, 5, 5,
 Open a graphics window with a WIDTH by HEIGHT picture, at screen\n\
 position X, Y (as with X geometry, negative counts from the right or\n\
 bottom; -1000000 lets the system choose), titled TITLE (a UTF-8\n\
-bytevector).  Return its index.")
+bytevector).  Return its index, or #F if as many are open as can be.")
 {
   PRIMITIVE_HEADER (5);
   {
@@ -880,7 +880,9 @@ bytevector).  Return its index.")
 	  release_window (w);
       }
     LeaveCriticalSection (&graphics_lock);
-    if ((w == 0) || (!ok))
+    if (w == 0)
+      PRIMITIVE_RETURN (SHARP_F);
+    if (!ok)
       error_external_return ();
     if (! (SendMessageW (control_window, WM_GRAPHICS_OPEN, i, 0)))
       {
