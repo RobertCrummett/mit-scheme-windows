@@ -346,51 +346,89 @@ OS_real_timer_clear (void)
   return;
 }
 
-static size_t current_dir_path_size = 0;
+/* The working directory, in UTF-8, as Windows shows it: each part in
+   its own case, as its folder lists it, and the drive's letter in
+   capitals.  GetLongPathName looks each part up (it follows no links,
+   and makes 8.3 names long); if it cannot (a folder above that may not
+   be listed, say), the name is as the process was given it.  It is read
+   once; OS_set_working_dir_pathname keeps the name that it is given.  */
+
 static char * current_dir_path = 0;
+
+static WCHAR *
+given_working_dir (void)
+{
+  while (1)
+    {
+      DWORD n = (GetCurrentDirectoryW (0, 0));
+      WCHAR * path = ((n == 0) ? 0 : (malloc (n * (sizeof (WCHAR)))));
+      DWORD m;
+      if (path == 0)
+	NT_error_api_call (((n == 0)
+			    ? (GetLastError ())
+			    : ERROR_NOT_ENOUGH_MEMORY),
+			   syscall_getcwd);
+      m = (GetCurrentDirectoryW (n, path));
+      if ((m > 0) && (m < n))
+	return (path);
+      {
+	DWORD code = (GetLastError ());
+	free (path);
+	if (m == 0)
+	  NT_error_api_call (code, syscall_getcwd);
+      }
+      /* It changed meanwhile, to a longer name: again.  */
+    }
+}
+
+static WCHAR *
+long_name (const WCHAR * name)	/* or 0 */
+{
+  DWORD n = (GetLongPathNameW (name, 0, 0));
+  WCHAR * result = ((n == 0) ? 0 : (malloc (n * (sizeof (WCHAR)))));
+  if (result != 0)
+    {
+      DWORD m = (GetLongPathNameW (name, result, n));
+      if ((m == 0) || (m >= n))
+	{
+	  free (result);
+	  result = 0;
+	}
+    }
+  return (result);
+}
 
 const char *
 OS_working_dir_pathname (void)
 {
-  if (current_dir_path) {
-    return (current_dir_path);
-  }
-  if (current_dir_path_size == 0)
+  if (current_dir_path == 0)
     {
-      current_dir_path = (OS_malloc (1024));
-      current_dir_path_size = 1024;
+      WCHAR * given = (given_working_dir ());
+      WCHAR * shown = (long_name (given));
+      WCHAR * path = ((shown == 0) ? given : shown);
+      int n;
+      if (((path[0]) >= L'a') && ((path[0]) <= L'z') && ((path[1]) == L':'))
+	(path[0]) -= (L'a' - L'A');
+      n = (WideCharToMultiByte (CP_UTF8, 0, path, -1, 0, 0, 0, 0));
+      current_dir_path = ((n > 0) ? (malloc (n)) : 0);
+      if (current_dir_path != 0)
+	(void) WideCharToMultiByte (CP_UTF8, 0, path, -1, current_dir_path, n,
+				    0, 0);
+      free (shown);
+      free (given);
+      if (current_dir_path == 0)
+	NT_error_unix_call (ENOMEM, syscall_malloc);
     }
-  while (1)
-    {
-      if ((getcwd (current_dir_path, current_dir_path_size)) != 0)
-      {
-	strlwr (current_dir_path);
-	return (current_dir_path);
-      }
-#ifdef ERANGE
-      if (errno != ERANGE)
-	NT_error_unix_call (errno, syscall_getcwd);
-#endif
-      current_dir_path_size *= 2;
-      {
-	char * new_current_dir_path
-	  = (OS_realloc (current_dir_path, current_dir_path_size));
-	current_dir_path = new_current_dir_path;
-      }
-    }
+  return (current_dir_path);
 }
 
 void
 OS_set_working_dir_pathname (const char * name)
 {
-  size_t name_size = (strlen (name));
-  const char * filename = name;
-
-  STD_BOOL_API_CALL (SetCurrentDirectory, (filename));
-  if (name_size >= current_dir_path_size)
-    {
-      current_dir_path_size = (name_size + 1);
-      current_dir_path = (OS_realloc (current_dir_path, current_dir_path_size));
-    }
-  strcpy (current_dir_path, name);
+  char * copy;
+  STD_BOOL_API_CALL (SetCurrentDirectory, (name));
+  copy = (OS_malloc ((strlen (name)) + 1));
+  strcpy (copy, name);
+  free (current_dir_path);
+  current_dir_path = copy;
 }
