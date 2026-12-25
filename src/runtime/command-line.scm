@@ -527,16 +527,20 @@ USA.
 	 (string-append (program-name) ": --lsp needs the band with the REPL's"
 			" editor (all.com or mechanics.com)")))))
 
-;;; mit-scheme --version
+;;; mit-scheme --version: one line, as the macOS port's.
 (define (show-version)
   (let ((port (current-output-port)))
-    (write-string "MIT/GNU Scheme " port)
-    (write-string (get-subsystem-version-string "Release") port)
+    (write-string (string-append "MIT/GNU Scheme "
+				 (get-subsystem-version-string "Release")
+				 ", with scmutils " scmutils-version
+				 " (as mechanics), for Windows on x86-64")
+		  port)
     (newline port)
-    (write-strings-in-columns (subsystem-summary) port #t 1 "  " " || " "")
-    (fresh-line port)
     (flush-output port))
   (exit-quietly 0))
+
+;;; What MIT's scmutils release in src/scmutils is called.
+(define scmutils-version "20230902")
 
 (define (find-keyword-parser keyword)
   (let ((entry (assoc (strip-leading-hyphens keyword) *command-line-parsers*)))

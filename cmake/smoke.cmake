@@ -84,8 +84,10 @@ message_check(mit-scheme "--no-init-file error.scm" - 1
 message_check(mit-scheme "--help" - 0
   "Usage: mit-scheme \\[OPTION \\.\\.\\.\\] \\[FILE \\[ARG \\.\\.\\.\\]\\]\n.*\nIn the REPL, \\(help\\) shows ways to explore: [^\n]*\n")
 message_check(mechanics "--help" - 0 "Usage: mechanics .*\n")
-message_check(mechanics "--version" - 0
-  "MIT/GNU Scheme 12\\.1\n  Release 12\\.1 [^\n]* \\|\\| ScmUtils\n")
+foreach(program mit-scheme mechanics)
+  message_check(${program} "--version" - 0
+    "MIT/GNU Scheme 12\\.1, with scmutils 20230902 \\(as mechanics\\), for Windows on x86-64\n")
+endforeach()
 # Startup
 message_check(mit-scheme "--band nosuch.com" - 1
   "mit-scheme: --band nosuch.com: no such file\\.\n")
