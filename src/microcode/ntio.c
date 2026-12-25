@@ -739,20 +739,42 @@ OS_pause (bool blockp, bool ignore_status_change)
 	return (SELECT_PROCESS_STATUS_CHANGE);
       if ((!blockp) || (pending_interrupts_p ()))
 	return (SELECT_INTERRUPT);
-      NT_wait_for_message ();
+      NT_wait_for_message ((!ignore_status_change)
+			   && (NT_process_running_p ()));
     }
 }
 
-/* Waits for a message to Scheme's thread: input, an interrupt, a
-   window's event.  The polling timer (ntsig.c) posts one every 50 ms,
-   so the wait is never long.  */
+/* Waits for a message to Scheme's thread: input from the console's
+   reader, or an interrupt (ntsig.c).  POLL: what is waited for sends
+   none (a pipe, a socket, a subprocess's end), so look again after a
+   poll period.  While Scheme waits, the polling thread requests no
+   polls, so that an idle Scheme takes no time.  The messages are then
+   taken from the queue: the caller looks at what they announce.  */
+
+volatile LONG NT_scheme_waiting = 0;
 
 void
-NT_wait_for_message (void)
+NT_wait_for_message (bool poll)
 {
-  if ((MsgWaitForMultipleObjects (0, 0, FALSE, INFINITE, QS_ALLINPUT))
-      == WAIT_FAILED)
+  DWORD result;
+  NT_scheme_waiting = 1;
+  result
+    = (MsgWaitForMultipleObjects (0, 0, FALSE,
+				  (poll ? NT_POLL_PERIOD : INFINITE),
+				  QS_ALLINPUT));
+  NT_scheme_waiting = 0;
+  if (result == WAIT_FAILED)
     NT_error_api_call ((GetLastError ()), apicall_MsgWaitForMultipleObjects);
+  NT_empty_message_queue ();
+}
+
+/* Whether a wait for CHANNEL must poll, as it must too while a
+   subprocess runs.  */
+
+static bool
+polled_channel_p (Tchannel channel)
+{
+  return (!NT_console_channel_p (channel));
 }
 
 /* What a select reports when no channel is ready.  */
@@ -773,12 +795,17 @@ wait_on_multiple_objects (struct select_registry_s * r)
 {
   while (1)
     {
+      bool poll = (NT_process_running_p ());
+      unsigned int i;
       {
 	int result = (test_multiple_objects (r));
 	if (result != 0)
 	  return (result);
       }
-      NT_wait_for_message ();
+      for (i = 0; (i < (r -> n_channels)); i += 1)
+	if (polled_channel_p ((r -> channels) [i]))
+	  poll = true;
+      NT_wait_for_message (poll);
     }
 }
 
@@ -818,8 +845,8 @@ wait_on_single_object (Tchannel channel, unsigned int qmode)
       int result = (test_single_object (channel, qmode));
       if (result != 0)
 	return (result);
-
-      NT_wait_for_message ();
+      NT_wait_for_message ((polled_channel_p (channel))
+			   || (NT_process_running_p ()));
     }
 }
 

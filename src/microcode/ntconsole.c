@@ -486,8 +486,7 @@ console_take (Tchannel channel, unsigned char * buffer, size_t n)
 static void
 wait_for_input (void)
 {
-  NT_wait_for_message ();
-  NT_empty_message_queue ();
+  NT_wait_for_message (false);
 }
 
 static long
@@ -697,6 +696,16 @@ std_handle_type (HANDLE handle)
     case FILE_TYPE_PIPE: return (channel_type_win32_anonymous_pipe);
     default: return (channel_type_unknown);
     }
+}
+
+/* Whether CHANNEL is the console's, whose reader posts a message to
+   Scheme's thread for each input (queue_add).  */
+
+bool
+NT_console_channel_p (Tchannel channel)
+{
+  return ((CHANNEL_CLASS_OP_READ (CHANNEL_CLASS (channel)))
+	  == console_channel_read);
 }
 
 static channel_class_t *

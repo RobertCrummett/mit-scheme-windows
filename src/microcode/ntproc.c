@@ -401,6 +401,18 @@ process_wait_1 (Tprocess process, DWORD interval)
     }
 }
 
+/* Whether a subprocess runs, whose end only a poll notices.  */
+
+bool
+NT_process_running_p (void)
+{
+  Tprocess process;
+  for (process = 0; (process < OS_process_table_size); process += 1)
+    if ((PROCESS_RAW_STATUS (process)) == process_status_running)
+      return (true);
+  return (false);
+}
+
 int
 OS_process_any_status_change (void)
 {

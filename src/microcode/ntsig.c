@@ -330,16 +330,17 @@ OS_restartable_exit (void)
 
 /* The polling timer
 
-   A thread requests the polling interrupt (INT_Global_1) every
-   POLL_PERIOD milliseconds, and when the nearest of Scheme's timers is
-   due (ntenv.c), and posts a message that wakes Scheme's thread if it is
+   A thread requests the polling interrupt (INT_Global_1) when the
+   nearest of Scheme's timers is due (ntenv.c), and every POLL_PERIOD
+   milliseconds while Scheme runs (not while it waits for a message,
+   ntio.c), and posts a message that wakes Scheme's thread if it is
    waiting.  The interrupt's handler, the primitive below, empties
    Scheme's message queue and runs Scheme's timers.  The thread waits on
    a high-resolution waitable timer, where Windows has one (since 10
    1803): an ordinary wait ends only on a tick of the system timer,
    every 15.6 ms.  */
 
-#define POLL_PERIOD 50		/* msec */
+#define POLL_PERIOD NT_POLL_PERIOD
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #  define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -378,12 +379,17 @@ timer_thread_proc (LPVOID arg)
 	{
 	  /* The handler moves or clears the deadline; until then, only
 	     the polls every POLL_PERIOD.  */
-	  if (until == deadline)
+	  int due = (until == deadline);
+	  if (due)
 	    polled = deadline;
 	  if (now >= next_poll)
 	    next_poll = (now + (POLL_PERIOD * 1000));
-	  REQUEST_INTERRUPT (INT_Global_1);
-	  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INTERRUPT, 0, 0);
+	  if (due || (!NT_scheme_waiting))
+	    {
+	      REQUEST_INTERRUPT (INT_Global_1);
+	      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INTERRUPT,
+				 0, 0);
+	    }
 	}
       else
 	{

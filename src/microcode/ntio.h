@@ -84,7 +84,7 @@ extern Tchannel NT_make_channel (HANDLE, channel_class_t *);
 extern Tchannel NT_open_handle (HANDLE);
 extern void NT_handle_close_on_abort (HANDLE);
 extern long NT_channel_n_read (Tchannel);
-extern void NT_wait_for_message (void);
+extern void NT_wait_for_message (bool);
 
 #define CARRIAGE_RETURN		'\r'
 #define LINEFEED		'\n'
