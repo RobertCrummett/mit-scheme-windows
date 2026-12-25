@@ -23,8 +23,8 @@ import os, signal, socket, subprocess, sys, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (Checks, Swank, Sym, arguments, debug_of, elisp, environment, head,
-                    in_console, is_mechanics, outside_address, plist, program_name,
+from common import (Checks, Swank, Sym, arguments, debug_of, elisp, environment, free_port,
+                    head, in_console, is_mechanics, outside_address, plist, program_name,
                     reachable, remove, scheme_path, serve, start_scheme, wait_for_file,
                     wait_or_kill)
 
@@ -66,8 +66,11 @@ def swank(program, work, mech):
     ret, ev = s.rex('(swank:connection-info)')
     info = plist(ok_value(ret))
     check(name + ' swank: connection-info',
-          isinstance(info.get(Sym(':pid')), int) and plist(info.get(Sym(':package'))).get(Sym(':name')),
-          ret)
+          info.get(Sym(':pid')) == proc.pid and plist(info.get(Sym(':package'))).get(Sym(':name')),
+          (proc.pid, ret))
+    if info.get(Sym(':pid')) != proc.pid:   # another program's server: no more to it
+        proc.kill()
+        return
     # SLIME asks whether to go on unless :version is its own version.
     check(name + " swank: SLIME's version, as start-swank was told it",
           info.get(Sym(':version')) == '2.32.git', info.get(Sym(':version')))
@@ -421,16 +424,37 @@ def tcp_states(port):
         return set()
     return {l.split()[-1] for l in out.splitlines() if ':%d ' % port in l and l.split()}
 
+def swank_pid(s):
+    """The pid of the server that S is connected to."""
+    ret, ev = s.rex('(swank:connection-info)')
+    return plist(ok_value(ret) or []).get(Sym(':pid'))
+
+def quit_swank(s, proc):
+    """Quit PROC, the server S is connected to; or, if S is None, kill it."""
+    if s:
+        s.start('(swank:quit-lisp)')
+        wait_or_kill(proc)
+        s.sock.close()
+    else:
+        proc.kill()
+        proc.wait(20)
+
 def ports(program, work):
     """swank's port is its own: another Scheme cannot listen on it too
-    (Windows lets a socket with SO_REUSEADDR do that), and a Scheme
-    started again at once can."""
+    (Windows lets a socket with SO_REUSEADDR do that), the next Scheme
+    from 4005 takes another, and a Scheme started again at once can.
+    Other programs may hold any port from 4005, and take one freed: the
+    ports here are those the test's own Schemes wrote in their files,
+    told apart from other servers by pid, or free ones picked at random."""
     name = program_name(program)
     files = [os.path.join(work, 'port-%d' % i) for i in (1, 2)]
+    # The first Scheme holds its port while it is connected to.
     first, _, port = serve(program, work, '(start-swank %s)' % scheme_path(files[0]), files[0])
-    check(name + ' ports: start-swank', port)
-    if not port:
-        first.kill()
+    s = Swank(port) if port else None
+    pid = s and swank_pid(s)
+    check(name + ' ports: start-swank', port and pid == first.pid, (port, pid, first.pid))
+    if pid != first.pid:
+        quit_swank(None, first)
         return
     second, console = start_scheme(program, work, '(start-swank %d)' % port)
     wait_for_output(console, b'error>')
@@ -438,40 +462,49 @@ def ports(program, work):
           b'Swank on' not in b''.join(console), b''.join(console)[-300:])
     stop(second)
     third, _, other = serve(program, work, '(start-swank %s)' % scheme_path(files[1]), files[1])
-    check(name + ' ports: the next Scheme takes the next port', other and other != port, other)
-    stop(third)
+    t = Swank(other) if other else None
+    pid = t and swank_pid(t)
+    check(name + ' ports: the next Scheme takes the next port',
+          other != port and pid == third.pid, (other, pid, third.pid))
+    quit_swank(t if pid == third.pid else None, third)
+    quit_swank(s, first)
+
     # Quit after a connection, and listen on the same port at once.
-    s = Swank(port)
-    s.rex('(swank:connection-info)')
-    s.start('(swank:quit-lisp)')
-    wait_or_kill(first)
-    s.sock.close()
-    again, console = start_scheme(program, work, '(start-swank %d)' % port)
-    listening = wait_for_output(console, b'Swank on 127.0.0.1 port %d' % port)
-    pid = None
-    if listening:
-        s = Swank(port)
-        ret, ev = s.rex('(swank:connection-info)')
-        pid = plist(ok_value(ret) or []).get(Sym(':pid'))
-        s.start('(swank:quit-lisp)')
+    def listen(port):
+        """A Scheme listening on PORT, connected to and quit: the process,
+        the pid that answered (None if none), and its output."""
+        proc, console = start_scheme(program, work, '(start-swank %d)' % port)
+        listening = wait_for_output(console, b'Swank on 127.0.0.1 port %d' % port)
+        s = Swank(port) if listening else None
+        pid = s and swank_pid(s)
+        quit_swank(s if pid == proc.pid else None, proc)
+        return proc, pid, console
+    port = free_port()
+    before, pid, _ = listen(port)
+    again, pid_again, console = listen(port)
     check(name + ' ports: listening again at once on the same port',
-          listening and pid == again.pid, (pid, again.pid, b''.join(console)[-300:]))
-    wait_or_kill(again)
+          (pid, pid_again) == (before.pid, again.pid),
+          ((pid, pid_again), (before.pid, again.pid), b''.join(console)[-300:]))
+
     # Scheme closes a connection first, so that its end waits in TIME_WAIT
     # (exit, above, resets its connections instead), and listens again at
-    # once on the same port.
+    # once on the same port.  It says it listens only once it does, and
+    # sends its pid on the connection.
+    port = free_port()
     proc, console = start_scheme(
         program, work,
-        '(define server (open-tcp-server-socket %d (host-address-loopback)))'
-        ' (display "listening") (newline)'
-        ' (define c (tcp-server-binary-connection-accept server #t #f))'
-        ' (write-u8 65 c) (flush-output c) (close-port c)'
-        ' (close-tcp-server-socket server)' % port)
-    states = set()
+        '(let ((server (open-tcp-server-socket %d (host-address-loopback))))'
+        ' (display "listening") (newline) (flush-output)'
+        ' (let ((c (tcp-server-binary-connection-accept server #t #f)))'
+        ' (write-bytevector (string->utf8 (number->string'
+        " ((make-primitive-procedure 'current-pid 0)))) c)"
+        ' (flush-output c) (close-port c))'
+        ' (close-tcp-server-socket server))' % port)
+    sent, states = b'', set()
     if wait_for_output(console, b'listening'):
         c = socket.create_connection(('127.0.0.1', port), timeout=TIMEOUT)
-        while c.recv(100):
-            pass
+        for data in iter(lambda: c.recv(100), b''):
+            sent += data
         c.close()
         time.sleep(0.2)
         states = tcp_states(port) if os.name == 'nt' else {'TIME_WAIT'}
@@ -482,7 +515,8 @@ def ports(program, work):
     proc.stdin.flush()
     listening = wait_for_output(console, b'listening again')
     check(name + ' ports: listening again while the old connection is in TIME_WAIT',
-          'TIME_WAIT' in states and listening, (states, b''.join(console)[-300:]))
+          sent == b'%d' % proc.pid and 'TIME_WAIT' in states and listening,
+          (sent, proc.pid, states, b''.join(console)[-300:]))
     stop(proc)
 
 def windows_interrupt(program, work, ptytest):

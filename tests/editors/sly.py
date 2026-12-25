@@ -15,13 +15,13 @@ Ctrl-C into a pseudoconsole while code from SLY runs (the last section).
 Exit status 1 if a check fails.
 """
 
-import os, socket, sys, time
+import os, sys, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (Checks, Slynk, Sym, arguments, debug_of, elisp, head, in_console,
-                    is_mechanics, outside_address, plist, program_name, reachable,
-                    remove, scheme_path, serve, wait_for_file, wait_or_kill)
+from common import (Checks, Slynk, Sym, arguments, debug_of, elisp, free_port, head,
+                    in_console, is_mechanics, outside_address, plist, program_name,
+                    reachable, remove, scheme_path, serve, wait_for_file, wait_or_kill)
 
 TIMEOUT = Slynk.timeout
 check = Checks('sly')
@@ -30,11 +30,6 @@ check = Checks('sly')
 # that slynk.scm and the README suggest, but on a port of the test's own
 # (a free one, picked at random), not the first free one from 4005.
 START_FORM = '(start-slynk %s %d)'
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
 
 # ---- SLY ----
 
@@ -100,12 +95,12 @@ def sly(program, work, mech):
         proc.kill()
         return
     try:
-        session(name, port, work, mech, console)
+        session(name, port, work, mech, console, proc.pid)
     finally:
         wait_or_kill(proc, 20)
     check(name + ' sly: quit-lisp ends Scheme', proc.returncode is not None, proc.returncode)
 
-def session(name, port, work, mech, console):
+def session(name, port, work, mech, console, pid):
     # Only 127.0.0.1 listens.
     address = outside_address()
     if address:
@@ -117,14 +112,16 @@ def session(name, port, work, mech, console):
     info = plist(s.value('(slynk:connection-info)'))
     impl = plist(info.get(Sym(':lisp-implementation')))
     check(name + ' sly: connection-info',
-          isinstance(info.get(Sym(':pid')), int)
+          info.get(Sym(':pid')) == pid
           and info.get(Sym(':style')) == ':sigio'
           and info.get(Sym(':version')) == '1.0.43'
           and 'slynk/mrepl' in info.get(Sym(':modules'), [])
           and impl.get(Sym(':name')) == ('mechanics' if mech else 'mit-scheme')
           and impl.get(Sym(':version')) == '12.1'
           and plist(info.get(Sym(':package'))).get(Sym(':name')),
-          info)
+          (pid, info))
+    if info.get(Sym(':pid')) != pid:        # another program's server: no more to it
+        return
     v = s.value("(slynk:slynk-require '(\"SLYNK/MREPL\"))")
     check(name + ' sly: slynk-require', isinstance(v, list) and v[1] == ['SLYNK/MREPL'], v)
 

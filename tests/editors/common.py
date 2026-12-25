@@ -136,6 +136,13 @@ def wait_for_file(path, seconds=60):
 def scheme_path(path):                  # as Scheme reads a file name in a string
     return elisp(path.replace(os.sep, '/'))
 
+def free_port():
+    """A port free on 127.0.0.1, picked at random: for a test whose port
+    no other program looks for, as other programs may hold any from 4005."""
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
 def serve(program, work, form, portfile):
     """PROGRAM given FORM, which serves on a port it writes in PORTFILE:
     the process, its output so far, and the port (None if none came)."""
