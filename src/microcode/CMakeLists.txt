@@ -131,6 +131,12 @@ function(add_microcode_program target)
     # Scheme code returns to addresses it pushed itself, which a shadow
     # stack would stop.
     target_link_options(${target} PRIVATE /MANIFEST:NO /CETCOMPAT:NO)
+    # Only graphics uses these two (WIC and the Save As dialog), so they
+    # load when it first does, not before every start.  GNU ld has no
+    # delayed imports.
+    target_link_options(${target} PRIVATE
+      /DELAYLOAD:ole32.dll /DELAYLOAD:comdlg32.dll)
+    target_link_libraries(${target} PRIVATE delayimp)
   else()
     target_link_options(${target} PRIVATE -static)
   endif()
