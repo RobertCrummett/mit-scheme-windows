@@ -435,7 +435,7 @@ USA.
        ("(pa f)" "the parameters of procedure f")
        ("(apropos \"vector\")" "the bound names that contain \"vector\"")
        ,@(if (environment-bound? (nearest-repl/environment) 'source)
-	     '(("(source 'Lagrangian)" "how scmutils defines Lagrangian"))
+	     '(("(source 'Lagrangian)" "where Lagrangian is defined, and how"))
 	     '())
        ("(restart 1)" "after an error, back to level 1; (restart) for more")
        ("(exit)" ,(string-append "leave; " (program-name)
