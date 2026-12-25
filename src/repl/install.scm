@@ -22,58 +22,43 @@
 ;;; package, whose messages, debugger and inspector it uses; start-slynk
 ;;; is added globally.
 
-(let ((env (extend-top-level-environment
-	    (->environment '(runtime emacs-interface)))))
-  (parameterize ((param:suppress-loading-message? #t))
-    (let ((directory (directory-pathname (current-load-pathname))))
-      (load (merge-pathnames "styles" directory) env)
-      (load (merge-pathnames "screen" directory) env)
-      (load (merge-pathnames "line-edit" directory) env)
-      (load (merge-pathnames "names" directory) env)))
-  ;; For mechanics-band.scm, which teaches it scmutils' procedures.
-  (environment-define (->environment '(runtime emacs-interface))
-		      'line-editor-environment
-		      env)
-  (let ((restart! (environment-lookup env 'line-editor:restart!)))
-    (add-event-receiver! event:after-restore
-      (lambda ()
-	;; Starting Scheme must not fail because of the editor.
-	(call-with-current-continuation
-	  (lambda (k)
-	    (with-exception-handler
-		(lambda (condition) condition (k #f))
-	      restart!)))))))
+(let ((directory (directory-pathname (current-load-pathname)))
+      (emacs-interface (->environment '(runtime emacs-interface))))
+  (define (environment-with parent . files) ;a new one, extending PARENT
+    (let ((env (extend-top-level-environment parent)))
+      (parameterize ((param:suppress-loading-message? #t))
+	(for-each (lambda (file) (load (merge-pathnames file directory) env))
+		  files))
+      env))
 
-(let ((env (extend-top-level-environment system-global-environment)))
-  (parameterize ((param:suppress-loading-message? #t))
-    (let ((directory (directory-pathname (current-load-pathname))))
-      (load (merge-pathnames "ide-system" directory) env)
-      (load (merge-pathnames "ide" directory) env)))
-  ;; For all-band.scm, which writes runtime-sources.fasl with it.
-  (environment-define (->environment '(runtime emacs-interface))
-		      'ide-environment
-		      env)
-  (for-each (lambda (name)
-	      (environment-define system-global-environment name
-				  (environment-lookup env name)))
-	    (environment-lookup env 'ide-exports))
-  ((environment-lookup env 'initialize-ide!)))
+  (let ((editor (environment-with emacs-interface
+				  "styles" "screen" "line-edit" "names")))
+    ;; For mechanics-band.scm, which teaches it scmutils' procedures.
+    (environment-define emacs-interface 'line-editor-environment editor)
+    (let ((restart! (environment-lookup editor 'line-editor:restart!)))
+      (add-event-receiver! event:after-restore
+	(lambda ()
+	  ;; Starting Scheme must not fail because of the editor.
+	  (call-with-current-continuation
+	    (lambda (k)
+	      (with-exception-handler
+		  (lambda (condition) condition (k #f))
+		restart!))))))
 
-(let ((env (extend-top-level-environment
-	    (environment-lookup (->environment '(runtime emacs-interface))
-				'line-editor-environment))))
-  (parameterize ((param:suppress-loading-message? #t))
-    (let ((directory (directory-pathname (current-load-pathname))))
-      (load (merge-pathnames "ide-check" directory) env)
-      (load (merge-pathnames "lsp" directory) env)))
-  ;; For --lsp (runtime/command-line.scm).
-  (environment-define (->environment '(runtime emacs-interface))
-		      'lsp-serve
-		      (environment-lookup env 'lsp-serve)))
+    (let ((ide (environment-with system-global-environment "ide-system" "ide")))
+      ;; For all-band.scm, which writes runtime-sources.fasl with it.
+      (environment-define emacs-interface 'ide-environment ide)
+      (for-each (lambda (name)
+		  (environment-define system-global-environment name
+				      (environment-lookup ide name)))
+		(environment-lookup ide 'ide-exports))
+      ((environment-lookup ide 'initialize-ide!)))
 
-(let ((env (extend-top-level-environment (->environment '(runtime swank)))))
-  (parameterize ((param:suppress-loading-message? #t))
-    (load (merge-pathnames "slynk" (directory-pathname (current-load-pathname)))
-	  env))
-  (environment-define system-global-environment 'start-slynk
-		      (environment-lookup env 'start-slynk)))
+    (let ((lsp (environment-with editor "ide-check" "lsp")))
+      ;; For --lsp (runtime/command-line.scm).
+      (environment-define emacs-interface 'lsp-serve
+			  (environment-lookup lsp 'lsp-serve)))
+
+    (let ((slynk (environment-with (->environment '(runtime swank)) "slynk")))
+      (environment-define system-global-environment 'start-slynk
+			  (environment-lookup slynk 'start-slynk)))))
