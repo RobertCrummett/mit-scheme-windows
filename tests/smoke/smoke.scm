@@ -296,4 +296,5 @@
 			  (- (process-time-clock) start)))
 		      (iota 5)))
 	  200))
+(load (merge-pathnames "graphics.scm" (directory-pathname (current-load-pathname))))
 (exit 0)

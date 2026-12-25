@@ -35,6 +35,10 @@ USA.
    keyboard focus from the console, and closing one only hides it (the
    next clear shows it again).
 
+   With MITSCHEME_GRAPHICS_HIDDEN set, windows are never made: only
+   their pictures, which can be drawn in, saved and pressed on, for
+   tests.
+
    Locking: the bitmaps and the window table are under graphics_lock.
    The window thread takes it to paint; Scheme's thread takes it to
    draw and never calls a window function (which would wait for the
@@ -107,6 +111,7 @@ struct graphics_window
 static struct graphics_window windows [MAX_WINDOWS];
 static CRITICAL_SECTION graphics_lock;
 static int graphics_initialized = 0;
+static int hidden_mode = 0;	/* MITSCHEME_GRAPHICS_HIDDEN */
 static HANDLE window_thread = 0;
 static HWND control_window = 0;	/* the window thread's own, invisible */
 static int refreshing = 0;	/* its timer is on (the window thread's) */
@@ -120,6 +125,21 @@ static struct graphics_window *
 window_of (HWND hwnd)
 {
   return ((struct graphics_window *) (GetWindowLongPtrW (hwnd, GWLP_USERDATA)));
+}
+
+/* A press of BUTTON at X, Y in W's picture, for Scheme to read; under
+   graphics_lock.  Presses beyond MAX_PRESSES unread are dropped.  */
+static void
+queue_press (struct graphics_window * w, int x, int y, int button)
+{
+  if ((w -> n_presses) < MAX_PRESSES)
+    {
+      int * press = ((w -> presses) [w -> n_presses]);
+      (press[0]) = x;
+      (press[1]) = y;
+      (press[2]) = button;
+      (w -> n_presses) += 1;
+    }
 }
 
 /* Copying and saving pictures, on the window thread */
@@ -354,18 +374,15 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	RECT client;
 	GetClientRect (hwnd, (&client));
 	EnterCriticalSection (&graphics_lock);
-	if ((w != 0) && (w -> in_use) && ((w -> n_presses) < MAX_PRESSES)
+	if ((w != 0) && (w -> in_use)
 	    && ((client . right) > 0) && ((client . bottom) > 0))
-	  {
-	    /* The picture is stretched to the window's size.  */
-	    int * press = ((w -> presses) [w -> n_presses]);
-	    (press[0]) = (MulDiv (((short) (LOWORD (lparam))), (w -> width),
-				  (client . right)));
-	    (press[1]) = (MulDiv (((short) (HIWORD (lparam))), (w -> height),
-				  (client . bottom)));
-	    (press[2]) = button;
-	    (w -> n_presses) += 1;
-	  }
+	  /* The picture is stretched to the window's size.  */
+	  queue_press (w,
+		       (MulDiv (((short) (LOWORD (lparam))), (w -> width),
+				(client . right))),
+		       (MulDiv (((short) (HIWORD (lparam))), (w -> height),
+				(client . bottom))),
+		       button);
 	LeaveCriticalSection (&graphics_lock);
 	return (0);
       }
@@ -471,6 +488,8 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	struct graphics_window * w = (&windows[wparam]);
 	int fw, fh, x, y;
 	HWND window;
+	if (hidden_mode)
+	  return (1);
 	frame_size ((w -> width), (w -> height), (&fw), (&fh));
 	if (((w -> frame_x) == DEFAULT_POSITION)
 	    || ((w -> frame_y) == DEFAULT_POSITION))
@@ -602,6 +621,8 @@ initialize_graphics (void)
 {
   if (graphics_initialized)
     return;
+  hidden_mode
+    = ((GetEnvironmentVariableW (L"MITSCHEME_GRAPHICS_HIDDEN", 0, 0)) != 0);
   InitializeCriticalSection (&graphics_lock);
   window_thread_ready = (CreateEvent (0, TRUE, FALSE, 0));
   window_thread
@@ -816,6 +837,15 @@ mark_dirty (struct graphics_window * w)
     PostMessageW (control_window, WM_GRAPHICS_DIRTY, 0, 0);
 }
 
+/* Have the window thread do MESSAGE (with WPARAM) to W's window, if it
+   has one: it has none in hidden mode.  */
+static void
+window_request (struct graphics_window * w, UINT message, WPARAM wparam)
+{
+  if ((w -> hwnd) != 0)
+    SendMessageW (control_window, message, wparam, ((LPARAM) (w -> hwnd)));
+}
+
 #define DRAW(w, body) do						\
 {									\
   EnterCriticalSection (&graphics_lock);				\
@@ -901,8 +931,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLOSE", Prim_win32_graphics_close, 1, 1,
   PRIMITIVE_HEADER (1);
   {
     struct graphics_window * w = (arg_window (1));
-    HWND hwnd = (w -> hwnd);
-    SendMessageW (control_window, WM_GRAPHICS_CLOSE, 0, ((LPARAM) hwnd));
+    window_request (w, WM_GRAPHICS_CLOSE, 0);
     EnterCriticalSection (&graphics_lock);
     release_window (w);
     LeaveCriticalSection (&graphics_lock);
@@ -921,7 +950,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLEAR", Prim_win32_graphics_clear, 1, 1,
     if (show)
       {
 	(w -> hidden) = 0;
-	SendMessageW (control_window, WM_GRAPHICS_SHOW, 0, ((LPARAM) (w -> hwnd)));
+	window_request (w, WM_GRAPHICS_SHOW, 0);
       }
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1095,7 +1124,7 @@ what fits) and of the window.")
     LeaveCriticalSection (&graphics_lock);
     if (!ok)
       error_external_return ();
-    SendMessageW (control_window, WM_GRAPHICS_FRAME, 1, ((LPARAM) (w -> hwnd)));
+    window_request (w, WM_GRAPHICS_FRAME, 1);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -1109,7 +1138,7 @@ right or bottom, as with X geometry).")
     struct graphics_window * w = (arg_window (1));
     (w -> frame_x) = (arg_coordinate (2));
     (w -> frame_y) = (arg_coordinate (3));
-    SendMessageW (control_window, WM_GRAPHICS_FRAME, 0, ((LPARAM) (w -> hwnd)));
+    window_request (w, WM_GRAPHICS_FRAME, 0);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -1121,7 +1150,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-TITLE", Prim_win32_graphics_set_title, 2, 
   {
     struct graphics_window * w = (arg_window (1));
     arg_title (2, (w -> title));
-    SendMessageW (control_window, WM_GRAPHICS_TITLE, 0, ((LPARAM) (w -> hwnd)));
+    window_request (w, WM_GRAPHICS_TITLE, 0);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -1167,6 +1196,23 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DISCARD-BUTTONS", Prim_win32_graphics_discard_
     struct graphics_window * w = (arg_window (1));
     EnterCriticalSection (&graphics_lock);
     (w -> n_presses) = 0;
+    LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-PRESS", Prim_win32_graphics_press, 4, 4,
+  "(WINDOW X Y BUTTON)\nAs if mouse button BUTTON (0-2) were pressed at X, Y in WINDOW's\n\
+picture (pixels): for tests.")
+{
+  PRIMITIVE_HEADER (4);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int x = (arg_coordinate (2));
+    int y = (arg_coordinate (3));
+    int button = ((int) (arg_index_integer (4, 3)));
+    EnterCriticalSection (&graphics_lock);
+    queue_press (w, x, y, button);
     LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);

@@ -14,6 +14,8 @@ foreach(name TMPDIR TEMP TMP)
 endforeach()
 set(ENV{MITSCHEME_REPL_HISTORY} "${WORK}/history")
 set(ENV{MITSCHEME_REPL_SETTINGS} "${WORK}/settings.scm")
+# Graphics windows are never made, only their pictures (tests/smoke/graphics.scm).
+set(ENV{MITSCHEME_GRAPHICS_HIDDEN} 1)
 foreach(run "mit-scheme;plain" "mechanics;mechanics")
   list(GET run 0 program)
   list(GET run 1 argument)

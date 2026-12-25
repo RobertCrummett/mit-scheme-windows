@@ -363,6 +363,13 @@ USA.
 (define (win32-graphics/discard-events device)
   ((ucode-primitive win32-graphics-discard-buttons 1) (index device)))
 
+;;; As if the mouse were pressed at X, Y (the window's coordinates) with
+;;; BUTTON: for testing programs that read the mouse.
+(define (win32-graphics/press device x y button)
+  (let ((window (descriptor device)))
+    ((ucode-primitive win32-graphics-press 4)
+     (window-index window) (device-x window x) (device-y window y) button)))
+
 (define (virtual-x window x)
   (let ((scale (window-x-scale window)))
     (exact->inexact
@@ -408,6 +415,7 @@ USA.
 	    (move-window ,win32-graphics/move-window)
 	    (open ,win32-graphics/open)
 	    (open? ,win32-graphics/open?)
+	    (press ,win32-graphics/press)
 	    (read-button ,win32-graphics/read-button)
 	    (reset-clip-rectangle ,win32-graphics/reset-clip-rectangle)
 	    (resize-window ,win32-graphics/resize-window)
