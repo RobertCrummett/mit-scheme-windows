@@ -91,6 +91,7 @@ struct graphics_window
   int drawing_mode;
   HPEN pen;
   HBRUSH brush;
+  HFONT font;
   volatile LONG dirty;
   int hidden;			/* closed by the user */
   /* Mouse button presses on the picture, oldest first, waiting for
@@ -685,6 +686,22 @@ fill_background (struct graphics_window * w)
   DeleteObject (brush);
 }
 
+/* The font of text: the system's for messages (Segoe UI, 9 points),
+   smoothed in grays.  ClearType's coloured edges would go into saved
+   and copied pictures, and would show when the picture is stretched.  */
+static HFONT
+make_font (void)
+{
+  NONCLIENTMETRICSW metrics;
+  ZeroMemory ((&metrics), (sizeof (metrics)));
+  (metrics . cbSize) = (sizeof (metrics));
+  if (!SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, (sizeof (metrics)),
+			      (&metrics), 0))
+    return (0);
+  (metrics . lfMessageFont . lfQuality) = ANTIALIASED_QUALITY;
+  return (CreateFontIndirectW (& (metrics . lfMessageFont)));
+}
+
 /* Make a bitmap of the window's size, keeping what it can of the old.  */
 static int
 make_bitmap (struct graphics_window * w, int width, int height)
@@ -708,7 +725,10 @@ make_bitmap (struct graphics_window * w, int width, int height)
       (w -> height) = height;
       SetBkMode (dc, TRANSPARENT);
       SetTextAlign (dc, (TA_BASELINE | TA_LEFT | TA_NOUPDATECP));
-      SelectObject (dc, (GetStockObject (DEFAULT_GUI_FONT)));
+      (w -> font) = (make_font ());
+      SelectObject (dc, (((w -> font) != 0)
+			 ? ((HGDIOBJ) (w -> font))
+			 : (GetStockObject (DEFAULT_GUI_FONT))));
       fill_background (w);
     }
   else
@@ -778,11 +798,13 @@ release_window (struct graphics_window * w)
       SelectObject ((w -> dc), (w -> initial_bitmap));
       SelectObject ((w -> dc), (GetStockObject (BLACK_PEN)));
       SelectObject ((w -> dc), (GetStockObject (WHITE_BRUSH)));
+      SelectObject ((w -> dc), (GetStockObject (SYSTEM_FONT)));
       DeleteDC (w -> dc);
     }
   if ((w -> bitmap) != 0) DeleteObject (w -> bitmap);
   if ((w -> pen) != 0) DeleteObject (w -> pen);
   if ((w -> brush) != 0) DeleteObject (w -> brush);
+  if ((w -> font) != 0) DeleteObject (w -> font);
   ZeroMemory (w, (sizeof (*w)));
 }
 
