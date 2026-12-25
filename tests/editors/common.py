@@ -121,6 +121,19 @@ def remove(path):                       # a file from an earlier run
     if os.path.exists(path):
         os.remove(path)
 
+def clear(folder, *names):
+    """Remove the files NAMES ('/' between folders) in FOLDER, which a
+    test writes there, as an earlier run left them: run again in the
+    same folder, the test starts as it did the first time.  A file that
+    cannot be removed ends the run, named."""
+    for name in names:
+        path = os.path.join(folder, *name.split('/'))
+        try:
+            remove(path)
+        except OSError as e:
+            sys.exit('%s: cannot remove %s, left by an earlier run: %s'
+                     % (os.path.basename(sys.argv[0]), path, e.strerror or e))
+
 def wait_for_file(path, seconds=60):
     """The number written in the file PATH, once there is one; or None."""
     end = time.time() + seconds

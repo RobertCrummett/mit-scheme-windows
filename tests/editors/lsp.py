@@ -30,7 +30,7 @@ import urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Checks, Stopped, arguments, environment, is_mechanics, program_name
+from common import Checks, Stopped, arguments, clear, environment, is_mechanics, program_name
 
 TIMEOUT = 20
 check = Checks('lsp')
@@ -310,6 +310,7 @@ def mechanics(program, work):
     name = 'mechanics'
     uri = file_uri(os.path.join(work, 'checked.scm'))
     other = file_uri(os.path.join(work, 'other.scm'))
+    clear(work, 'helper.scm')
     with open(os.path.join(work, 'helper.scm'), 'w', newline='\n') as f:
         f.write(HELPER_TEXT)
     s = Server(program, work)
@@ -573,6 +574,10 @@ def write(path, text):
 
 def workspace(program, work):
     name = 'mechanics workspace'
+    # Each file written below, chapter4.scm too: until written, the
+    # server must not find it.
+    clear(work, 'chapter1.scm', 'chapter2.scm', 'notes/chapter3.scm', '.git/junk.scm',
+          'build/built.scm', 'chapter4.scm')
     write(os.path.join(work, 'chapter1.scm'), CHAPTER1)
     write(os.path.join(work, 'chapter2.scm'), CHAPTER2)
     write(os.path.join(work, 'notes', 'chapter3.scm'), '(define (from-chapter3 x) x)\n')
@@ -649,6 +654,7 @@ def workspace(program, work):
 
 def mit_scheme(program, work):
     name = 'mit-scheme'
+    clear(work, 'sibling.scm', 'sub/deep.scm')
     uri = file_uri(os.path.join(work, 'plain.scm'))
     s = Server(program, work)
     try:
