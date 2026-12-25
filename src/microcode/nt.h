@@ -74,6 +74,8 @@ extern DWORD NT_scheme_thread_id;
 extern bool NT_trap_debug_p;	/* MITSCHEME_TRAP_DEBUG is set */
 
 extern void NT_empty_message_queue (void);	/* ntsig.c */
+extern void NT_set_timer_deadline (ULONGLONG);	/* ntsig.c */
+extern ULONGLONG NT_real_time_usecs (void);	/* ntenv.c */
 extern const char * NT_program_pathname (void);	/* nttop.c */
 extern const char * NT_embedded_library (void);	/* ntembed.c */
 

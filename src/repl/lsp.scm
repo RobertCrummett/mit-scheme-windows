@@ -245,8 +245,8 @@
   (or (< input-start input-end)
       (eq? 'read (test-for-io-on-channel (tty-input-channel) 'read #f))))
 
-;;; Wait until there is input or MS milliseconds have passed (or a little
-;;; more: the timer is coarse), whichever is first.
+;;; Wait until there is input or MS milliseconds have passed, whichever is
+;;; first.
 (define (wait-for-input ms)
   (if (not (input-waiting?))
       (let* ((done? #f)

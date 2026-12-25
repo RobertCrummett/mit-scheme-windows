@@ -181,10 +181,31 @@ OS_process_clock (void)
   return (msecs);
 }
 
+/* Real time in microseconds, from the performance counter: clock () and
+   GetTickCount64 () move in steps of the system timer, 15.6 ms.  */
+
+ULONGLONG
+NT_real_time_usecs (void)
+{
+  static LARGE_INTEGER frequency;
+  LARGE_INTEGER count;
+  ULONGLONG n;
+  ULONGLONG f;
+  if ((frequency . QuadPart) == 0)
+    QueryPerformanceFrequency (&frequency);
+  QueryPerformanceCounter (&count);
+  n = (count . QuadPart);
+  f = (frequency . QuadPart);
+  return (((n / f) * 1000000) + (((n % f) * 1000000) / f));
+}
+
+/* In whole milliseconds, which a double holds exactly: no floating-point
+   flag is set (see OS_process_clock).  */
+
 double
 OS_real_time_clock (void)
 {
-  return ((((double) (clock ())) * 1000.0) / ((double) CLOCKS_PER_SEC));
+  return ((double) ((LONGLONG) ((NT_real_time_usecs ()) / 1000)));
 }
 
 clock_t
@@ -200,10 +221,11 @@ OS_jiffies_per_second (void)
 }
 
 /* Scheme's three timers (process, profile and real) all count real
-   time.  Each has a deadline, which the polling interrupt's handler
-   checks every 50 ms or so (ntsig.c), and an interval for the next
-   deadline after it, or 0 if it goes off once.  Times are in
-   milliseconds.  */
+   time.  Each has a deadline, in microseconds, and an interval in
+   milliseconds for the next deadline after it, or 0 if it goes off once.
+   The polling interrupt's handler checks them; the polling thread
+   (ntsig.c) requests that interrupt when the nearest deadline comes, as
+   well as every 50 ms.  */
 
 #define TIMER_ID_PROCESS	0
 #define TIMER_ID_PROFILE	1
@@ -217,12 +239,28 @@ struct timer_state_s
 
 static struct timer_state_s scheme_timers[3];
 
+/* Tell the polling thread the nearest deadline.  */
+
+static void
+timers_changed (void)
+{
+  ULONGLONG next = 0;
+  int i;
+  for (i = 0; i < 3; i++)
+    {
+      ULONGLONG deadline = ((scheme_timers[i]) . deadline);
+      if ((deadline != 0) && ((next == 0) || (deadline < next)))
+	next = deadline;
+    }
+  NT_set_timer_deadline (next);
+}
+
 extern void low_level_timer_tick (void);
 
 void
 low_level_timer_tick (void)
 {
-  ULONGLONG now = (GetTickCount64 ());
+  ULONGLONG now = (NT_real_time_usecs ());
   bool signalled = false;
   int i;
 
@@ -233,11 +271,16 @@ low_level_timer_tick (void)
 	{
 	  signalled = true;
 	  (timer -> deadline)
-	    = (((timer -> interval) == 0) ? 0 : (now + (timer -> interval)));
+	    = (((timer -> interval) == 0)
+	       ? 0
+	       : (now + (((ULONGLONG) (timer -> interval)) * 1000)));
 	}
     }
   if (signalled)
-    REQUEST_INTERRUPT (INT_Timer);
+    {
+      timers_changed ();
+      REQUEST_INTERRUPT (INT_Timer);
+    }
 }
 
 static void
@@ -245,7 +288,11 @@ set_timer (int timer_id, clock_t first, clock_t interval)
 {
   struct timer_state_s * timer = (&scheme_timers[timer_id]);
   (timer -> interval) = interval;
-  (timer -> deadline) = ((first == 0) ? 0 : ((GetTickCount64 ()) + first));
+  (timer -> deadline)
+    = ((first == 0)
+       ? 0
+       : ((NT_real_time_usecs ()) + (((ULONGLONG) first) * 1000)));
+  timers_changed ();
 }
 
 static void
@@ -254,6 +301,7 @@ clear_timer (int timer_id)
   struct timer_state_s * timer = (&scheme_timers[timer_id]);
   (timer -> deadline) = 0;
   (timer -> interval) = 0;
+  timers_changed ();
 }
 
 void

@@ -51,6 +51,17 @@
 	      (not (source-location (eval (list 'lambda '(x) 'x)
 					  system-global-environment)))
 	      (not (source-location car)))))
+;; A short sleep is as long as asked, not until the next 50 ms poll.  The
+;; median of five: the first may start just before a poll, and a busy
+;; machine may wake a thread late.
+(check "short sleeps"
+       (let ((times
+	      (list-tabulate 5
+		(lambda (i)
+		  (let ((start (real-time-clock)))
+		    (sleep-current-thread 10)
+		    (- (real-time-clock) start))))))
+	 (< (list-ref (sort times <) 2) 30)))
 
 (if mechanics?
     (let ()

@@ -331,25 +331,71 @@ OS_restartable_exit (void)
 /* The polling timer
 
    A thread requests the polling interrupt (INT_Global_1) every
-   POLL_PERIOD milliseconds, and posts a message that wakes Scheme's
-   thread if it is waiting.  The interrupt's handler, the primitive
-   below, empties Scheme's message queue and runs Scheme's timers
-   (ntenv.c).  */
+   POLL_PERIOD milliseconds, and when the nearest of Scheme's timers is
+   due (ntenv.c), and posts a message that wakes Scheme's thread if it is
+   waiting.  The interrupt's handler, the primitive below, empties
+   Scheme's message queue and runs Scheme's timers.  The thread waits on
+   a high-resolution waitable timer, where Windows has one (since 10
+   1803): an ordinary wait ends only on a tick of the system timer,
+   every 15.6 ms.  */
 
 #define POLL_PERIOD 50		/* msec */
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#  define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 static HANDLE timer_thread = 0;
+static HANDLE timer_wakeup = 0;	/* set when the deadline changes */
+static HANDLE timer_waitable = 0;
 static volatile LONG timer_exit = 0;
+static volatile LONGLONG timer_deadline = 0; /* usecs; 0: none */
+
+/* The nearest deadline of Scheme's timers, from Scheme's thread.  */
+
+void
+NT_set_timer_deadline (ULONGLONG deadline)
+{
+  InterlockedExchange64 ((&timer_deadline), ((LONGLONG) deadline));
+  if (timer_wakeup != 0)
+    SetEvent (timer_wakeup);
+}
 
 static DWORD WINAPI
 timer_thread_proc (LPVOID arg)
 {
+  ULONGLONG next_poll = ((NT_real_time_usecs ()) + (POLL_PERIOD * 1000));
+  ULONGLONG polled = 0;		/* the deadline last polled for */
   (void) arg;
   while (!timer_exit)
     {
-      Sleep (POLL_PERIOD);
-      REQUEST_INTERRUPT (INT_Global_1);
-      PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INTERRUPT, 0, 0);
+      ULONGLONG now = (NT_real_time_usecs ());
+      ULONGLONG deadline = ((ULONGLONG) timer_deadline);
+      ULONGLONG until = next_poll;
+      if ((deadline != 0) && (deadline != polled) && (deadline < until))
+	until = deadline;
+      if (now >= until)
+	{
+	  /* The handler moves or clears the deadline; until then, only
+	     the polls every POLL_PERIOD.  */
+	  if (until == deadline)
+	    polled = deadline;
+	  if (now >= next_poll)
+	    next_poll = (now + (POLL_PERIOD * 1000));
+	  REQUEST_INTERRUPT (INT_Global_1);
+	  PostThreadMessage (NT_scheme_thread_id, WM_SCHEME_INTERRUPT, 0, 0);
+	}
+      else
+	{
+	  HANDLE handles [2];
+	  LARGE_INTEGER due;
+	  (due . QuadPart) = (- ((LONGLONG) ((until - now) * 10))); /* 100 ns */
+	  SetWaitableTimer (timer_waitable, (&due), 0, 0, 0, FALSE);
+	  (handles[0]) = timer_wakeup;
+	  (handles[1]) = timer_waitable;
+	  /* POLL_PERIOD at most, should the waitable timer fail.  */
+	  (void) WaitForMultipleObjects (2, handles, FALSE, POLL_PERIOD);
+	}
     }
   return (0);
 }
@@ -360,6 +406,7 @@ flush_timer (void)
   if (timer_thread != 0)
     {
       timer_exit = 1;
+      SetEvent (timer_wakeup);
       (void) WaitForSingleObject (timer_thread, INFINITE);
       CloseHandle (timer_thread);
       timer_thread = 0;
@@ -412,7 +459,17 @@ NT_initialize_signals (void)
 {
   initialize_keyboard_interrupt_table ();
   timer_exit = 0;
-  timer_thread = (CreateThread (0, 0, timer_thread_proc, 0, 0, 0));
+  if (timer_wakeup == 0)
+    timer_wakeup = (CreateEvent (0, FALSE, FALSE, 0));
+  if (timer_waitable == 0)
+    timer_waitable
+      = (CreateWaitableTimerExW (0, 0, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+				 TIMER_ALL_ACCESS));
+  if (timer_waitable == 0)
+    timer_waitable = (CreateWaitableTimerW (0, FALSE, 0));
+  (void) NT_real_time_usecs ();	/* its frequency read, before the thread */
+  if ((timer_wakeup != 0) && (timer_waitable != 0))
+    timer_thread = (CreateThread (0, 0, timer_thread_proc, 0, 0, 0));
   if (timer_thread == 0)
   {
     outf_fatal ("Unable to start the timer thread.\n");
