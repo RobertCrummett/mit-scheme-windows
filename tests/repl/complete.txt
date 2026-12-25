@@ -1,6 +1,8 @@
 # Tab completes a name from those the REPL's environment binds
 # (ide-completions); mit-scheme's reader folds case, so a name begun in
-# capitals completes in lower case.
+# capitals completes in lower case.  Shift-Tab shows under the input the
+# parameters of the call it is in: a procedure's, from its code (map's
+# without the entity map itself), or a special form's.
 wait ]=>
 send (string-pad-l
 sleep 200
@@ -14,6 +16,24 @@ send \t
 wait (string-pad-right
 send  "ab" 4)\r
 wait ;Value
+send (string-pad-left
+sleep 200
+send \e[Z
+wait (string-pad-left string n #!optional char)
+send \x07
+wait Quit!
+send (let
+sleep 200
+send \e[Z
+wait (let bindings . body)
+send \x07
+wait Quit!
+send (map
+sleep 200
+send \e[Z
+wait (map procedure first . rest)
+send \x07
+wait Quit!
 send (exit)\r
 #> 1 ]=> (string-pad-left "ab" 4)
 #> ;Value: "  ab"

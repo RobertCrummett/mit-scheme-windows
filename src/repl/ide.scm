@@ -10,7 +10,7 @@
 ;;; (ide-definitions symbol env)   => ((file line column) ...)
 ;;; (ide-definition-texts symbol env) => ((file line column text) ...)
 ;;; (ide-source-text file)         => string, or #f
-;;; (ide-arglist symbol env)       => "(name a b #!optional c)", or #f
+;;; (ide-arglist symbol env quick?) => "(name a b #!optional c)", or #f
 ;;; (ide-documentation symbol env) => string, or #f
 ;;; (ide-documentation-parts symbol env)
 ;;;                                => (arglist sentence location comment code), or #f
@@ -879,23 +879,28 @@
 				    (else #f))))
 		       fields)))))))
 
-(define (ide-arglist symbol #!optional env)
+;;; QUICK? (for the REPL's Shift-Tab): from the procedure's own code and
+;;; the special forms' list only, not from the sources, whose definitions
+;;; may take a moment to find the first time.
+(define (ide-arglist symbol #!optional env quick?)
   (safely
    (lambda ()
-     (let ((header (arglist-header (->symbol symbol) (->env env) 0)))
+     (let ((header (arglist-header (->symbol symbol) (->env env) 0
+				   (and (not (default-object? quick?)) quick?))))
        (and header (write-to-string header))))
    #f))
 
-(define (arglist-header name env depth)
+(define (arglist-header name env depth quick?)
   (let ((value (value-of name env)))
-    (or (any (lambda (definition)
-	       (let ((header (definition-header definition)))
-		 (cond ((pair? header) header)
-		       ((and (symbol? header) (< depth 4))
-			(let ((other (arglist-header header env (+ depth 1))))
-			  (and other (rename-header other name))))
-		       (else #f))))
-	     (find-definitions name env))
+    (or (and (not quick?)
+	     (any (lambda (definition)
+		    (let ((header (definition-header definition)))
+		      (cond ((pair? header) header)
+			    ((and (symbol? header) (< depth 4))
+			     (let ((other (arglist-header header env (+ depth 1) #f)))
+			       (and other (rename-header other name))))
+			    (else #f))))
+		  (find-definitions name env)))
 	(and (procedure? value) (procedure-header name value))
 	(and (eq? (kind-of name env) 'macro)
 	     (assq name special-form-arglists)))))
