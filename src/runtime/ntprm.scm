@@ -394,7 +394,7 @@ USA.
 		   (lambda (pathname)
 		     (let ((type (pathname-type pathname)))
 		       (if type
-			   (and (member type types)
+			   (and (member type types file-name=?)
 				(file-exists? pathname)
 				(->namestring pathname))
 			   (let loop ((types types))

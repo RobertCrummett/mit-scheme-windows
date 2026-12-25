@@ -356,6 +356,72 @@ DEFINE_PRIMITIVE ("FILE-EQ?", Prim_file_eq_p, 2, 2,
   }
 }
 
+/* Windows matches file names without regard to case: two names are the
+   same if they are when each UTF-16 unit is upper-cased by the file
+   system's table, which NTFS keeps on each volume ($UpCase), made from
+   the system's when the volume was formatted.  LCMapStringEx gives the
+   system's upper case (LCMAP_UPPERCASE without LCMAP_LINGUISTIC_CASING),
+   and agreed with NTFS on every name tried.  Unicode's upper case, as
+   char-upcase has it, does not: it takes the dotless i (U+0131) to I,
+   the long s (U+017F) to S, the final sigma (U+03C2) to capital sigma
+   and Dz (U+01C5) to DZ, which Windows takes as other names, and it
+   has letters newer than the table.  The runtime folds ASCII itself,
+   and asks this only for names with other characters
+   (dos-pathname.scm).  */
+
+/* Static, so that an error leaves nothing to free; sizes in bytes.  */
+static WCHAR * upcase_buffer = 0;
+static size_t upcase_size = 0;
+static char * upcase_result = 0;
+static size_t upcase_result_size = 0;
+
+static void *
+grown_buffer (void * buffer, size_t * size, size_t needed)
+{
+  if (needed > (*size))
+    {
+      void * grown = (realloc (buffer, needed));
+      if (grown == 0)
+	NT_error_unix_call (ENOMEM, syscall_malloc);
+      (*size) = needed;
+      return (grown);
+    }
+  return (buffer);
+}
+
+DEFINE_PRIMITIVE ("NT-FILE-NAME-UPCASE", Prim_nt_file_name_upcase, 1, 1,
+  "Return the file name STRING (UTF-8), upper-cased as Windows compares\n\
+file names.")
+{
+  PRIMITIVE_HEADER (1);
+  {
+    const char * name = (STRING_ARG (1));
+    int n = (MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, name, -1,
+				  0, 0));
+    size_t bytes;
+    WCHAR * upper;
+    int m;
+    if (n == 0)
+      error_bad_range_arg (1);
+    bytes = (2 * ((size_t) n) * (sizeof (WCHAR)));
+    upcase_buffer
+      = (grown_buffer (upcase_buffer, (&upcase_size), bytes));
+    upper = (upcase_buffer + n);
+    (void) MultiByteToWideChar (CP_UTF8, 0, name, -1, upcase_buffer, n);
+    if ((LCMapStringEx (LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, upcase_buffer,
+			n, upper, n, 0, 0, 0))
+	!= n)
+      error_external_return ();
+    m = (WideCharToMultiByte (CP_UTF8, 0, upper, n, 0, 0, 0, 0));
+    if (m == 0)
+      error_external_return ();
+    upcase_result
+      = (grown_buffer (upcase_result, (&upcase_result_size), m));
+    (void) WideCharToMultiByte (CP_UTF8, 0, upper, n, upcase_result, m, 0, 0);
+    PRIMITIVE_RETURN (char_pointer_to_string (upcase_result));
+  }
+}
+
 DEFINE_PRIMITIVE ("NT-COPY-FILE", Prim_NT_copy_file, 2, 2, 0)
 {
   PRIMITIVE_HEADER (2);

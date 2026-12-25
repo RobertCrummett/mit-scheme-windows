@@ -80,7 +80,7 @@ USA.
 (define (equal-hash key)
   (cond ((primitive-object-hash key))
 	((string? key) (string-hash key))
-	((pathname? key) (string-hash (->namestring key)))
+	((pathname? key) (pathname-hash key))	;Windows port: as pathname=?
 	((bit-string? key)
 	 (primitive-object-hash (bit-string->unsigned-integer key)))
 	(else (eq-hash key))))

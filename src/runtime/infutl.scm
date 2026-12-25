@@ -181,10 +181,10 @@ USA.
   (rewrite-directory
    (let ((pathname (merge-pathnames pathname))
 	 (com-pathname (merge-pathnames com-pathname)))
-     (if (and (equal? (pathname-name pathname)
-		      (pathname-name com-pathname))
-	      (not (equal? (pathname-type pathname)
-			   (pathname-type com-pathname)))
+     (if (and (file-name=? (pathname-name pathname)	;Windows port
+			   (pathname-name com-pathname))
+	      (not (file-name=? (pathname-type pathname)
+				(pathname-type com-pathname)))
 	      (equal? (pathname-version pathname)
 		      (pathname-version com-pathname)))
 	 (pathname-new-type com-pathname (pathname-type pathname))

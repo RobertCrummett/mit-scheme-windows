@@ -373,17 +373,23 @@ USA.
 	     (loop pathnames files directories))))
 	(values files directories))))
 
+;;; Windows port: types and names are compared as the host compares them,
+;;; without regard to case on Windows (file-name=?).
 (define (scheme-pathname? pathname)
   (let ((type (pathname-type pathname)))
-    (or (equal? (file-type-src file-types:library) type)
-	(equal? (file-type-bin file-types:library) type)
-	(equal? (file-type-com file-types:library) type)
-	(equal? (file-type-src file-types:program) type)
-	(equal? (file-type-bin file-types:program) type)
-	(equal? (file-type-com file-types:program) type))))
+    (or (file-name=? (file-type-src file-types:library) type)
+	(file-name=? (file-type-bin file-types:library) type)
+	(file-name=? (file-type-com file-types:library) type)
+	(file-name=? (file-type-src file-types:program) type)
+	(file-name=? (file-type-bin file-types:program) type)
+	(file-name=? (file-type-com file-types:program) type))))
 
 (define-deferred group-scheme-files
-  (partition-generator pathname-name string-comparator cons '()))
+  (partition-generator (lambda (pathname)
+			 (file-name-key (pathname-name pathname)))
+		       string-comparator
+		       cons
+		       '()))
 
 (define (preregister-scheme-file! file-group root db)
 
@@ -402,7 +408,7 @@ USA.
 
   (define (find-file type)
     (find (lambda (file)
-	    (string=? type (pathname-type file)))
+	    (file-name=? type (pathname-type file)))
 	  file-group))
 
   (define (try-scode file fail)

@@ -50,7 +50,13 @@ USA.
 		  unix/pathname->truename
 		  unix/user-homedir-pathname
 		  unix/init-file-pathname
-		  unix/pathname-simplify))
+		  unix/pathname-simplify
+		  string=?
+		  unix/file-name-key))
+
+;;; Windows port: Unix names are the same only if their strings are.
+(define (unix/file-name-key string)
+  string)
 
 ;;;; Pathname Parser
 

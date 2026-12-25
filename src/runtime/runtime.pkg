@@ -4049,6 +4049,8 @@ USA.
 	  directory-pathname?
 	  enough-namestring
 	  enough-pathname
+	  file-name-key
+	  file-name=?
 	  file-namestring
 	  file-pathname
 	  host-namestring

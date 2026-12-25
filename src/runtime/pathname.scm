@@ -163,11 +163,44 @@ these rules:
   (let ((x (->pathname x))
 	(y (->pathname y)))
     (and (host=? (%pathname-host x) (%pathname-host y))
-	 (equal? (%pathname-device x) (%pathname-device y))
-	 (equal? (%pathname-directory x) (%pathname-directory y))
-	 (equal? (%pathname-name x) (%pathname-name y))
-	 (equal? (%pathname-type x) (%pathname-type y))
-	 (equal? (%pathname-version x) (%pathname-version y)))))
+	 (let ((name=?
+		(host-type/operation/file-name=?
+		 (host/type (%pathname-host x)))))
+	   (and (component=? (%pathname-device x) (%pathname-device y) name=?)
+		(component=? (%pathname-directory x) (%pathname-directory y)
+			     name=?)
+		(component=? (%pathname-name x) (%pathname-name y) name=?)
+		(component=? (%pathname-type x) (%pathname-type y) name=?)
+		(equal? (%pathname-version x) (%pathname-version y)))))))
+
+;;; Windows port: whether two parts of pathnames, or lists of them
+;;; (directories), are the same: strings by NAME=?, the host's
+;;; operation/file-name=?, which ignores case on Windows.
+(define (component=? x y name=?)
+  (cond ((string? x)
+	 (and (string? y)
+	      (name=? x y)))
+	((pair? x)
+	 (and (pair? y)
+	      (component=? (car x) (car y) name=?)
+	      (component=? (cdr x) (cdr y) name=?)))
+	(else
+	 (eqv? x y))))
+
+;;; Windows port: whether the file names, or parts of them, X and Y name
+;;; the same on the local host: without regard to case on Windows
+;;; (dos-pathname.scm), as string=? on Unix.  For the file types that
+;;; load and sf look for, say.  Parts that are not strings (#f, wild) are
+;;; the same if eqv?.
+(define (file-name=? x y)
+  (if (and (string? x) (string? y))
+      ((host-type/operation/file-name=? (host/type local-host)) x y)
+      (eqv? x y)))
+
+;;; Windows port: the same string for names that are file-name=?, for
+;;; tables and sorting: in capitals on Windows, the name itself on Unix.
+(define (file-name-key string)
+  ((host-type/operation/file-name-key (host/type local-host)) string))
 
 (define (pathname-absolute? pathname)
   (let ((directory (pathname-directory pathname)))
@@ -439,7 +472,10 @@ these rules:
    pathname))
 
 (define (pathname-hash pathname)
-  (string-hash (->namestring pathname)))
+  (let ((pathname (->pathname pathname)))
+    (string-hash
+     ((host-type/operation/file-name-key (host/type (%pathname-host pathname)))
+      (->namestring pathname)))))
 
 ;;;; Pathname Merging
 
@@ -501,52 +537,63 @@ these rules:
 	     'newest
 	     default-version)))))
 
+;;; Windows port: the parts are compared as the host compares names
+;;; (without regard to case on Windows), and the device is kept if the
+;;; directory is: C:\Temp\x.scm, not \Temp\x.scm, from C:\Users\Me\.
 (define (enough-pathname pathname #!optional defaults)
   (let* ((defaults
 	   (if (and (not (default-object? defaults)) defaults)
 	       (->pathname defaults)
 	       (param:default-pathname-defaults)))
-	 (pathname (pathname-arg pathname defaults 'enough-pathname)))
+	 (pathname (pathname-arg pathname defaults 'enough-pathname))
+	 (same-host?
+	  (host=? (%pathname-host pathname) (%pathname-host defaults)))
+	 (name=?
+	  (host-type/operation/file-name=?
+	   (host/type (%pathname-host pathname)))))
     (let ((usual
 	   (lambda (component default)
 	     (and (or (symbol? component)
-		      (not (equal? component default)))
-		  component))))
+		      (not (component=? component default name=?)))
+		  component)))
+	  (directory
+	   (let ((directory (%pathname-directory pathname))
+		 (default (%pathname-directory defaults)))
+	     (if (or (not directory)
+		     (symbol? directory)
+		     (not (eq? (car directory) (car default)))
+		     ;; Detect the case where directory starts with "//"
+		     ;; and default does not, or vice versa.  This is a
+		     ;; kludge to make network devices work properly in
+		     ;; DOS-like pathnames.
+		     (and (eq? (car directory) 'absolute)
+			  (not (boolean=? (and (pair? (cdr directory))
+					       (equal? (cadr directory) ""))
+					  (and (pair? (cdr default))
+					       (equal? (cadr default) ""))))))
+		 directory
+		 (let loop
+		     ((components (cdr directory)) (components* (cdr default)))
+		   (cond ((null? components*)
+			  (cons 'relative components))
+			 ((and (not (null? components))
+			       (component=? (car components) (car components*)
+					    name=?))
+			  (loop (cdr components) (cdr components*)))
+			 (else
+			  directory)))))))
       (make-pathname
        (and (or (symbol? (%pathname-host pathname))
-		(not (host=? (%pathname-host pathname)
-			     (%pathname-host defaults))))
+		(not same-host?))
 	    (%pathname-host pathname))
        (let ((device (%pathname-device pathname)))
 	 (and (or (symbol? device)
-		  (not (equal? device (%pathname-device defaults)))
-		  (not (host=? (%pathname-host pathname)
-			       (%pathname-host defaults))))
+		  (not (component=? device (%pathname-device defaults) name=?))
+		  (not same-host?)
+		  (and (pair? directory)
+		       (eq? (car directory) 'absolute)))
 	      device))
-       (let ((directory (%pathname-directory pathname))
-	     (default (%pathname-directory defaults)))
-	 (if (or (not directory)
-		 (symbol? directory)
-		 (not (eq? (car directory) (car default)))
-		 ;; Detect the case where directory starts with "//"
-		 ;; and default does not, or vice versa.  This is a
-		 ;; kludge to make network devices work properly in
-		 ;; DOS-like pathnames.
-		 (and (eq? (car directory) 'absolute)
-		      (not (boolean=? (and (pair? (cdr directory))
-					   (equal? (cadr directory) ""))
-				      (and (pair? (cdr default))
-					   (equal? (cadr default) ""))))))
-	     directory
-	     (let loop
-		 ((components (cdr directory)) (components* (cdr default)))
-	       (cond ((null? components*)
-		      (cons 'relative components))
-		     ((and (not (null? components))
-			   (equal? (car components) (car components*)))
-		      (loop (cdr components) (cdr components*)))
-		     (else
-		      directory)))))
+       directory
        (usual (%pathname-name pathname) (%pathname-name defaults))
        (usual (%pathname-type pathname) (%pathname-type defaults))
        (let ((version (%pathname-version pathname)))
@@ -576,7 +623,9 @@ these rules:
   (operation/pathname->truename #f read-only #t)
   (operation/user-homedir-pathname #f read-only #t)
   (operation/init-file-pathname #f read-only #t)
-  (operation/pathname-simplify #f read-only #t))
+  (operation/pathname-simplify #f read-only #t)
+  (operation/file-name=? #f read-only #t)
+  (operation/file-name-key #f read-only #t))
 
 (define <host>
   (make-record-type '<host>
@@ -723,7 +772,7 @@ these rules:
 	   (lambda arguments
 	     (error "Unimplemented host type:" name arguments))))
       (make-host-type index name fail fail fail fail fail fail fail fail fail
-		      fail fail fail fail))))
+		      fail fail fail fail fail fail))))
 
 (define (reset-package!)
   (let ((host-type (host-name->type microcode-id/operating-system))

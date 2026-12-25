@@ -59,7 +59,9 @@ USA.
 		  dos/pathname->truename
 		  dos/user-homedir-pathname
 		  dos/init-file-pathname
-		  dos/pathname-simplify))
+		  dos/pathname-simplify
+		  dos/file-name=?
+		  dos/file-name-key))
 
 (add-boot-init!
  (lambda ()
@@ -67,11 +69,13 @@ USA.
 
 ;;;; Pathname Parser
 
+;;; Windows port: the parts are kept as written, in their own case, and
+;;; the drive's letter is a capital, as Windows shows it.
 (define (dos/parse-namestring string host)
   (call-with-values
       (lambda ()
 	(parse-device-and-path
-	 (map ascii-downcase
+	 (map string->immutable
 	      (expand-directory-prefixes
 	       (string-components string sub-directory-delimiters)))))
     (lambda (device components)
@@ -84,30 +88,6 @@ USA.
 	   name
 	   type
 	   'unspecific))))))
-
-(define-integrable (ascii-capital? char)
-  (and (char<=? #\A char) (char<=? char #\Z)))
-
-;;; Only ASCII letters are folded.  Windows matches names without regard
-;;; to case by its own table, which Unicode case mapping does not follow:
-;;; U+0130 (capital I with a dot) lowercases to a plain i, which names a
-;;; different file.  An immutable string, copied only if it has a capital
-;;; letter: string-map's builder made each name cost 4 us.
-(define (ascii-downcase string)
-  (let ((end (string-length string)))
-    (let loop ((i 0))
-      (cond ((fix:= i end)
-	     (string->immutable string))
-	    ((ascii-capital? (string-ref string i))
-	     (let ((copy (string-copy string)))
-	       (do ((i i (fix:+ i 1)))
-		   ((fix:= i end))
-		 (let ((char (string-ref copy i)))
-		   (if (ascii-capital? char)
-		       (string-set! copy i (char-downcase char)))))
-	       (string->immutable copy)))
-	    (else
-	     (loop (fix:+ i 1)))))))
 
 ;;; COMPONENTS are the directory's parts, split at the separators.  An
 ;;; empty first part makes it absolute.  Without a drive, a second empty
@@ -170,7 +150,8 @@ USA.
     (if (and (fix:= 2 (string-length string))
 	     (char=? #\: (string-ref string 1))
 	     (char-alphabetic? (string-ref string 0)))
-	(values (string-head string 1) (cons "" (cdr components)))
+	(values (string->immutable (ascii-upcase (string-head string 1)))
+		(cons "" (cdr components)))
 	(values #f components))))
 
 (define (simplify-directory directory)
@@ -442,3 +423,65 @@ USA.
 				(cons (car directory)
 				      (delete 'here (cdr directory))))
 	pathname)))
+
+;;;; Comparing names
+
+;;; Windows port: Windows takes two file names as the same if they are
+;;; when each UTF-16 unit is upper-cased by the file system's table,
+;;; which leaves alone some letters that Unicode's upper case changes
+;;; (NT-FILE-NAME-UPCASE in prntfs.c).  So do pathname=?, pathname-hash,
+;;; file-name=? and the like (pathname.scm), through these: ASCII here,
+;;; other letters by Windows.
+
+(define-integrable (ascii-upcase-code n)
+  (if (and (fix:<= #x61 n) (fix:<= n #x7A))
+      (fix:- n #x20)
+      n))
+
+(define (dos/file-name=? x y)
+  (let ((end (string-length x)))
+    (and (fix:= end (string-length y))
+	 (let loop ((i 0))
+	   (or (fix:= i end)
+	       (let ((a (char->integer (string-ref x i)))
+		     (b (char->integer (string-ref y i))))
+		 (cond ((fix:= a b)
+			(loop (fix:+ i 1)))
+		       ((or (fix:>= a #x80) (fix:>= b #x80))
+			(string=? (dos/file-name-key x) (dos/file-name-key y)))
+		       ((fix:= (ascii-upcase-code a) (ascii-upcase-code b))
+			(loop (fix:+ i 1)))
+		       (else #f))))))))
+
+;;; The same string for names that dos/file-name=? takes as the same.
+(define (dos/file-name-key string)
+  (if (ascii? string)
+      (ascii-upcase string)
+      (string-from-primitive
+       ((ucode-primitive nt-file-name-upcase 1)
+	(string-for-primitive string)))))
+
+(define (ascii? string)
+  (let ((end (string-length string)))
+    (let loop ((i 0))
+      (or (fix:= i end)
+	  (and (fix:< (char->integer (string-ref string i)) #x80)
+	       (loop (fix:+ i 1)))))))
+
+;;; STRING with its ASCII letters in capitals: itself if it has no small
+;;; ones, else a copy.
+(define (ascii-upcase string)
+  (let ((end (string-length string)))
+    (let loop ((i 0))
+      (cond ((fix:= i end)
+	     string)
+	    ((let ((n (char->integer (string-ref string i))))
+	       (fix:= n (ascii-upcase-code n)))
+	     (loop (fix:+ i 1)))
+	    (else
+	     (let ((copy (string-copy string)))
+	       (do ((i i (fix:+ i 1)))
+		   ((fix:= i end))
+		 (let ((n (char->integer (string-ref copy i))))
+		   (string-set! copy i (integer->char (ascii-upcase-code n)))))
+	       copy))))))

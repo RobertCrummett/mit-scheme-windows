@@ -37,7 +37,7 @@ USA.
 
 (define (directory-read pattern #!optional sort?)
   (if (if (default-object? sort?) true sort?)
-      (sort (directory-read-nosort pattern) pathname<?)
+      (sort-by-name (directory-read-nosort pattern))
       (directory-read-nosort pattern)))
 
 (define (directory-read-nosort pattern)
@@ -82,15 +82,32 @@ USA.
 	      (else
 	       (loop (cons name result))))))))
 
+;;; Windows port: a pattern's name and type match as the host compares
+;;; names, without regard to case on Windows (file-name=?).
 (define (match-component pattern instance)
   (or (eq? pattern 'wild)
       (eq? pattern #f)
-      (equal? pattern instance)))
+      (file-name=? pattern instance)))
 
-(define (pathname<? x y)
-  (or (component<? (pathname-name x) (pathname-name y))
-      (and (equal? (pathname-name x) (pathname-name y))
-	   (component<? (pathname-type x) (pathname-type y)))))
+;;; Windows port: PATHNAMES by name, then type, each as the host orders
+;;; names (by file-name-key: without regard to case on Windows) and then
+;;; by case.  The keys are made once for each pathname, not at each
+;;; comparison.
+(define (sort-by-name pathnames)
+  (define (key part)
+    (if (string? part) (file-name-key part) part))
+  (map cdr
+       (sort (map (lambda (pathname)
+		    (let ((name (pathname-name pathname))
+			  (type (pathname-type pathname)))
+		      (cons (list (key name) name (key type) type) pathname)))
+		  pathnames)
+	     (lambda (x y)
+	       (let loop ((x (car x)) (y (car y)))
+		 (and (pair? x)
+		      (or (component<? (car x) (car y))
+			  (and (equal? (car x) (car y))
+			       (loop (cdr x) (cdr y))))))))))
 
 (define (component<? x y)
   (and y

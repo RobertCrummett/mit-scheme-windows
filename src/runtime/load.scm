@@ -294,7 +294,7 @@ USA.
 (define (object-file? pathname)
   (and (let ((type (pathname-type pathname)))
 	 (and (string? type)
-	      (string=? type "so")))
+	      (file-name=? type "so")))
        (file-regular? pathname)))
 
 (define (load/purification-root object)
@@ -429,8 +429,8 @@ USA.
 		(if (default-object? selector)
 		    file-type-src
 		    selector)))
-	   (find (lambda (types)
-		   (string=? type (selector types cross-compiling?)))
+	   (find (lambda (types)	;Windows port: SCM as scm
+		   (file-name=? type (selector types cross-compiling?)))
 		 file-types-in-order)))))
 
 (define file-types:program
