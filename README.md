@@ -11,7 +11,9 @@ Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
   colours).
 - `mit-scheme file.scm arg ...` runs a script and exits with its status
   (`mechanics file.scm` with scmutils); `(command-line-arguments)` gives the
-  arguments, and a `#!` first line is ignored.
+  arguments, and a `#!` first line is ignored.  An error, an abort or running
+  out of memory exits 14, with one line, `file.scm:12: message`; a mistake in
+  the command line exits 1; `--debug` before the file goes to the REPL.
 - Native x86-64 compiled code, as on Linux; `cf` compiles your files.
 - scmutils' graphics open ordinary windows, with the mouse, and
   `show-expression` prints the book's notation.
