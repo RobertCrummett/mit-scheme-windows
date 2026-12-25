@@ -69,8 +69,9 @@ class Repl:
         up to the :debug-activate of the debugger that TEXT enters."""
         self.s.process(self.id, text)
         if debug:
-            return self.s.until(lambda m: head(m) == ':debug-activate', timeout)
-        return self.s.until(is_prompt(1), timeout)
+            return self.s.until(lambda m: head(m) == ':debug-activate', timeout,
+                                'the debugger, from %s in the REPL' % text[:100])
+        return self.s.until(is_prompt(1), timeout, 'the prompt after %s in the REPL' % text[:100])
 
 def output_of(events, channel=1):
     return ''.join(m[1] for m in channel_messages(events, channel, ':write-string'))

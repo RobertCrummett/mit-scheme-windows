@@ -11,6 +11,13 @@ sys.stdout.reconfigure(errors='backslashreplace')
 
 # ---- The checks ----
 
+class Stopped(Exception):
+    """A read that gave up: what it waited for, and how long, with the
+    last bytes it had received."""
+    def __init__(self, text, received=b''):
+        super().__init__(text)
+        self.received = received
+
 class Checks:
     """A test script's checks: CHECK(NAME, OK, DETAIL) counts one, and
     prints NAME and DETAIL if it failed."""
@@ -19,9 +26,11 @@ class Checks:
         self.title = title
         self.passed = 0
         self.failures = []
+        self.last = None                # the latest check's name
         self.started = time.time()
 
     def __call__(self, name, ok, detail=''):
+        self.last = name
         if ok:
             self.passed += 1
         else:
@@ -31,13 +40,29 @@ class Checks:
 
     def attempt(self, what, test):
         """Run TEST; if it raises an exception, that is the failed check
-        WHAT (a check stopped)."""
+        WHAT (a check stopped), which says where the test was, after
+        which check, and, when a read gave up, what it waited for and the
+        last bytes received."""
         try:
             test()
         except Exception as e:
-            line = traceback.extract_tb(e.__traceback__)[-1].lineno
-            self(what + ' (a check stopped)', False,
-                 'line %d: %s: %s' % (line, type(e).__name__, e))
+            frames = traceback.extract_tb(e.__traceback__)
+            own = [f for f in frames if os.path.basename(f.filename) != 'common.py']
+            f = (own or frames)[-1]
+            detail = '%s line %d' % (os.path.basename(f.filename), f.lineno)
+            if self.last:
+                detail += ', after "%s"' % self.last
+            if isinstance(e, Stopped):
+                detail += ': %s' % e
+                if e.received:
+                    detail += '; the last bytes received: %r' % e.received[-200:]
+            else:
+                detail += ': %s: %s' % (type(e).__name__, e)
+            name = what + ' (a check stopped)'
+            self.last = name
+            self.failures.append(name)
+            print('FAIL  %s: %s' % (name, detail))
+            sys.stdout.flush()
 
     def finish(self):
         """The summary line; exit status 1 if a check failed."""
@@ -258,6 +283,9 @@ class Connection:
         self.sock = socket.create_connection(('127.0.0.1', port), timeout=self.timeout)
         self.buf = b''
         self.id = 0
+        self.received = b''             # the last bytes received
+        self.waiting = 'a message'      # what a read waits for,
+        self.seconds = self.timeout     # and for how long
 
     def send(self, text):
         data = (text + '\n').encode('utf-8')
@@ -266,19 +294,31 @@ class Connection:
     def read(self, timeout=None):
         self.sock.settimeout(timeout or self.timeout)
         while len(self.buf) < 6 or len(self.buf) < 6 + int(self.buf[:6], 16):
-            data = self.sock.recv(65536)
+            try:
+                data = self.sock.recv(65536)
+            except socket.timeout:
+                raise Stopped('timed out after %g s waiting for %s'
+                              % (self.seconds, self.waiting), self.received) from None
             if not data:
-                raise EOFError('the connection closed')
+                raise Stopped('the connection closed while waiting for %s' % self.waiting,
+                              self.received)
             self.buf += data
+            self.received = (self.received + data)[-200:]
         n = int(self.buf[:6], 16)
         text = self.buf[6:6 + n].decode('utf-8')
         self.buf = self.buf[6 + n:]
         return parse(text)
 
-    def until(self, done, timeout=None):
-        """The messages up to the first for which DONE is true."""
+    def until(self, done, timeout=None, what=None):
+        """The messages up to the first for which DONE is true.  WHAT that
+        is, said if the read gives up, is by default the caller's line."""
+        if what is None:
+            caller = traceback.extract_stack(limit=2)[0]
+            what = 'what %s line %d waits for (%s)' % (
+                os.path.basename(caller.filename), caller.lineno, (caller.line or '')[:100])
+        self.waiting, self.seconds = what, timeout or self.timeout
         events = []
-        end = time.time() + (timeout or self.timeout)
+        end = time.time() + self.seconds
         while True:
             msg = self.read(max(0.1, end - time.time()))
             events.append(msg)
@@ -307,7 +347,7 @@ class Swank(Connection):
             seen.append(m)
             return ((head(m) == ':return' and m[-1] == rid)
                     or (head(m) == ':debug-activate' and any(head(e) == ':debug' for e in seen)))
-        events = self.until(done)
+        events = self.until(done, what=':return %d, or the debugger, for %s' % (rid, form[:100]))
         last = events[-1]
         return (last[1] if head(last) == ':return' else None), events[:-1]
 
@@ -322,7 +362,8 @@ class Slynk(Connection):
         """The reply to FORM, (:ok VALUE) or (:abort REPORT), and the
         messages before it."""
         rid = self.start(form, package, thread)
-        events = self.until(lambda m: head(m) == ':return' and m[-1] == rid, timeout)
+        events = self.until(lambda m: head(m) == ':return' and m[-1] == rid, timeout,
+                            ':return %d for %s' % (rid, form[:100]))
         return events[-1][1], events[:-1]
 
     def value(self, form, package='nil'):

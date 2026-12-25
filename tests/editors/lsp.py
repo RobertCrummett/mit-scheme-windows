@@ -30,7 +30,7 @@ import urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Checks, arguments, environment, is_mechanics, program_name
+from common import Checks, Stopped, arguments, environment, is_mechanics, program_name
 
 TIMEOUT = 20
 check = Checks('lsp')
@@ -47,7 +47,9 @@ class Server:
         self.notes = []                 # notifications, in order
         self.replies = {}
         self.next_id = 1
+        self.methods = {}               # id -> the request's method
         self.bad = []                   # what was not a framed JSON message
+        self.received = b''             # the last bytes received
         threading.Thread(target=self.reader, daemon=True).start()
 
     def reader(self):
@@ -67,6 +69,7 @@ class Server:
                 k, v = line.decode('ascii').split(':', 1)
                 headers[k.strip().lower()] = v.strip()
             body = f.read(int(headers.get('content-length', 0)))
+            self.received = (self.received + body)[-200:]
             try:
                 self.messages.put(json.loads(body.decode('utf-8')))
             except ValueError:
@@ -88,6 +91,7 @@ class Server:
 
     def request_message(self, method, params=None):
         m = {'jsonrpc': '2.0', 'id': self.next_id, 'method': method}
+        self.methods[self.next_id] = method
         self.next_id += 1
         if params is not None:
             m['params'] = params
@@ -102,11 +106,26 @@ class Server:
         else:
             self.notes.append(m)
 
-    def reply(self, id, timeout=TIMEOUT):
+    def wait(self, found, what, timeout):
+        """What FOUND() gives once it is not None, reading messages until
+        it is; a read that gives up says WHAT it waited for."""
         end = time.time() + timeout
-        while id not in self.replies:
-            self.pump(max(0.01, end - time.time()))
-        return self.replies.pop(id)
+        while True:
+            value = found()
+            if value is not None:
+                return value
+            try:
+                self.pump(max(0.01, end - time.time()))
+            except queue.Empty:
+                raise Stopped('timed out after %g s waiting for %s' % (timeout, what),
+                              self.received) from None
+            except EOFError:
+                raise Stopped('the server closed its output while waiting for %s' % what,
+                              self.received) from None
+
+    def reply(self, id, timeout=TIMEOUT):
+        return self.wait(lambda: self.replies.pop(id, None),
+                         'the reply to %s (%s)' % (id, self.methods.get(id)), timeout)
 
     def request(self, method, params=None, timeout=TIMEOUT):
         m = self.request_message(method, params)
@@ -121,15 +140,15 @@ class Server:
 
     def diagnostics(self, uri, version=None, timeout=TIMEOUT):
         """The next diagnostics published for URI (of VERSION)."""
-        end = time.time() + timeout
-        while True:
+        def found():
             for i, n in enumerate(self.notes):
                 p = n.get('params') or {}
                 if (n.get('method') == 'textDocument/publishDiagnostics' and p.get('uri') == uri
                         and (version is None or p.get('version') == version)):
                     del self.notes[i]
                     return p['diagnostics']
-            self.pump(max(0.01, end - time.time()))
+        return self.wait(found, 'the diagnostics of %s%s' % (
+            uri, '' if version is None else ', version %d' % version), timeout)
 
     def published(self, uri, seconds):
         """Every diagnostics notification for URI in the next SECONDS."""
