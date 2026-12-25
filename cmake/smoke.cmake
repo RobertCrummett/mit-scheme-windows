@@ -99,6 +99,10 @@ message_check(mit-scheme "--heap" - 1
 message_check(mechanics "--heap 100 --quiet" "(display (length (iota 1000)))\n" 0 "1000")
 message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 14
   "mit-scheme: out of memory; try a larger --heap\\.\n")
+# In the REPL, what to do, and the REPL goes on.
+message_check(mit-scheme "--heap 100 --no-init-file"
+  "(define l (iota 1000000))\n(display \"after\")\n" 0
+  ".*\n;Aborting!: out of memory \\(for more, start Scheme with --heap 200000\\)\n.*after.*")
 # In a script, as an abort there: its line.
 file(WRITE "${WORK}/oom.scm" ";;; Too much for --heap 100:\n(define l (iota 1000000))\n")
 message_check(mit-scheme "--heap 100 oom.scm" - 14

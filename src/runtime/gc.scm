@@ -135,7 +135,8 @@ USA.
 	   ;; and status 14 (runtime/command-line.scm).
 	   out-of-memory-message
 	   (cmdl-message/append
-	    (cmdl-message/note "Aborting!: out of memory")
+	    (cmdl-message/note
+	     "Aborting!: out of memory (for more, start Scheme with --heap 200000)")
 	    ;; Clean up whatever possible to avoid a reoccurrence.
 	    (cmdl-message/active
 	     (lambda (port)
