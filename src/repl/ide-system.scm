@@ -50,8 +50,15 @@
 (define (ide-file-writable! pathname)
   (set-file-modes! pathname (fix:andc (file-modes pathname) 1)))
 
+;;; Whether two file names, or parts of them, name the same file: ide.scm
+;;; compares them with this.  Windows matches names without regard to
+;;; case, as the runtime's file-name=? does (pathname.scm).  (On macOS,
+;;; string=?.)
+(define (ide-file-name=? x y)
+  (file-name=? x y))
+
 ;;; A file's name as editors know it.  Windows matches names without
-;;; regard to case, and MIT Scheme's pathnames are in lower case: this is
+;;; regard to case, and a pathname has the case it was typed in: this is
 ;;; NAMESTRING with each part as its directory lists it, after C: and
 ;;; with backslashes.  The listings are kept, and read again when a name
 ;;; is not in one.
@@ -89,7 +96,7 @@
   (make-equal-hash-table))
 
 (define (listed-name directory name)
-  (let ((key (fold-file-name name)))
+  (let ((key (file-name-key name)))
     (define (lookup)
       (let ((listing (hash-table-ref/default directory-listings directory #f)))
 	(and listing (hash-table-ref/default listing key #f))))
@@ -108,13 +115,8 @@
 	   (let ((name (directory-channel-read channel)))
 	     (if name
 		 (begin
-		   (hash-table-set! listing (fold-file-name name) name)
+		   (hash-table-set! listing (file-name-key name) name)
 		   (loop)))))
 	 (directory-channel-close channel)))
      #f)
     (hash-table-set! directory-listings directory listing)))
-
-(define (fold-file-name name)		;as MIT Scheme's pathnames fold it
-  (string-map (lambda (c)
-		(if (and (char<=? #\A c) (char<=? c #\Z)) (char-downcase c) c))
-	      name))

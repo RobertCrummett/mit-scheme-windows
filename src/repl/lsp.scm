@@ -1700,9 +1700,9 @@
 
 ;;;; What differs on Windows: paths
 
-;;; file:///C:/Users/me/a%20b.scm is C:\Users\me\a b.scm, which MIT writes
-;;; c:\users\me\a b.scm: paths are the same whatever their case and
-;;; slashes.
+;;; file:///C:/Users/me/a%20b.scm is C:\Users\me\a b.scm, which MIT has
+;;; as it was typed, c:/users/me/a b.scm say: paths are the same whatever
+;;; their slashes, and their case as Windows compares it (file-name-key).
 
 (define (system-path path)		;/C:/a/b -> C:\a\b
   (backslashes
@@ -1727,7 +1727,7 @@
   (string=? (path-key a) (path-key b)))
 
 (define (path-key path)			;the same for the same file
-  (let ((path (string-downcase (forward-slashes path))))
+  (let ((path (file-name-key (forward-slashes path))))
     (if (and (> (string-length path) 3) (string-suffix? "/" path))
 	(string-head path (- (string-length path) 1))
 	path)))

@@ -4,8 +4,8 @@
 ;;; (SLY) and lsp.scm (the language server).  install.scm loads this,
 ;;; after ide-system.scm (the little that differs between Windows and
 ;;; macOS: ide-library-files, ide-cache-directory, ide-file-read-only!,
-;;; ide-file-writable! and ide-true-name), into an environment of its
-;;; own, and defines these globally:
+;;; ide-file-writable!, ide-file-name=? and ide-true-name), into an
+;;; environment of its own, and defines these globally:
 ;;;
 ;;; (ide-definitions symbol env)   => ((file line column) ...)
 ;;; (ide-definition-texts symbol env) => ((file line column text) ...)
@@ -450,7 +450,7 @@
 
 (define (file-source pathname)		;PATHNAME's source, made if need be
   (let ((key (->namestring pathname)))
-    (or (find (lambda (s) (string=? (source-key s) key)) loaded-files)
+    (or (find (lambda (s) (ide-file-name=? (source-key s) key)) loaded-files)
 	(let ((source
 	       (make-source key
 			    (lambda () (ide-source-text key))
@@ -479,7 +479,9 @@
 	 (beside (lambda ()
 		   (let ((scm (pathname-new-type pathname "scm")))
 		     (and (file-regular? scm) scm)))))
-    (cond ((and (string? type) (member type '("com" "bin" "so"))) (beside))
+    (cond ((and (string? type)
+		(member type '("com" "bin" "so") ide-file-name=?))
+	   (beside))
 	  ((file-regular? pathname) pathname)
 	  (else (beside)))))
 
@@ -591,7 +593,10 @@
 	 (any (lambda (library)
 		(let ((tail (let loop ((parts (cdr directory)) (tail #f))
 			      (cond ((null? parts) tail)
-				    ((equal? (car parts) (library-marker library))
+				    ((and (string? (car parts))
+					  (ide-file-name=?
+					   (car parts)
+					   (library-marker library)))
 				     (loop (cdr parts) (cdr parts)))
 				    (else (loop (cdr parts) tail))))))
 		  (and tail
@@ -600,7 +605,8 @@
 							(string-append part "/"))
 						      tail)
 						 (list name ".scm")))))
-			 (let ((entry (assoc key (library-sources library))))
+			 (let ((entry (assoc key (library-sources library)
+					     ide-file-name=?)))
 			   (and entry (cdr entry)))))))
 	      (active-libraries)))))
 
@@ -644,7 +650,8 @@
     (define (scheme-files directory)
       (append-map (lambda (pathname)
 		    (cond ((member (file-namestring pathname) '("." "..")) '())
-			  ((equal? (pathname-type pathname) "scm")
+			  ((let ((type (pathname-type pathname)))
+			     (and (string? type) (ide-file-name=? type "scm")))
 			   (if (file-regular? pathname) (list pathname) '()))
 			  ((file-directory? pathname)
 			   (scheme-files (pathname-as-directory pathname)))
