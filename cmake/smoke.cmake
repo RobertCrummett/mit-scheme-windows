@@ -33,6 +33,7 @@ endforeach()
 # Mistakes: each gives the program's exit code and all its output (a
 # regular expression; output to the console's error port included).
 #   message(<program> "<arguments>" <stdin text or -> <exit code> <output>)
+# <program> is mit-scheme or mechanics, or a path to one.
 set(checked 0)
 function(message_check program arguments input code expected)
   separate_arguments(arguments WINDOWS_COMMAND "${arguments}")
@@ -41,8 +42,12 @@ function(message_check program arguments input code expected)
     file(WRITE "${WORK}/input.scm" "${input}")
     set(input_file INPUT_FILE "${WORK}/input.scm")
   endif()
+  set(command "${BIN}/${program}.exe")
+  if(program MATCHES "/")
+    set(command "${program}")
+  endif()
   execute_process(
-    COMMAND "${BIN}/${program}.exe" ${arguments}
+    COMMAND "${command}" ${arguments}
     WORKING_DIRECTORY "${WORK}"
     ${input_file}
     OUTPUT_VARIABLE output ERROR_VARIABLE output
@@ -101,6 +106,22 @@ message_check(mit-scheme "--quiet"
   "(display (list (get-environment-variable \"αβγ_smoke\") (string? (get-environment-variable \"path\"))))\n"
   0 "\\(καλή μέρα #t\\)")
 unset(ENV{ΑΒΓ_SMOKE})
+# Both programs moved to a folder whose name has a space, Greek and an
+# emoji, run by their full names and by names relative to the working
+# folder: they read their bands from their own file, wherever it is.
+set(moved "Ω δοκιμή 😀")
+file(MAKE_DIRECTORY "${WORK}/${moved}")
+foreach(program mit-scheme mechanics)
+  file(CREATE_LINK "${BIN}/${program}.exe" "${WORK}/${moved}/${program}.exe"
+    COPY_ON_ERROR)
+endforeach()
+set(cubed "(display (simplify ((D (lambda (x) (* x x x))) 'a)))\n")
+message_check("${WORK}/${moved}/mit-scheme.exe" "--quiet" "(display (+ 1 2))\n" 0 "3")
+message_check("${WORK}/${moved}/mechanics.exe" "--quiet" "${cubed}" 0
+  "\\(\\* 3 \\(expt a 2\\)\\)")
+message_check("${moved}/mit-scheme.exe" "--quiet" "(display (+ 1 2))\n" 0 "3")
+message_check("${moved}/mechanics.exe" "--quiet" "${cubed}" 0
+  "\\(\\* 3 \\(expt a 2\\)\\)")
 # Scripts, and batch mode
 message_check(mit-scheme "nosuch.scm" - 1
   "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
