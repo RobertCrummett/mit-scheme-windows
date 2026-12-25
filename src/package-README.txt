@@ -69,7 +69,8 @@ In a console, the REPL has a line editor:
   Ctrl-Enter       always a new line (also Alt-Enter)
   Up, Down         move between lines, and through earlier inputs
   Tab              completes a name, or a file name inside a string;
-                   Shift-Tab shows a procedure's parameters
+                   Shift-Tab shows the parameters of the call it is in,
+                   a procedure's or a special form's
   Ctrl-R           searches earlier inputs
   Ctrl-C, Ctrl-G   stop what is running, back to the top level
                    (Ctrl-U: up one level)
