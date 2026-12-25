@@ -243,10 +243,11 @@ USA.
 ;;; Windows port: the scode made again has the position the old had,
 ;;; while load gives positions ("Source positions" in syntax.scm).
 (define (alpha-substitute substitution expression)
-  (let ((expression* (%alpha-substitute substitution expression))
-	(positions (syntax-positions)))
-    (if positions
-	(note-renamed-position! positions expression expression*))
+  (let ((expression* (%alpha-substitute substitution expression)))
+    (if (not (fix:= positioning 0))
+	(let ((positions (syntax-positions)))
+	  (if positions
+	      (note-renamed-position! positions expression expression*))))
     expression*))
 
 (define %alpha-substitute)

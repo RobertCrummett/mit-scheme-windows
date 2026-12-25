@@ -60,7 +60,7 @@ USA.
 ;;; form while load gives positions ("Source positions" in syntax.scm).
 (define (positioned compiler)
   (lambda (item)
-    (let ((positions (syntax-positions)))
+    (let ((positions (and (not (fix:= positioning 0)) (syntax-positions))))
       (if (and positions (not (var-item? item)))
 	  (compile-positioned positions
 			      (item-form item)

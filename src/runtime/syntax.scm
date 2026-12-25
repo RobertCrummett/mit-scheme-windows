@@ -539,46 +539,49 @@ USA.
        (set! located-pruned 0)))))
 
 (define (with-source-positions file forms thunk)
-  (parameterize ((param:source-forms (cons (located-file file) forms)))
-    (thunk)))
+  (dynamic-wind
+   (lambda ()
+     (set! positioning (fix:+ positioning 1)))
+   (lambda ()
+     (parameterize ((param:source-forms (cons (located-file file) forms)))
+       (thunk)))
+   (lambda ()
+     (set! positioning (fix:- positioning 1)))))
 
 (define-deferred param:source-forms
   (make-unsettable-parameter #f))
+
+;;; The number of forms of files that load is giving positions for now,
+;;; in any thread.  While it is 0, as at the REPL, the syntaxer's hooks
+;;; test only this, inline, and read no parameter: reading one takes a
+;;; hundred times as long, and a syntax makes about a hundred tests.
+(define positioning 0)
 
 ;;; THUNK's value, syntaxing FORMS: with positions if they are the forms
 ;;; of a file being loaded, else (code typed in an error REPL during the
 ;;; load, say) without.
 (define (with-syntax-positions forms thunk)
-  (let ((source (param:source-forms)))
+  (let ((source (and (not (fix:= positioning 0)) (param:source-forms))))
     (if source
-	(let ((positions
-	       (and (pair? forms)
-		    (hash-table-ref/default (cdr source) (car forms) #f)
-		    (make-syntax-positions (car source)
-					   (cdr source)
-					   (make-strong-eq-hash-table)
-					   #f))))
-	  (dynamic-wind
-	   (lambda ()
-	     (set! positioning (fix:+ positioning 1)))
-	   (lambda ()
-	     (parameterize ((param:syntax-positions positions))
-	       (thunk)))
-	   (lambda ()
-	     (set! positioning (fix:- positioning 1)))))
+	(parameterize ((param:syntax-positions
+			(and (pair? forms)
+			     (hash-table-ref/default (cdr source) (car forms) #f)
+			     (make-syntax-positions (car source)
+						    (cdr source)
+						    (make-strong-eq-hash-table)
+						    #f))))
+	  (thunk))
 	(thunk))))
 
 (define-deferred param:syntax-positions
   (make-unsettable-parameter #f))
 
-;;; The syntax's notes, or #f.  Looking a parameter up takes long enough
-;;; to slow down a syntax by a tenth, so it is looked up only while some
-;;; syntax, in any thread, could be noting positions.
-(define (syntax-positions)
+;;; The syntax's notes, or #f.  Integrated, so that the hooks in this file
+;;; test POSITIONING without a call; syntax-items.scm and syntax-rename.scm
+;;; test it themselves before calling this.
+(define-integrable (syntax-positions)
   (and (not (fix:= positioning 0))
        (param:syntax-positions)))
-
-(define positioning 0)
 
 ;;; The notes for a syntax: FILE, its entry in LOCATED-FILES; FORMS, the
 ;;; reader's table, to which lists made from its lists are added; MADE,
