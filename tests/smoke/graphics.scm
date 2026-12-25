@@ -146,6 +146,36 @@
 	      (= (pixel 9 1) #x007FBF)
 	      (near? (pixel 20 20) #x167FB4) (near? (pixel 21 20) #xBF8060))))
 
+;;; At 192 dpi a curve is drawn where it is, not on the pixels of 96 dpi:
+;;; the line through (x, 20 + x/10), drawn as 100 pieces, rises smoothly
+;;; from column to column of the picture, with no steps of 2 pixels.  A
+;;; column's middle is its rows weighted by how dark they are.
+(let ((smooth (make-graphics-device 'win32 120 60)))
+  (graphics-operation smooth 'set-dpi 192)
+  (graphics-set-coordinate-limits smooth 0 59 119 0)
+  (do ((x 0 (+ x 1))) ((= x 100))
+    (graphics-draw-line smooth
+			x (+ 20 (/ x 10.))
+			(+ x 1) (+ 20 (/ (+ x 1) 10.))))
+  (let* ((pixel (picture-of smooth))
+	 (middle
+	  (lambda (c)
+	    (let loop ((y 30) (sum 0) (weight 0))
+	      (if (= y 70)
+		  (/ sum weight)
+		  (let ((dark (- 255 (remainder (pixel c y) 256))))
+		    (loop (+ y 1) (+ sum (* (+ y .5) dark)) (+ weight dark))))))))
+    ;; A line's middle is half a pen (1 pixel) right of and below its
+    ;; place, so the middle of column C, C + 1/2 across, is at
+    ;; x = (C - 1/2)/2, where the line's middle is 2 (20 + x/10) + 1
+    ;; down.
+    (check "graphics smooth at 192 dpi"
+	   (every (lambda (c)
+		    (and (< (abs (- (middle c) (+ 41 (/ (- c .5) 10)))) .2)
+			 (< (abs (- (middle (+ c 1)) (middle c))) .3)))
+		  (iota 160 20))))
+  (graphics-close smooth))
+
 ;;; Text is drawn as everything is: smoothed in grays, within the clip.
 (graphics-operation small 'set-background-color "white")
 (graphics-operation small 'set-foreground-color "black")

@@ -31,7 +31,11 @@ USA.
    coordinates (pixels, y down), anti-aliased (ntraster.c).  As in the
    macOS port, a point is the pen's square, its top left at the point,
    and a line goes from the middle of one end point's square to the
-   other's and half a width beyond, so that it covers both.  The
+   other's and half a width beyond, so that it covers both.  Device
+   coordinates need not be integers: a bitmap with more pixels (on a
+   monitor past 100%) draws lines, polygons and so curves where they
+   are.  Points, and lines along an axis, as axes and grids are, go on
+   whole pixels of the bitmap, so that they are sharp.  The
    windows belong to a thread of their own, which copies the bitmaps to
    the screen, scaled to the window's size, so a window shows its
    picture when uncovered or resized even while Scheme is busy.
@@ -961,6 +965,40 @@ arg_coordinate (int n)
   return (clamp_coordinate (arg_integer (n)));
 }
 
+/* A device coordinate, which may be fractional, within MAX_COORDINATE
+   either way; 0 if it is not a number.  */
+static double
+clamp_place (double v)
+{
+  if (v != v)			/* NaN */
+    return (0);
+  if (v < (-MAX_COORDINATE)) return (-MAX_COORDINATE);
+  if (v > MAX_COORDINATE) return (MAX_COORDINATE);
+  return (v);
+}
+
+/* Argument N, a device coordinate: an integer or a flonum.  */
+static double
+arg_place (int n)
+{
+  return (clamp_place (arg_real_number (n)));
+}
+
+/* Device coordinate V in W's bitmap's pixels.  */
+static double
+in_bitmap (struct graphics_window * w, double v)
+{
+  return ((v * (w -> dpi)) / 96);
+}
+
+/* The same, on the nearest boundary between pixels: where a point's
+   square starts, so that it is sharp.  */
+static double
+on_pixel (struct graphics_window * w, double v)
+{
+  return (floor ((in_bitmap (w, v)) + 0.5));
+}
+
 /* A colour, #xRRGGBB.  */
 static unsigned int
 arg_color (int n)
@@ -1402,44 +1440,46 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLEAR", Prim_win32_graphics_clear, 1, 1,
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-LINE", Prim_win32_graphics_draw_line, 5, 5,
-  "(WINDOW X0 Y0 X1 Y1)\nDraw a line, in pixels.  False if there was no\n\
-memory to draw it.")
+  "(WINDOW X0 Y0 X1 Y1)\nDraw a line, in pixels (integers or flonums).\n\
+False if there was no memory to draw it.")
 {
   PRIMITIVE_HEADER (5);
   {
     struct graphics_window * w = (arg_window (1));
-    int x0 = (arg_coordinate (2));
-    int y0 = (arg_coordinate (3));
-    int x1 = (arg_coordinate (4));
-    int y1 = (arg_coordinate (5));
+    double x0 = (arg_place (2));
+    double y0 = (arg_place (3));
+    double x1 = (arg_place (4));
+    double y1 = (arg_place (5));
+    /* Along an axis, on whole pixels, as its end points are; otherwise
+       where it is.  */
+    double (* place) (struct graphics_window *, double)
+      = (((x0 == x1) || (y0 == y1)) ? on_pixel : in_bitmap);
     int ok;
     DRAW (w, {
-	int dpi = (w -> dpi);
 	int pen = (pen_width (w));
 	double half = (0.5 * pen);
-	ok = (raster_line ((&w -> raster), ((at_dpi (x0, dpi)) + half),
-			   ((at_dpi (y0, dpi)) + half),
-			   ((at_dpi (x1, dpi)) + half),
-			   ((at_dpi (y1, dpi)) + half), pen,
-			   (w -> line_style)));
+	ok = (raster_line ((&w -> raster), ((place (w, x0)) + half),
+			   ((place (w, y0)) + half), ((place (w, x1)) + half),
+			   ((place (w, y1)) + half), pen, (w -> line_style)));
       });
     PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-POINT", Prim_win32_graphics_draw_point, 3, 3,
-  "(WINDOW X Y)\nDraw a point, in pixels.  False if there was no memory\n\
-to draw it.")
+  "(WINDOW X Y)\nDraw a point, in pixels (integers or flonums), on the\n\
+nearest whole pixels of the picture.  False if there was no memory to\n\
+draw it.")
 {
   PRIMITIVE_HEADER (3);
   {
     struct graphics_window * w = (arg_window (1));
-    int x = (arg_coordinate (2));
-    int y = (arg_coordinate (3));
+    double x = (arg_place (2));
+    double y = (arg_place (3));
     int ok;
     DRAW (w, {
-	int left = (at_dpi (x, (w -> dpi)));
-	int top = (at_dpi (y, (w -> dpi)));
+	double left = (on_pixel (w, x));
+	double top = (on_pixel (w, y));
 	int pen = (pen_width (w));
 	ok = (raster_rectangle ((&w -> raster), left, top, (left + pen),
 				(top + pen)));
@@ -1450,19 +1490,20 @@ to draw it.")
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-TEXT", Prim_win32_graphics_draw_text, 4, 4,
   "(WINDOW X Y TEXT)\nDraw TEXT (a UTF-8 bytevector) with its baseline\n\
-starting at X, Y.  False if there was no memory to draw it.")
+starting at X, Y (integers or flonums), on the nearest pixel of the\n\
+picture.  False if there was no memory to draw it.")
 {
   PRIMITIVE_HEADER (4);
   {
     struct graphics_window * w = (arg_window (1));
-    int x = (arg_coordinate (2));
-    int y = (arg_coordinate (3));
+    double x = (arg_place (2));
+    double y = (arg_place (3));
     int length;
     WCHAR * wide = (arg_utf8_text (4, (&length)));
     int ok = 1;
     if (length > 0)
-      DRAW (w, ok = (draw_text (w, (at_dpi (x, (w -> dpi))),
-				(at_dpi (y, (w -> dpi))), wide, length)));
+      DRAW (w, ok = (draw_text (w, ((int) (on_pixel (w, x))),
+				((int) (on_pixel (w, y))), wide, length)));
     OS_free (wide);
     PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
@@ -1470,8 +1511,8 @@ starting at X, Y.  False if there was no memory to draw it.")
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-FILL-POLYGON", Prim_win32_graphics_fill_polygon, 2, 2,
   "(WINDOW POINTS)\nFill the polygon whose corners are the vector\n\
-POINTS: X0 Y0 X1 Y1 ..., in pixels.  False if there was no memory to\n\
-fill it.")
+POINTS: X0 Y0 X1 Y1 ..., in pixels (integers or flonums).  False if\n\
+there was no memory to fill it.")
 {
   PRIMITIVE_HEADER (2);
   {
@@ -1484,15 +1525,19 @@ fill it.")
     if ((n < 3) || (n > INT_MAX))
       error_bad_range_arg (2);
     for (i = 0; (i < (2 * n)); i += 1)
-      if (! (FIXNUM_P (VECTOR_REF (v, i))))
+      if (! ((FIXNUM_P (VECTOR_REF (v, i))) || (FLONUM_P (VECTOR_REF (v, i)))))
 	error_wrong_type_arg (2);
     corners = (OS_malloc (2 * n * (sizeof (double))));
     DRAW (w, {
 	/* Corners are at the top left of their pixels.  */
 	for (i = 0; (i < (2 * n)); i += 1)
-	  (corners[i])
-	    = (at_dpi ((clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, i)))),
-		       (w -> dpi)));
+	  {
+	    SCHEME_OBJECT c = (VECTOR_REF (v, i));
+	    (corners[i])
+	      = (in_bitmap (w, (clamp_place ((FIXNUM_P (c))
+					     ? (FIXNUM_TO_DOUBLE (c))
+					     : (FLONUM_TO_DOUBLE (c))))));
+	  }
 	ok = (raster_polygon ((&w -> raster), corners, ((int) n)));
       });
     OS_free (corners);

@@ -79,22 +79,31 @@ USA.
     (set-window-y-scale! window
 			 (if (zero? dy) 0. (/ (- (window-height window) 1.) dy)))))
 
-;;; In flonums: a scale that is an exact rational, as (frame -1 1 -1 1)
-;;; makes, is converted to a flonum at every point otherwise.
-(define (pixel v)
+;;; A device coordinate: a flonum, not rounded, so that where the picture
+;;; has more pixels (on a monitor past 100%) curves are drawn where they
+;;; are; within a million either way.  (A scale that is an exact
+;;; rational, as (frame -1 1 -1 1) makes, would otherwise be converted at
+;;; every point.)
+(define (device-coordinate v)
   (if (real? v)
       (let ((v (exact->inexact v)))
-	(cond ((flo:nan? v) 0)
-	      ((flo:< v -1e6) -1000000)
-	      ((flo:> v 1e6) 1000000)
-	      (else (flo:round->exact v))))
-      0))
+	(cond ((flo:nan? v) 0.)
+	      ((flo:< v -1e6) -1e6)
+	      ((flo:> v 1e6) 1e6)
+	      (else v)))
+      0.))
+
+;;; The same, rounded to a whole pixel.
+(define (pixel v)
+  (flo:round->exact (device-coordinate v)))
 
 (define (device-x window x)
-  (pixel (* (- x (window-x-left window)) (window-x-scale window))))
+  (device-coordinate
+   (* (- x (window-x-left window)) (window-x-scale window))))
 
 (define (device-y window y)
-  (pixel (* (- (window-y-top window) y) (window-y-scale window))))
+  (device-coordinate
+   (* (- (window-y-top window) y) (window-y-scale window))))
 
 (define (win32-graphics/coordinate-limits device)
   (let ((window (descriptor device)))
@@ -283,10 +292,10 @@ USA.
 (define (win32-graphics/set-clip-rectangle device x-left y-bottom
 					   x-right y-top)
   (let ((window (descriptor device)))
-    (let ((x0 (device-x window x-left))
-	  (x1 (device-x window x-right))
-	  (y0 (device-y window y-top))
-	  (y1 (device-y window y-bottom)))
+    (let ((x0 (flo:round->exact (device-x window x-left)))
+	  (x1 (flo:round->exact (device-x window x-right)))
+	  (y0 (flo:round->exact (device-y window y-top)))
+	  (y1 (flo:round->exact (device-y window y-bottom))))
       ((ucode-primitive win32-graphics-set-clip 5)
        (window-index window) (min x0 x1) (min y0 y1) (max x0 x1)
        (max y0 y1)))))
@@ -401,7 +410,10 @@ USA.
 (define (win32-graphics/press device x y button)
   (let ((window (descriptor device)))
     ((ucode-primitive win32-graphics-press 4)
-     (window-index window) (device-x window x) (device-y window y) button)))
+     (window-index window)
+     (flo:round->exact (device-x window x))
+     (flo:round->exact (device-y window y))
+     button)))
 
 ;;; As if the window reached a monitor of DPI dots per inch (96 is 100%):
 ;;; its picture is made again at that resolution if that is sharper.
