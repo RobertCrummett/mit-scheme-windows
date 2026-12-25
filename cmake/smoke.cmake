@@ -62,7 +62,7 @@ function(message_check program arguments input code expected)
 endfunction()
 
 file(WRITE "${WORK}/notaband.com" "This is not a band.\n")
-foreach(file error loads loaded unbound lines deep attributes names)
+foreach(file error loads loaded unbound lines deep unwind attributes names)
   file(COPY "${SOURCE}/${file}.scm" DESTINATION "${WORK}")
 endforeach()
 # A script's name as given: drive, capitals and spaces kept.
@@ -152,6 +152,13 @@ message_check(mit-scheme "--quiet"
   "mit-scheme: Aborting!: maximum recursion depth exceeded\n")
 message_check(mit-scheme "--quiet" "(load \"deep.scm\")\n(display \"after\")\n" 14
   "\n;Loading \"deep\\.scm\"\\.\\.\\.[^\n]*\ndeep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
+# Also when the code blocks interrupts as it runs and as it unwinds,
+# which on the full stack would signal the overflow again: the after
+# thunk runs once the stack is empty.
+message_check(mit-scheme "unwind.scm" - 1
+  "unwind\\.scm:4: Aborting!: maximum recursion depth exceeded\n")
+message_check(mit-scheme "--quiet" "(load \"unwind.scm\")\n" 14
+  "\n;Loading \"unwind\\.scm\"\\.\\.\\.[^\n]*\nunwind\\.scm:4: Aborting!: maximum recursion depth exceeded\n")
 message_check(mit-scheme "--quiet --args a b --eval \"(begin (display (command-line-arguments)) (exit))\"" "(exit 7)\n" 0
   "\\(a b\\)")
 message_check(mechanics "unbound.scm" - 1
