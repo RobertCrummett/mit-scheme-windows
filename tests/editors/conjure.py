@@ -29,7 +29,7 @@ import os, queue, random, re, signal, subprocess, sys, threading, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Checks, arguments, is_mechanics, program_name
+from common import Checks, arguments, is_mechanics, popen, program_name
 from common import environment as scheme_environment
 
 TIMEOUT = 30
@@ -102,8 +102,8 @@ class Conjure:
         self.proc = None
         self.reads = queue.Queue()
         if program:
-            self.proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, cwd=work, env=environment(work))
+            self.proc = popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, cwd=work, env=environment(work))
             for source, pipe in (('out', self.proc.stdout), ('err', self.proc.stderr)):
                 threading.Thread(target=self.reader, args=(source, pipe), daemon=True).start()
         self.log = []

@@ -22,7 +22,8 @@ import os, queue, re, shutil, subprocess, sys, threading, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Checks, Sym, arguments, environment, is_mechanics, parse, program_name
+from common import (Checks, Sym, arguments, environment, is_mechanics, parse, popen,
+                    program_name)
 
 TIMEOUT = 60
 check = Checks('geiser')
@@ -38,9 +39,9 @@ class Geiser:
         env = environment(work)
         env['TERM'] = 'dumb'                            # as comint
         env['INSIDE_EMACS'] = '30.1,comint'
-        self.proc = subprocess.Popen([program, '--load', os.path.join(here, 'load.scm')],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, cwd=work, env=env)
+        self.proc = popen([program, '--load', os.path.join(here, 'load.scm')],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, cwd=work, env=env)
         self.reads = queue.Queue()
         threading.Thread(target=self.reader, daemon=True).start()
         self.out = ''

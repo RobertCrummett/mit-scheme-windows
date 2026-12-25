@@ -30,7 +30,8 @@ import urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Checks, Stopped, arguments, clear, environment, is_mechanics, program_name
+from common import (Checks, Stopped, arguments, clear, environment, is_mechanics, popen,
+                    program_name)
 
 TIMEOUT = 20
 check = Checks('lsp')
@@ -40,9 +41,9 @@ timings = []
 
 class Server:
     def __init__(self, program, work):
-        self.proc = subprocess.Popen([program, '--lsp'], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     cwd=work, env=environment(work))
+        self.proc = popen([program, '--lsp'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          cwd=work, env=environment(work))
         self.messages = queue.Queue()
         self.notes = []                 # notifications, in order
         self.replies = {}

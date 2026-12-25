@@ -5,7 +5,7 @@ writes in a file, and Emacs's side of SWANK and slynk: its reader and
 connections that send and read messages as SLIME and SLY do.
 """
 
-import os, re, socket, subprocess, sys, threading, time, traceback
+import atexit, os, re, signal, socket, subprocess, sys, threading, time, traceback
 
 sys.stdout.reconfigure(errors='backslashreplace')
 
@@ -42,7 +42,8 @@ class Checks:
         """Run TEST; if it raises an exception, that is the failed check
         WHAT (a check stopped), which says where the test was, after
         which check, and, when a read gave up, what it waited for and the
-        last bytes received."""
+        last bytes received.  The processes TEST started end with it."""
+        started = len(processes)
         try:
             test()
         except Exception as e:
@@ -63,6 +64,8 @@ class Checks:
             self.failures.append(name)
             print('FAIL  %s: %s' % (name, detail))
             sys.stdout.flush()
+        finally:
+            end_processes(started)
 
     def finish(self):
         """The summary line; exit status 1 if a check failed."""
@@ -90,6 +93,55 @@ def program_name(program):              # mit-scheme or mechanics
 def is_mechanics(program):
     return program_name(program).startswith('mechanics')
 
+# ---- The processes a test starts ----
+# Each ends with the test however the test ends: a Scheme left serving
+# holds its port, and its folder, until it is killed.  What
+# check.attempt ran is killed after it, the rest when the script exits
+# (on SIGTERM too).  A script killed outright runs no atexit: on Windows,
+# where cmake's TIMEOUT kills so, the script and all it starts are in a
+# job that the system ends with it.  ptytest's program ends with ptytest.
+
+processes = []                          # those started, perhaps not ended
+
+def popen(args, **options):
+    """subprocess.Popen, for a process that ends with the test."""
+    proc = subprocess.Popen(args, **options)
+    processes.append(proc)
+    return proc
+
+def end_processes(since=0):
+    """Kill those started (from the SINCE'th) that have not ended."""
+    for proc in processes[since:]:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(20)
+            except subprocess.TimeoutExpired:
+                pass
+    del processes[since:]
+
+def kill_on_close():
+    """Put this process, and so each it starts, in a job that the system
+    ends when its handle closes: when this process ends."""
+    import ctypes
+    from ctypes import wintypes as w
+    class Limits(ctypes.Structure):     # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [('times', ctypes.c_int64 * 2), ('flags', w.DWORD),
+                    ('working_set', ctypes.c_size_t * 2), ('processes', w.DWORD),
+                    ('affinity', ctypes.c_size_t), ('classes', w.DWORD * 2),
+                    ('io', ctypes.c_uint64 * 6), ('memory', ctypes.c_size_t * 4)]
+    kernel32 = ctypes.WinDLL('kernel32')
+    kernel32.CreateJobObjectW.restype = w.HANDLE
+    job = w.HANDLE(kernel32.CreateJobObjectW(None, None))
+    limits = Limits(flags=0x2000)       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    kernel32.AssignProcessToJobObject(job, w.HANDLE(-1))       # -1: this process
+
+atexit.register(end_processes)
+signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+if os.name == 'nt':
+    kill_on_close()
+
 # ---- Scheme's environment, and a Scheme that serves ----
 
 def environment(work):
@@ -108,8 +160,8 @@ def environment(work):
 def start_scheme(program, work, line):
     """PROGRAM on pipes, given LINE: the process, and a list that its
     output is added to, a byte at a time."""
-    proc = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, cwd=work, env=environment(work))
+    proc = popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                 stderr=subprocess.STDOUT, cwd=work, env=environment(work))
     console = []
     threading.Thread(target=lambda: console.extend(iter(lambda: proc.stdout.read(1), b'')),
                      daemon=True).start()
@@ -196,9 +248,9 @@ def in_console(ptytest, program, work, form, desktop, seconds):
     script = os.path.join(work, desktop + '.txt')
     with open(script, 'w') as f:
         f.write('wait ]=>\nsend %s\\r\nwait spinning\nsleep 300\nsend \\x03\n' % form)
-    pty = subprocess.Popen([ptytest, '-t', str(seconds), '-d', desktop, script, program],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=work,
-                           env=environment(work))
+    pty = popen([ptytest, '-t', str(seconds), '-d', desktop, script, program],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=work,
+                env=environment(work))
     threading.Thread(target=pty.communicate, daemon=True).start()
     return pty
 
