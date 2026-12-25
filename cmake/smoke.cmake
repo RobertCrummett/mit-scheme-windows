@@ -99,6 +99,10 @@ message_check(mit-scheme "--heap" - 1
 message_check(mechanics "--heap 100 --quiet" "(display (length (iota 1000)))\n" 0 "1000")
 message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
   "mit-scheme: out of memory; try a larger --heap\\.\n")
+# In a script, as an abort there: its line.
+file(WRITE "${WORK}/oom.scm" ";;; Too much for --heap 100:\n(define l (iota 1000000))\n")
+message_check(mit-scheme "--heap 100 oom.scm" - 1
+  "oom\\.scm:2: out of memory; try a larger --heap\\.\n")
 # Environment variables, by names in any case, as Windows has them: also
 # a name outside ASCII.
 set(ENV{ΑΒΓ_SMOKE} "καλή μέρα")

@@ -3674,7 +3674,9 @@ USA.
   (export (runtime error-handler)
 	  exit-if-batch-error)
   (export (runtime garbage-collector)
-	  out-of-memory-exit)
+	  out-of-memory-exit
+	  out-of-memory-message
+	  running-script?)
   (export (runtime rep)
 	  batch-abort-message
 	  did-you-mean

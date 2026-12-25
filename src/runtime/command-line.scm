@@ -242,11 +242,17 @@ USA.
 	 (report-error condition)
 	 (exit-quietly 14))))
 
-;;; Out of memory with no REPL to go back to (gc.scm).
+;;; Out of memory with no REPL to go back to (gc.scm): in a script, its
+;;; one line has this message, for an abort; in batch mode, one line and
+;;; exit.
+(define out-of-memory-message "out of memory; try a larger --heap.")
+
 (define (out-of-memory-exit)
-  (exit-with-message
-   (string-append (program-name) ": out of memory; try a larger --heap.")
-   'gc-out-of-space))
+  (exit-with-message (string-append (program-name) ": " out-of-memory-message)
+		     'gc-out-of-space))
+
+(define (running-script?)
+  (if (param:script-abort) #t #f))
 
 ;;; One line for an error: "FILE:LINE: message" while a source file loads,
 ;;; or else "mit-scheme: message".
