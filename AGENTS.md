@@ -3,11 +3,11 @@
 Build and test (Visual Studio: `build.cmd` finds it; or a developer prompt):
 
     .\build.cmd [msvc|mingw]          everything, into build\<toolchain>
-    .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (seconds)
-    .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 10 s)
+    .\build.cmd msvc smoke            both programs on tests\smoke, every error message, then repl (30 s)
+    .\build.cmd msvc repl             the line editor, typed at in a pseudoconsole (tests\repl, 20 s)
     .\build.cmd msvc editors          what SLIME (SWANK), SLY (slynk), xscheme.el, Conjure, Geiser and LSP clients get (tests\editors, Python 3, 1 min)
-    .\build.cmd msvc check            MIT's tests (1 min); TEST=runtime/test-string for one
-    .\build.cmd msvc bench            timings (1 min; its plot on a private desktop)
+    .\build.cmd msvc check            MIT's tests (1 min), then repl and editors; TEST=runtime/test-string for one
+    .\build.cmd msvc bench            timings (seconds; its plot on a private desktop)
     .\build.cmd msvc package          the zip
 
 Expected `check`: MSVC 94 of 96 files, MinGW 92 (see EXPECTED_FAILURES in
