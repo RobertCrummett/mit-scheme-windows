@@ -1519,7 +1519,7 @@
 	    (or (node-closed? node) (and (cdr arity) (> given (cdr arity))))
 	    (let ((message
 		   (string-append (operator-text (car (node-items node)))
-				  " takes " (arity-phrase arity) "; "
+				  " takes " (ide-arity-text arity) "; "
 				  (number->string given) " given")))
 	      (if (< given (car arity))
 		  (let ((operator (car (node-items node))))
@@ -1548,19 +1548,6 @@
     (if (or nl (> (string-length string) 40))
 	(string-append (string-head string (min 30 (or nl 30))) "...")
 	string)))
-
-(define (arity-phrase arity)
-  (let ((low (car arity))
-	(high (cdr arity)))
-    (define (arguments n)
-      (cond ((= n 0) "no arguments")
-	    ((= n 1) "1 argument")
-	    (else (string-append (number->string n) " arguments"))))
-    (cond ((not high) (string-append "at least " (arguments low)))
-	  ((= low high) (arguments low))
-	  ((= high (+ low 1))
-	   (string-append (number->string low) " or " (arguments high)))
-	  (else (string-append (number->string low) " to " (arguments high))))))
 
 (define (unbound-diagnostics check)
   (if (check-uncertain? check)
