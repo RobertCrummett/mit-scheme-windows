@@ -99,14 +99,19 @@ def is_mechanics(program):
 # check.attempt ran is killed after it, the rest when the script exits
 # (on SIGTERM too).  A script killed outright runs no atexit: on Windows,
 # where cmake's TIMEOUT kills so, the script and all it starts are in a
-# job that the system ends with it.  ptytest's program ends with ptytest.
+# job that the system ends with it; on Unix a watcher process, told each
+# process started, kills those left when its pipe from the script closes.
+# ptytest's program ends with ptytest.
 
 processes = []                          # those started, perhaps not ended
+watcher = None                          # Unix: the pipe to kill_with_script's watcher
 
 def popen(args, **options):
     """subprocess.Popen, for a process that ends with the test."""
     proc = subprocess.Popen(args, **options)
     processes.append(proc)
+    if watcher:
+        watcher.write('%d\n' % proc.pid)
     return proc
 
 def end_processes(since=0):
@@ -137,10 +142,45 @@ def kill_on_close():
     kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
     kernel32.AssignProcessToJobObject(job, w.HANDLE(-1))       # -1: this process
 
-atexit.register(end_processes)
+def kill_with_script():
+    """Fork a watcher, which is sent the pid of each process started and
+    kills those of this process group still running once its pipe from
+    this process closes without "done": when this process was killed
+    outright.  The pipe's other end is not inherited by what is started."""
+    read, write = os.pipe()
+    if os.fork() == 0:
+        os.close(write)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)    # the terminal's C-c is for the script
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        group, pids = os.getpgid(0), []
+        with os.fdopen(read) as f:
+            for line in f:
+                if line == 'done\n':
+                    os._exit(0)
+                pids.append(int(line))
+        for pid in pids:
+            try:
+                if os.getpgid(pid) == group:
+                    os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        os._exit(0)
+    os.close(read)
+    return os.fdopen(write, 'w', buffering=1)
+
+def at_exit():
+    end_processes()
+    if watcher:
+        watcher.write('done\n')
+
+atexit.register(at_exit)
 signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
 if os.name == 'nt':
     kill_on_close()
+else:
+    watcher = kill_with_script()
 
 # ---- Scheme's environment, and a Scheme that serves ----
 
