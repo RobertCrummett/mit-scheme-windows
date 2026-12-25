@@ -91,6 +91,15 @@ Things that are not obvious:
 - **Names from the microcode** are UTF-8 bytes: decode them with
   `string-from-primitive` (the library path once was not, and nothing
   worked from a folder named `é`). Test in such a folder.
+- **File names keep their case**: a pathname has the case it was typed
+  in, the working folder the case Windows lists it in (ntenv.c), and a
+  drive is a capital. Names compare as Windows compares them, without
+  regard to case by its own table, as `pathname=?` (and so `equal?` on
+  pathnames) does. Compare name strings with `file-name=?` and fold
+  them with `file-name-key` (pathname.scm; dos-pathname.scm, and
+  NT-FILE-NAME-UPCASE in prntfs.c for non-ASCII), not with `string=?`
+  or `string-ci=?`. Messages write a name with `write-file-name`, in
+  quotes with single backslashes.
 - **Built-in library** (src/microcode/ntembed.c): resource LIBRARY lists the
   files, resource k is the k-th; a path through the exe
   (`...\mit-scheme.exe\runtime\list.bci`) names one. NT_get_file_info,

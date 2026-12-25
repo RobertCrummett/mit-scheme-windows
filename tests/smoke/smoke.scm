@@ -51,13 +51,81 @@
 	      (not (source-location (eval (list 'lambda '(x) 'x)
 					  system-global-environment)))
 	      (not (source-location car)))))
-;; A folder's files, without "." and "..".
-(if (not (file-directory? "smoke-folder"))
+;; File names keep the case they are written in, with the drive in
+;; capitals, and compare as Windows compares them: without regard to
+;; case, by its own table (the dotless i is not I).
+(check "file names"
+       (and (string=? (->namestring "c:/Users/Me/MyFile.SCM")
+		      "C:\\Users\\Me\\MyFile.SCM")
+	    (pathname=? "C:/Users/Me/MyFile.SCM" "c:/users/me/myfile.scm")
+	    (equal? (->pathname "MyFile.SCM") (->pathname "myfile.scm"))
+	    (= (equal-hash (->pathname "MyFile.SCM"))
+	       (equal-hash (->pathname "myfile.scm")))
+	    (pathname=? "Caf\x00e9;.scm" "CAF\x00c9;.scm")
+	    (= (equal-hash (->pathname "Caf\x00e9;.scm"))
+	       (equal-hash (->pathname "CAF\x00c9;.scm")))
+	    (not (pathname=? "\x0131;.scm" "I.scm"))
+	    ;; Outside the working folder, a name keeps its drive.
+	    (let ((elsewhere
+		   (string-append (pathname-device (pwd))
+				  ":\\Elsewhere\\x.scm")))
+	      (string=? (enough-namestring elsewhere) elsewhere))))
+;; The working folder as Windows shows it: the drive in capitals, and
+;; each folder named as its parent lists it.
+(check "working folder"
+       (let ((device (pathname-device (pwd))))
+	 (and (char-upper-case? (string-ref device 0))
+	      (let loop ((parts (cdr (pathname-directory (pwd))))
+			 (parent '(absolute)))
+		(or (null? parts)
+		    (and (member (car parts)
+				 (map file-namestring
+				      (directory-read
+				       (make-pathname #f device parent #f #f #f)
+				       #f)))
+			 (loop (cdr parts)
+			       (append parent (list (car parts))))))))))
+;; A folder's files, without "." and "..", as named, in order without
+;; regard to case; a pattern matches without regard to case.  (The
+;; folder is emptied first: mechanics runs this after mit-scheme.)
+(if (file-directory? "smoke-folder")
+    (for-each delete-file (directory-read "smoke-folder/"))
     (make-directory "smoke-folder"))
 (call-with-output-file "smoke-folder/one.scm" (lambda (port) port))
+(call-with-output-file "smoke-folder/Loud.SCM"
+  (lambda (port)
+    (write '(define loud 'loud) port)))
 (check "directory listing"
-       (equal? (map file-namestring (directory-read "smoke-folder/"))
-	       '("one.scm")))
+       (and (equal? (map file-namestring (directory-read "smoke-folder/"))
+		    '("Loud.SCM" "one.scm"))
+	    (equal? (map file-namestring (directory-read "smoke-folder/*.scm"))
+		    '("Loud.SCM" "one.scm"))))
+;; SCM is a source file's type, as scm is: loaded as one, and sf names
+;; what it writes from it.
+(load "smoke-folder/LOUD.SCM")
+(sf "smoke-folder/Loud.SCM")
+(check "file types in capitals"
+       (and (eq? loud 'loud)
+	    (member "Loud.bin"
+		    (map file-namestring (directory-read "smoke-folder/")))))
+;; cf writes beside the source, in its case, and load and pp find what
+;; it wrote by another case.
+(call-with-output-file "smoke-folder/CaseCube.scm"
+  (lambda (port)
+    (write '(declare (usual-integrations)) port)
+    (write '(define (case-cube x) (* x x x)) port)))
+(cf "smoke-folder/CaseCube")
+(load "smoke-folder/casecube")
+(check "compiled, in its case"
+       (and (equal? (map file-namestring
+			 (directory-read "smoke-folder/CaseCube.*"))
+		    '("CaseCube.bci" "CaseCube.bin"
+		      "CaseCube.com" "CaseCube.scm"))
+	    (compiled-procedure? case-cube)
+	    ;; From the .bci.
+	    (string-prefix? "(named-lambda (case-cube x)\n"
+			    (call-with-output-string
+			      (lambda (port) (pp case-cube port))))))
 ;; A short sleep is as long as asked, not until the next 50 ms poll.  The
 ;; median of five: the first may start just before a poll, and a busy
 ;; machine may wake a thread late.

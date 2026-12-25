@@ -26,8 +26,9 @@ cmake_minimum_required(VERSION 3.21)
 
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
+# The files that scripts load, and a folder named in capitals (case.txt).
 file(GLOB loaded "${SOURCE}/*.scm")
-file(COPY ${loaded} DESTINATION "${WORK}")
+file(COPY ${loaded} "${SOURCE}/CaseTest" DESTINATION "${WORK}")
 set(ENV{APPDATA} "${WORK}")
 set(ENV{SICM_NO_X} 1)
 # Temporary files here, not in %TEMP%: another build's tests may run at once.

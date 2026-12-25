@@ -202,6 +202,25 @@ if(NOT results STREQUAL "141;0" OR NOT output MATCHES "^0\r?\n$" OR NOT errors S
   message(FATAL_ERROR "mit-scheme forever.scm | head -1: exits ${results} (wanted 141;0), output\n${output}\nerrors\n${errors}")
 endif()
 math(EXPR checked "${checked} + 1")
+# File names as Windows shows them, with single backslashes: as typed
+# from the working folder, and whole (with the drive) outside it.
+file(MAKE_DIRECTORY "${WORK}/CaseTest")
+file(WRITE "${WORK}/CaseTest/MyFile.scm" "(define (f x)\n  (car x))\n(f 5)\n")
+# Its whole name, with the drive in capitals, as a regular expression.
+file(TO_NATIVE_PATH "${WORK}/CaseTest/MyFile.scm" case-file)
+string(SUBSTRING "${case-file}" 0 1 drive)
+string(SUBSTRING "${case-file}" 1 -1 rest)
+string(TOUPPER "${drive}" drive)
+set(case-file "${drive}${rest}")
+string(REGEX REPLACE "([][+.*()^$?|\\])" "\\\\\\1" case-regex "${case-file}")
+set(car-5 "The object 5, passed as the first argument to car, is not the correct type\\.")
+message_check(mit-scheme "--no-init-file" "(load \"casetest/myfile\")\n" 14
+  ".*\n;Loading \"casetest\\\\myfile\\.scm\"\\.\\.\\.\n;${car-5}\n;at casetest\\\\myfile\\.scm:2\n.*")
+message_check(mit-scheme "--no-init-file"
+  "(cd \"Sub Dir\")\n(load \"${WORK}/CaseTest/MyFile.scm\")\n" 14
+  ".*\n;Loading \"${case-regex}\"\\.\\.\\.\n;${car-5}\n;at ${case-regex}:2\n.*")
+message_check(mit-scheme "--no-init-file" "(open-input-file \"CaseTest/NoSuch.scm\")\n" 14
+  ".*\n;Unable to open file \"[A-Z]:(\\\\[^\\\\\"\n]+)+\\\\CaseTest\\\\NoSuch\\.scm\" because: [^\n]*\n.*")
 # What the line editor colours names as
 message_check(mit-scheme "names.scm plain" - 0 "names ok")
 message_check(mechanics "names.scm mechanics" - 0 "names ok")
