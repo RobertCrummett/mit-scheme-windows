@@ -162,6 +162,9 @@ def swank(program, work, mech):
     xrefs = ok_value(ret)
     check(name + ' swank: who calls (xref :calls)',
           isinstance(xrefs, list) and any(x[0] == '(define quad)' for x in xrefs), ret)
+    check(name + ' swank: who calls, once for a line with two calls',
+          isinstance(xrefs, list) and len([x for x in xrefs if x[0] == '(define quad)']) == 1,
+          ret)
 
     # A read at the REPL asks Emacs for a line.
     rid = s.start('(swank-repl:listener-eval "(string-append (read-line) \\"!\\")")', ':repl-thread')
