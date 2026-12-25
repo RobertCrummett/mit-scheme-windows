@@ -354,7 +354,7 @@ Your own files
 Files may be saved as UTF-8, with or without a byte-order mark.
 
 A file named scheme.ini in your home folder (C:\Users\<you>, or %HOME%
-if that is set) is loaded when Scheme starts.
+if that is set) is loaded when the REPL starts.
 
 
 Scripts and the command line
