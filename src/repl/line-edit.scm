@@ -1578,14 +1578,16 @@
 	    (insert! "  ")
 	    ;; A prefix in capitals completes in lower case, where the
 	    ;; reader folds case (ide-completions).
-	    (complete-from! prefix (ide-completions prefix)
+	    (complete-from! prefix (ide-completions prefix) string=?
 			    (lambda (name)
 			      (delete-range! start pt)
 			      (insert! name))))))
 
     ;; In a string: a file name, in the directory typed so far (or the
     ;; working directory).  FROM is where its last part starts in BUF, after
-    ;; the last / or \\ (an escaped backslash).
+    ;; the last / or \\ (an escaped backslash).  The name, and the
+    ;; directory's folders, get the case they are listed in: "casetest/my"
+    ;; is "CaseTest/MyFile.scm".
     (define (complete-file-name!)
       (let* ((open (let loop ((i (- pt 1)))
 		     (if (and (char=? (string-ref buf i) #\")
@@ -1601,20 +1603,26 @@
 				(loop (+ i 2) (+ i 2))
 				(loop (+ i 2) from)))
 			   (else (loop (+ i 1) from)))))
+	     (dir (string-unescape (substring buf (+ open 1) from)))
 	     (prefix (string-unescape (substring buf from pt))))
 	(complete-from! prefix
-			(file-name-completions
-			 (string-unescape (substring buf (+ open 1) from))
-			 prefix)
+			(file-name-completions dir prefix)
+			file-name=?
 			(lambda (name)
-			  (delete-range! from pt)
+			  (let ((listed (listed-directory dir)))
+			    (if (string=? listed dir)
+				(delete-range! from pt)
+				(begin
+				  (delete-range! (+ open 1) pt)
+				  (insert! (string-escape listed)))))
 			  (insert! (string-escape name))))))
 
-    ;; NAMES all start with PREFIX: PUT! puts their common start in its
-    ;; place; if that adds nothing, a second Tab lists them.
-    (define (complete-from! prefix names put!)
+    ;; NAMES all start with PREFIX, as SAME? compares them: PUT! puts
+    ;; their common start in its place, as the first has it; if that adds
+    ;; nothing, a second Tab lists them.
+    (define (complete-from! prefix names same? put!)
       (if (pair? names)
-	  (let ((common (common-prefix names)))
+	  (let ((common (common-prefix names same?)))
 	    (cond ((or (null? (cdr names))
 		       (> (string-length common) (string-length prefix)))
 		   (put! common))
@@ -1866,25 +1874,52 @@
 ;;;; Completion candidates
 
 ;; The names in directory DIR (as typed: relative to the working
-;; directory) that start with PREFIX, ignoring case on Windows; a
-;; directory's name ends in "/".
+;; directory) that start with PREFIX, as the system matches names
+;; (file-name=?: without regard to case on Windows), in directory-read's
+;; order; a directory's name ends in "/".
 (define (file-name-completions dir prefix)
-  (let ((match? (if (eq? microcode-id/operating-system 'nt)
-		    string-prefix-ci?
-		    string-prefix?)))
+  (let ((n (string-length prefix)))
     (or (quietly
 	 (lambda ()
-	   (sort (filter-map
-		  (lambda (pathname)
-		    (let ((name (file-namestring pathname)))
-		      (and (match? prefix name)
-			   (if (file-directory? pathname)
-			       (string-append name "/")
-			       name))))
-		  (directory-read (merge-pathnames dir (working-directory-pathname))
-				  #f))
-		 string<?)))
+	   (filter-map
+	    (lambda (pathname)
+	      (let ((name (file-namestring pathname)))
+		(and (>= (string-length name) n)
+		     (file-name=? prefix (string-head name n))
+		     (if (file-directory? pathname)
+			 (string-append name "/")
+			 name))))
+	    (directory-read
+	     (merge-pathnames dir (working-directory-pathname))))))
 	'())))
+
+;; DIR, a directory as typed, with each folder named as its parent lists
+;; it: "casetest/" is "CaseTest/" on Windows, which matches names without
+;; regard to case.  The slashes, ".", ".." and a drive stay as typed.
+(define (listed-directory dir)
+  (let loop ((start 0) (i 0) (done ""))
+    (cond ((= i (string-length dir))
+	   (string-append done (substring dir start i)))
+	  ((memv (string-ref dir i) '(#\/ #\\))
+	   (loop (+ i 1)
+		 (+ i 1)
+		 (string-append done
+				(listed-name done (substring dir start i))
+				(string (string-ref dir i)))))
+	  (else
+	   (loop start (+ i 1) done)))))
+
+(define (listed-name folder name)	;as FOLDER lists NAME, or as it is
+  (or (and (not (member name '("" "." "..")))
+	   (not (string-suffix? ":" name))
+	   (quietly
+	    (lambda ()
+	      (find (lambda (listed) (file-name=? listed name))
+		    (map file-namestring
+			 (directory-read
+			  (merge-pathnames folder (working-directory-pathname))
+			  #f))))))
+      name))
 
 ;; The text of a string literal's contents, and back.
 (define (string-unescape text)
@@ -1907,15 +1942,19 @@
 			 (write-char c out))
 		       text))))
 
-(define (common-prefix strings)
-  (fold-left (lambda (a b)
-	       (let ((n (min (string-length a) (string-length b))))
-		 (let loop ((i 0))
-		   (if (and (< i n) (char=? (string-ref a i) (string-ref b i)))
-		       (loop (+ i 1))
-		       (string-head a i)))))
-	     (car strings)
-	     (cdr strings)))
+;; The longest start that STRINGS share, as SAME? compares strings, as
+;; the first has it.
+(define (common-prefix strings same?)
+  (let ((first (car strings)))
+    (string-head
+     first
+     (fold-left (lambda (n string)
+		  (let loop ((i (min n (string-length string))))
+		    (if (same? (string-head first i) (string-head string i))
+			i
+			(loop (- i 1)))))
+		(string-length first)
+		(cdr strings)))))
 
 ;;;; History file
 
