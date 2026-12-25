@@ -10,35 +10,13 @@
     (load "load")))
 (load "windows" user-generic-environment)
 
-;;; scmutils-sources.fasl, for (source 'name): ((file-name . text) ...)
-;;; for scmutils' source files, sorted by name.
+;;; scmutils-sources.fasl, in which ide.scm finds scmutils' definitions
+;;; (for M-., the editors and (source 'name)): ((file-name . text) ...) for
+;;; scmutils' source files, as all-band.scm makes runtime-sources.fasl.
 (define scmutils-sources
-  (let ((root (pwd)))
-    (define (scheme-files dir)
-      (sort (append-map
-	     (lambda (pathname)
-	       (cond ((member (file-namestring pathname) '("." "..")) '())
-		     ((equal? (pathname-type pathname) "scm")
-		      (list (->namestring pathname)))
-		     ((file-directory? pathname)
-		      (scheme-files (pathname-as-directory pathname)))
-		     (else '())))
-	     (directory-read dir #f))
-	    string<?))
-    (define (file-text pathname)
-      (let ((bytes (call-with-port (open-binary-input-file pathname)
-		     (lambda (port) (read-bytevector (file-length pathname) port)))))
-	(cond ((not (bytevector? bytes)) "")
-	      ;; Two files of scmutils' server are in Latin-1.
-	      ((call-with-current-continuation
-		(lambda (k)
-		  (bind-condition-handler (list condition-type:error)
-		      (lambda (condition) condition (k #f))
-		    (lambda () (utf8->string bytes))))))
-	      (else (iso8859-1->string bytes)))))
-    (map (lambda (pathname)
-	   (cons (enough-namestring pathname root) (file-text pathname)))
-	 (scheme-files root))))
+  ((access ide-source-files
+	   (access ide-environment (->environment '(runtime emacs-interface))))
+   (pwd)))
 (fasdump scmutils-sources "../scmutils-sources.fasl")
 
 ;;; The line editor colours procedures: it learns from the sources which of

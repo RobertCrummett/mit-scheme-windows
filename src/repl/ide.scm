@@ -634,16 +634,24 @@
 	(make-directories (directory-pathname file))
 	(make-directory file))))
 
-;;; The runtime-sources.fasl of src/bands/all-band.scm: ((file . text)
-;;; ...) for the .scm files in DIRECTORY, sorted by name.
+;;; The runtime-sources.fasl of src/bands/all-band.scm, and the
+;;; scmutils-sources.fasl of mechanics-band.scm: ((file . text) ...) for
+;;; the .scm files in DIRECTORY and its subfolders, each named from
+;;; DIRECTORY, sorted by name.
 (define (ide-source-files directory)
-  (let ((directory (pathname-as-directory (merge-pathnames directory))))
-    (sort (filter-map (lambda (pathname)
-			(and (equal? (pathname-type pathname) "scm")
-			     (file-regular? pathname)
-			     (cons (enough-namestring pathname directory)
-				   (file-text pathname))))
-		      (directory-read directory #f))
+  (let ((root (pathname-as-directory (merge-pathnames directory))))
+    (define (scheme-files directory)
+      (append-map (lambda (pathname)
+		    (cond ((member (file-namestring pathname) '("." "..")) '())
+			  ((equal? (pathname-type pathname) "scm")
+			   (if (file-regular? pathname) (list pathname) '()))
+			  ((file-directory? pathname)
+			   (scheme-files (pathname-as-directory pathname)))
+			  (else '())))
+		  (directory-read directory #f)))
+    (sort (map (lambda (pathname)
+		 (cons (enough-namestring pathname root) (file-text pathname)))
+	       (scheme-files root))
 	  (lambda (a b) (string<? (car a) (car b))))))
 
 ;;;; Definitions
