@@ -797,12 +797,17 @@
     (import . sets)
     (include . files)))
 
-;;; (name . parameters) from what is known of PROCEDURE's code.
+;;; (name . parameters) from what is known of PROCEDURE's code.  An
+;;; entity's procedure (map's, for one) gets the entity itself first.
 (define (procedure-header name procedure)
   (safely (lambda ()
 	    (let ((lambda (procedure-lambda procedure)))
 	      (and lambda
-		   (cons name (unsyntax-lambda-list lambda)))))
+		   (let ((parameters (unsyntax-lambda-list lambda)))
+		     (cons name
+			   (if (and (entity? procedure) (pair? parameters))
+			       (cdr parameters)
+			       parameters))))))
 	  #f))
 
 ;;; The header in a definition: (define (f a b) ...) or (define f (lambda

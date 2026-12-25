@@ -191,6 +191,9 @@ def swank(program, work, mech):
           '(string-pad-left string n' in str(ok_value(ret)), ret)
     ret, ev = s.rex('(swank:operator-arglist "sq" nil)')
     check(name + ' swank: operator-arglist', ok_value(ret) == '(sq x)', ret)
+    ret, ev = s.rex('(swank:operator-arglist "map" nil)')
+    check(name + " swank: operator-arglist of an entity, without the entity",
+          ok_value(ret) == '(map procedure first . rest)', ret)
     ret, ev = s.rex('(swank:describe-symbol "string-pad-left")')
     check(name + ' swank: describe-symbol, with where it is defined',
           'defined in' in str(ok_value(ret)) and 'string.scm' in str(ok_value(ret)), ret)
