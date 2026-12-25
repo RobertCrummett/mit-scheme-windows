@@ -211,8 +211,11 @@ Running things without disturbing the machine's user:
 - REPL tests: each tests\repl\*.txt is a ptytest script whose comments
   say what the screen must show (cmake/repl.cmake explains them; `-s`
   makes ptytest write the screen, colours as `{90}`; `#trace=` checks
-  the editor's trace instead). Before each key, wait for what the one
-  before shows (`wait TEXT`, or `line TEXT` for the cursor's line; both
+  the editor's trace instead, `#pty=` what ConPTY sent back, which
+  `ptytest -l` logs; `-p` runs another ConPTY, such as WezTerm's
+  conpty.dll beside its OpenConsole.exe or a copy of Windows Terminal's).
+  Before each key, wait for what the one before shows (`wait TEXT`, or
+  `line TEXT` for the cursor's line, `line \n\n` for an empty one; both
   read the screen, not ConPTY's output, which may skip a space), never
   a fixed time: Ctrl-J typed alone is a new line, in a burst it is
   Enter, and ^G and ^U are taken at once. ConPTY may send a space in any

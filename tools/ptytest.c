@@ -2,14 +2,21 @@
    Windows Terminal and WezTerm do), with no window, type into it from
    a script, and write everything it displays to standard output.
 
-     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS] [-s]
-             SCRIPT COMMAND...
+     ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS]
+             [-p DLL] [-l LOG] [-s] SCRIPT COMMAND...
 
    -d runs the program on a desktop of that name (made if need be), not
    the user's, so that any window it opens stays out of sight.
 
    -a takes the megabyte at ADDRESS (hexadecimal) in the program's
    process before the program starts, so that it cannot have it.
+
+   -p takes the pseudoconsole from DLL, the conpty.dll of an OpenConsole
+   (WezTerm has one beside its OpenConsole.exe), not from Windows.
+
+   -l writes to LOG a line for each send and for each piece of output
+   that comes: "send T TEXT" (TEXT as the script has it) or "out T
+   BYTES", T in microseconds since the start.
 
    -s writes, instead, the text the program left on the screen at the
    end, as a terminal would show it: the lines scrolled off the top,
@@ -26,7 +33,8 @@
                    TEXT (as -s would write it, without colours), written
                    since what the last wait found
      line TEXT     wait until the line the cursor is on, as -s would write
-                   it (a newline at its end), has TEXT
+                   it (with a newline at its start and its end), has TEXT:
+                   "line \n\n" waits for the cursor on an empty line
      sleep MS      pause
      resize C R    resize the pseudoconsole (-s then shows the screen as a
                    terminal that keeps the cursor on it: rows that go off
@@ -65,16 +73,35 @@ static size_t output_length;
 static size_t output_size;
 static size_t wait_from;	/* see screen_find */
 static int screen_only;		/* -s */
+static FILE * log_file;		/* -l */
+static LARGE_INTEGER log_start, log_frequency;
+
+/* A line of the log: WHAT, the microseconds since the start, TEXT.  */
+static void
+log_event (const char * what, const char * text)
+{
+  LARGE_INTEGER now;
+  if (log_file == 0)
+    return;
+  QueryPerformanceCounter (&now);
+  fprintf (log_file, "%s %lld %s\n", what,
+	   (((now . QuadPart) - (log_start . QuadPart)) * 1000000
+	    / (log_frequency . QuadPart)),
+	   text);
+}
 
 static DWORD WINAPI
 reader (LPVOID arg)
 {
   char buffer [4096];
+  char count [16];
   DWORD n;
   (void) arg;
   while (ReadFile (out_read, buffer, (sizeof buffer), (&n), 0) && (n > 0))
     {
       EnterCriticalSection (&lock);
+      snprintf (count, (sizeof count), "%lu", ((unsigned long) n));
+      log_event ("out", count);
       if ((output_length + n + 1) > output_size)
 	{
 	  output_size = ((output_length + n + 1) * 2);
@@ -881,6 +908,7 @@ wait_line (const char * text, DWORD deadline, HANDLE process)
       EnterCriticalSection (&lock);
       parse_screen ();
       out_length = 0;
+      append ((&out), (&out_length), (&out_size), "\n", 1);
       render_line ((s_cells + (s_cursor_row * s_cols)), (&out), (&out_length),
 		   (&out_size));
       LeaveCriticalSection (&lock);
@@ -905,6 +933,8 @@ main (int argc, char ** argv)
   const char * desktop_name = 0;
   char desktop_path [256];
   void * taken = 0;
+  const char * conpty_name = 0;
+  const char * log_name = 0;
   int i = 1;
   while ((i < argc) && ((argv [i] [0]) == '-') && ((i + 1) < argc))
     {
@@ -920,13 +950,56 @@ main (int argc, char ** argv)
       else if (strcmp ((argv [i]), "-d") == 0) desktop_name = (argv [i + 1]);
       else if (strcmp ((argv [i]), "-a") == 0)
 	taken = ((void *) ((ULONG_PTR) (strtoull ((argv [i + 1]), 0, 16))));
+      else if (strcmp ((argv [i]), "-p") == 0) conpty_name = (argv [i + 1]);
+      else if (strcmp ((argv [i]), "-l") == 0) log_name = (argv [i + 1]);
       else break;
       i += 2;
     }
   if ((argc - i) < 2)
     {
-      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS] [-s] SCRIPT COMMAND...\n");
+      fprintf (stderr, "usage: ptytest [-c COLS] [-r ROWS] [-t SECONDS] [-d DESKTOP] [-a ADDRESS] [-p DLL] [-l LOG] [-s] SCRIPT COMMAND...\n");
       return (2);
+    }
+  /* The pseudoconsole's procedures: Windows' own, or those of -p.  */
+  HRESULT (WINAPI * create_console) (COORD, HANDLE, HANDLE, DWORD, HPCON *)
+    = CreatePseudoConsole;
+  HRESULT (WINAPI * resize_console) (HPCON, COORD) = ResizePseudoConsole;
+  void (WINAPI * close_console) (HPCON) = ClosePseudoConsole;
+  if (conpty_name != 0)
+    {
+      HMODULE conpty = (LoadLibraryA (conpty_name));
+      if (conpty == 0)
+	{
+	  fprintf (stderr, "ptytest: cannot load %s (error %lu)\n", conpty_name,
+		   GetLastError ());
+	  return (2);
+	}
+      /* Through void (*) (void), which any function type may be cast to.  */
+      create_console
+	= ((HRESULT (WINAPI *) (COORD, HANDLE, HANDLE, DWORD, HPCON *))
+	   ((void (*) (void)) (GetProcAddress (conpty, "CreatePseudoConsole"))));
+      resize_console
+	= ((HRESULT (WINAPI *) (HPCON, COORD))
+	   ((void (*) (void)) (GetProcAddress (conpty, "ResizePseudoConsole"))));
+      close_console
+	= ((void (WINAPI *) (HPCON))
+	   ((void (*) (void)) (GetProcAddress (conpty, "ClosePseudoConsole"))));
+      if ((create_console == 0) || (resize_console == 0) || (close_console == 0))
+	{
+	  fprintf (stderr, "ptytest: %s has no pseudoconsole\n", conpty_name);
+	  return (2);
+	}
+    }
+  if (log_name != 0)
+    {
+      log_file = (fopen (log_name, "w"));
+      if (log_file == 0)
+	{
+	  perror (log_name);
+	  return (2);
+	}
+      QueryPerformanceFrequency (&log_frequency);
+      QueryPerformanceCounter (&log_start);
     }
   const char * script_name = (argv [i++]);
   /* The command line: the rest of our own, as typed.  */
@@ -966,7 +1039,7 @@ main (int argc, char ** argv)
     }
   COORD size = { cols, rows };
   HPCON console;
-  HRESULT hr = (CreatePseudoConsole (size, in_read, out_write, 0, (&console)));
+  HRESULT hr = (create_console (size, in_read, out_write, 0, (&console)));
   if (FAILED (hr))
     {
       fprintf (stderr, "ptytest: CreatePseudoConsole failed: 0x%08lx\n",
@@ -1048,6 +1121,9 @@ main (int argc, char ** argv)
 	{
 	  size_t m = (unescape ((line + 5), text));
 	  DWORD written;
+	  EnterCriticalSection (&lock);
+	  log_event ("send", (line + 5));
+	  LeaveCriticalSection (&lock);
 	  WriteFile (in_write, text, ((DWORD) m), (&written), 0);
 	}
       else if (strncmp (line, "wait ", 5) == 0)
@@ -1100,7 +1176,7 @@ main (int argc, char ** argv)
 		  n_resizes += 1;
 		}
 	      LeaveCriticalSection (&lock);
-	      ResizePseudoConsole (console, s);
+	      resize_console (console, s);
 	    }
 	}
       else if (strncmp (line, "capture ", 8) == 0)
@@ -1153,7 +1229,7 @@ main (int argc, char ** argv)
   if (timed_out)
     TerminateProcess ((pi . hProcess), 124);
   /* Closing the pseudoconsole ends the output pipe.  */
-  ClosePseudoConsole (console);
+  close_console (console);
   WaitForSingleObject (reader_thread, 5000);
   if (screen_only)
     write_screen ();

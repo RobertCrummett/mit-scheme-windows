@@ -17,6 +17,9 @@
 #   #! REGEX             ... does not match REGEX
 #   #trace= REGEX        the editor's trace (MITSCHEME_REPL_TRACE) matches
 #   #trace! REGEX        ... does not match REGEX
+#   #pty= REGEX          ptytest's log (-l) of what was sent and of each
+#                        piece the pseudoconsole sent back matches REGEX
+#   #pty! REGEX          ... does not match REGEX
 # In a REGEX, \n is a line break; the screen starts with one.
 
 cmake_minimum_required(VERSION 3.21)
@@ -80,7 +83,7 @@ foreach(script IN LISTS scripts)
       set(take -a "${CMAKE_MATCH_1}")
     elseif(line MATCHES "^#settings (.*)$")
       string(APPEND settings "${CMAKE_MATCH_1}\n")
-    elseif(line MATCHES "^#([>=!]|trace[=!])")
+    elseif(line MATCHES "^#([>=!]|trace[=!]|pty[=!])")
       string(APPEND checks "${line}\n")
     endif()
   endwhile()
@@ -88,13 +91,17 @@ foreach(script IN LISTS scripts)
   if(checks MATCHES "#trace")
     set(ENV{MITSCHEME_REPL_TRACE} "${WORK}/${name}.trace")
   endif()
+  set(log "")
+  if(checks MATCHES "#pty")
+    set(log -l "${WORK}/${name}.pty")
+  endif()
   file(WRITE "${WORK}/${name}-settings.scm" "${settings}")
   set(ENV{MITSCHEME_REPL_SETTINGS} "${WORK}/${name}-settings.scm")
   set(ENV{MITSCHEME_REPL_HISTORY} "${WORK}/${name}-history")
 
   execute_process(
     COMMAND "${PTYTEST}" -s -c 100 -r ${rows} -t 30 -d mitscheme-repl-test
-      ${take} "${script}" "${BIN}/${program}.exe"
+      ${take} ${log} "${script}" "${BIN}/${program}.exe"
     WORKING_DIRECTORY "${WORK}"
     OUTPUT_VARIABLE screen ERROR_VARIABLE errors ENCODING UTF-8
     RESULT_VARIABLE result)
@@ -103,6 +110,11 @@ foreach(script IN LISTS scripts)
   if(EXISTS "${WORK}/${name}.trace")
     file(READ "${WORK}/${name}.trace" trace)
     string(REPLACE "\r\n" "\n" trace "\n${trace}")
+  endif()
+  set(pty "")
+  if(NOT log STREQUAL "")
+    file(READ "${WORK}/${name}.pty" pty)
+    set(pty "\n${pty}")
   endif()
   while(NOT envs STREQUAL "")
     pop_line(envs env)
@@ -164,19 +176,26 @@ foreach(script IN LISTS scripts)
       elseif(kind STREQUAL "!" AND matched)
         string(APPEND failed "  the screen matches: ${written}\n")
       endif()
-    elseif(check MATCHES "^#trace([=!]) (.*)$")
-      set(kind "${CMAKE_MATCH_1}")
-      set(written "${CMAKE_MATCH_2}")
+    elseif(check MATCHES "^#(trace|pty)([=!]) (.*)$")
+      set(kind "${CMAKE_MATCH_2}")
+      set(written "${CMAKE_MATCH_3}")
+      if(CMAKE_MATCH_1 STREQUAL "trace")
+        set(logged "${trace}")
+        set(what "the trace")
+      else()
+        set(logged "${pty}")
+        set(what "the pseudoconsole's log")
+      endif()
       string(REPLACE "\\n" "\n" regex "${written}")
-      if(trace MATCHES "${regex}")
+      if(logged MATCHES "${regex}")
         set(matched 1)
       else()
         set(matched 0)
       endif()
       if(kind STREQUAL "=" AND NOT matched)
-        string(APPEND failed "  the trace does not match: ${written}\n")
+        string(APPEND failed "  ${what} does not match: ${written}\n")
       elseif(kind STREQUAL "!" AND matched)
-        string(APPEND failed "  the trace matches: ${written}\n")
+        string(APPEND failed "  ${what} matches: ${written}\n")
       endif()
     endif()
   endwhile()
