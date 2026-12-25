@@ -40,7 +40,7 @@ USA.
 ;;; converted to use the automatic framework.
 
 (define known-tests
-  `(
+  '(
     "compiler/test-closure"
     ("compiler/test-fasdump" (compiler portable-fasdump))
     "compiler/test-fgopt-conect"
