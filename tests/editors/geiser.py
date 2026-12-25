@@ -22,7 +22,7 @@ import os, queue, re, shutil, subprocess, sys, threading, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from editors import parse, Sym, environment
+from common import parse, Sym, environment
 
 sys.stdout.reconfigure(errors='backslashreplace')
 TIMEOUT = 60

@@ -19,7 +19,7 @@ import os, socket, subprocess, sys, threading, time
 
 sys.dont_write_bytecode = True        # no __pycache__ in the sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from editors import Sym, parse, elisp, plist, head
+from common import Sym, parse, elisp, plist, head
 
 sys.stdout.reconfigure(errors='backslashreplace')
 TIMEOUT = 30

@@ -52,6 +52,10 @@ Things that are not obvious:
   200 ms timer while code runs, for output and C-c C-c;
   tests/editors/sly.py is a SLY stand-in. slynk.scm is the same in the
   macOS port; sly.py is, but for its end (Ctrl-C at the console).
+  tests/editors/common.py is what the editors' tests share: the checks'
+  count, Scheme's environment (its folders in the test's own), a Scheme
+  serving on a port it writes in a file, and Emacs's reader and its
+  SWANK and slynk connections. It is the same in the macOS port.
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix
