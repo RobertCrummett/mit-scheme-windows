@@ -219,10 +219,13 @@ Running things without disturbing the machine's user:
   processes inherit it); in a POSIX shell `nice`.
 - No windows: plots open real windows. Run anything that draws on a
   desktop of its own: `build\<tc>\ptytest.exe -d NAME SCRIPT PROGRAM ARGS`
-  (target `ptytest`; its first comment explains SCRIPT, and `capture`
-  saves a window's picture). `smoke` and `check` open no windows:
-  with MITSCHEME_GRAPHICS_HIDDEN set, graphics keeps the pictures but
-  makes no windows, and tests\smoke\graphics.scm checks their pixels.
+  (target `ptytest`; its first comment explains SCRIPT: `capture` saves
+  a window's picture, and `dpi N` tells the window it is on a monitor
+  of N dpi). `smoke` and `check` open no windows on the desktop: with
+  MITSCHEME_GRAPHICS_HIDDEN set, graphics keeps the pictures but makes
+  no windows, and tests\smoke\graphics.scm checks their pixels; the
+  REPL tests that need a window, as tests\repl\dpi.txt, make it on
+  ptytest's desktop.
 - REPL tests: each tests\repl\*.txt is a ptytest script whose comments
   say what the screen must show (cmake/repl.cmake explains them; `-s`
   makes ptytest write the screen, colours as `{90}`; `#trace=` checks

@@ -35,6 +35,15 @@ USA.
    keyboard focus from the console, and closing one only hides it (the
    next clear shows it again).
 
+   Device coordinates are pixels at 96 per inch, whatever the screen:
+   a 400 x 400 picture is 400 x 400 to Scheme.  Its bitmap has the
+   resolution (dpi) of the sharpest monitor when the window opens, so
+   on a display scaled to 150% it is 600 x 600, and the window thread
+   is per-monitor DPI aware, so Windows does not stretch it.  A window
+   moved to a sharper monitor has its picture made again at that
+   resolution, each old pixel a block of new ones; on a less sharp
+   monitor, the window shows the picture averaged down.
+
    With MITSCHEME_GRAPHICS_HIDDEN set, windows are never made: only
    their pictures, which can be drawn in, saved and pressed on, for
    tests.
@@ -86,8 +95,14 @@ struct graphics_window
   HDC dc;			/* memory DC with the bitmap selected */
   HBITMAP bitmap;
   HBITMAP initial_bitmap;
-  int width;
+  int width;			/* the picture, in device coordinates */
   int height;
+  int dpi;			/* the bitmap's resolution: 96 is 100% */
+  int bitmap_width;		/* the bitmap, in its pixels */
+  int bitmap_height;
+  /* The clip rectangle, in device coordinates, if clipped.  */
+  int clipped;
+  RECT clip;
   COLORREF foreground;
   COLORREF background;
   int line_style;
@@ -115,6 +130,24 @@ static int hidden_mode = 0;	/* MITSCHEME_GRAPHICS_HIDDEN */
 static HANDLE window_thread = 0;
 static HWND control_window = 0;	/* the window thread's own, invisible */
 static int refreshing = 0;	/* its timer is on (the window thread's) */
+
+/* Windows 10's functions for resolutions (1607; per-monitor awareness
+   version 2, 1703), looked up when graphics starts.  Without them,
+   windows are DPI-unaware: Windows stretches them on a scaled display,
+   and their pictures are at 96 dpi.  */
+typedef DPI_AWARENESS_CONTEXT (WINAPI * set_dpi_context_t)
+     (DPI_AWARENESS_CONTEXT);
+typedef UINT (WINAPI * get_dpi_for_window_t) (HWND);
+typedef UINT (WINAPI * get_dpi_for_system_t) (void);
+typedef BOOL (WINAPI * adjust_rect_for_dpi_t)
+     (LPRECT, DWORD, BOOL, DWORD, UINT);
+typedef HRESULT (WINAPI * get_dpi_for_monitor_t)
+     (HMONITOR, int, UINT *, UINT *);
+static set_dpi_context_t set_thread_dpi_awareness_context;
+static get_dpi_for_window_t get_dpi_for_window;
+static get_dpi_for_system_t get_dpi_for_system;
+static adjust_rect_for_dpi_t adjust_window_rect_for_dpi;
+static get_dpi_for_monitor_t get_dpi_for_monitor; /* shcore's */
 static HANDLE window_thread_ready = 0;
 static const WCHAR window_class [] = L"MITSchemeGraphics";
 static const WCHAR control_class [] = L"MITSchemeGraphicsControl";
@@ -142,11 +175,62 @@ queue_press (struct graphics_window * w, int x, int y, int button)
     }
 }
 
+static int make_bitmap (struct graphics_window *, int, int, int);
+
+/* V, in device coordinates, in pixels of a bitmap at DPI.  */
+static int
+at_dpi (int v, int dpi)
+{
+  return (MulDiv (v, dpi, 96));
+}
+
+/* The resolution of HWND's monitor; 96 if Windows has no per-monitor
+   resolutions or the window is unaware of them.  */
+static int
+window_dpi (HWND hwnd)
+{
+  return ((get_dpi_for_window == 0) ? 96 : ((int) (get_dpi_for_window (hwnd))));
+}
+
+static BOOL CALLBACK
+note_monitor_dpi (HMONITOR monitor, HDC dc, LPRECT r, LPARAM sharpest)
+{
+  UINT x, y;
+  (void) dc;
+  (void) r;
+  if ((SUCCEEDED (get_dpi_for_monitor (monitor, 0 /* MDT_EFFECTIVE_DPI */,
+				       (&x), (&y))))
+      && (((int) x) > (* ((int *) sharpest))))
+    (* ((int *) sharpest)) = ((int) x);
+  return (TRUE);
+}
+
+/* The resolution of the sharpest monitor, and at least of HWND's.  */
+static int
+sharpest_dpi (HWND hwnd)
+{
+  int dpi = (window_dpi (hwnd));
+  if (get_dpi_for_monitor != 0)
+    EnumDisplayMonitors (0, 0, note_monitor_dpi, ((LPARAM) (&dpi)));
+  return (dpi);
+}
+
+/* As W's window reaches a monitor of DPI: its picture is made again at
+   DPI if that is sharper, and never made less sharp, so that what is
+   drawn stays as sharp as it was; under graphics_lock.  False if there
+   is no memory for it (the picture is as it was).  */
+static int
+raise_dpi (struct graphics_window * w, int dpi)
+{
+  return ((dpi <= (w -> dpi))
+	  || (make_bitmap (w, (w -> width), (w -> height), dpi)));
+}
+
 /* Copying and saving pictures, on the window thread */
 
-/* W's picture as a 24-bit DIB in one block: the header, then the rows,
-   the top row first if TOP_DOWN (as WIC takes them) or last (as the
-   clipboard does).  Free it with free.  */
+/* W's picture as a 24-bit DIB in one block, at its bitmap's resolution:
+   the header, then the rows, the top row first if TOP_DOWN (as WIC
+   takes them) or last (as the clipboard does).  Free it with free.  */
 static BITMAPINFOHEADER *
 picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
 {
@@ -154,24 +238,30 @@ picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
   EnterCriticalSection (&graphics_lock);
   if ((w -> in_use) && ((w -> dc) != 0))
     {
-      int stride = ((((w -> width) * 3) + 3) & ~3);
-      DWORD size = ((sizeof (*ih)) + (stride * (w -> height)));
+      int width = (w -> bitmap_width);
+      int height = (w -> bitmap_height);
+      int stride = (((width * 3) + 3) & ~3);
+      DWORD size = ((sizeof (*ih)) + (stride * height));
       ih = (malloc (size));
       if (ih != 0)
 	{
 	  ZeroMemory (ih, (sizeof (*ih)));
 	  (ih -> biSize) = (sizeof (*ih));
-	  (ih -> biWidth) = (w -> width);
-	  (ih -> biHeight) = (top_down ? (- (w -> height)) : (w -> height));
+	  (ih -> biWidth) = width;
+	  (ih -> biHeight) = (top_down ? (- height) : height);
 	  (ih -> biPlanes) = 1;
 	  (ih -> biBitCount) = 24;
 	  (ih -> biCompression) = BI_RGB;
 	  /* GetDIBits wants the bitmap out of any DC while it reads it.  */
 	  SelectObject ((w -> dc), (w -> initial_bitmap));
-	  int rows = (GetDIBits ((w -> dc), (w -> bitmap), 0, (w -> height),
+	  int rows = (GetDIBits ((w -> dc), (w -> bitmap), 0, height,
 				 (ih + 1), ((BITMAPINFO *) ih), DIB_RGB_COLORS));
 	  SelectObject ((w -> dc), (w -> bitmap));
-	  if (rows == (w -> height))
+	  /* Pixels a metre, so that the picture shows as large as the
+	     window does (an inch is 2.54 cm).  */
+	  (ih -> biXPelsPerMeter) = (MulDiv ((w -> dpi), 10000, 254));
+	  (ih -> biYPelsPerMeter) = (ih -> biXPelsPerMeter);
+	  if (rows == height)
 	    (*size_r) = size;
 	  else
 	    {
@@ -267,6 +357,11 @@ save_picture (struct graphics_window * w, const WCHAR * name)
     hr = (IWICBitmapEncoder_CreateNewFrame (encoder, (&frame), 0));
   if (SUCCEEDED (hr))
     hr = (IWICBitmapFrameEncode_Initialize (frame, 0));
+  if (SUCCEEDED (hr))
+    {
+      double dpi = ((dib -> biXPelsPerMeter) * 0.0254);
+      hr = (IWICBitmapFrameEncode_SetResolution (frame, dpi, dpi));
+    }
   /* WriteSource converts the pixels to a format the encoder takes.  */
   if (SUCCEEDED (hr))
     hr = (IWICBitmapFrameEncode_WriteSource
@@ -333,15 +428,20 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	  {
 	    int cw = (client . right);
 	    int ch = (client . bottom);
-	    if ((cw == (w -> width)) && (ch == (w -> height)))
+	    /* The bitmap in its pixels: a blit's source is transformed
+	       by its DC's scale.  */
+	    int saved = (SaveDC (w -> dc));
+	    ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
+	    if ((cw == (w -> bitmap_width)) && (ch == (w -> bitmap_height)))
 	      BitBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0, SRCCOPY);
 	    else
 	      {
 		SetStretchBltMode (dc, HALFTONE);
 		SetBrushOrgEx (dc, 0, 0, 0);
 		StretchBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0,
-			    (w -> width), (w -> height), SRCCOPY);
+			    (w -> bitmap_width), (w -> bitmap_height), SRCCOPY);
 	      }
+	    RestoreDC ((w -> dc), saved);
 	  }
 	else
 	  FillRect (dc, (&client), ((HBRUSH) (GetStockObject (WHITE_BRUSH))));
@@ -353,6 +453,27 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
     case WM_SIZE:
       InvalidateRect (hwnd, 0, FALSE);
       return (0);
+
+    case WM_DPICHANGED:
+      {
+	/* Moved to a monitor of another resolution: the window takes
+	   the size Windows suggests, which keeps its size in device
+	   coordinates, and the picture is made sharper if the monitor
+	   is.  */
+	const RECT * r = ((const RECT *) lparam);
+	if (w != 0)
+	  {
+	    EnterCriticalSection (&graphics_lock);
+	    if (w -> in_use)
+	      raise_dpi (w, (HIWORD (wparam)));
+	    LeaveCriticalSection (&graphics_lock);
+	  }
+	SetWindowPos (hwnd, 0, (r -> left), (r -> top),
+		      ((r -> right) - (r -> left)), ((r -> bottom) - (r -> top)),
+		      (SWP_NOZORDER | SWP_NOACTIVATE));
+	InvalidateRect (hwnd, 0, FALSE);
+	return (0);
+      }
 
     case WM_CLOSE:
       if (w != 0)
@@ -412,19 +533,27 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
     }
 }
 
+/* The size of the frame of W's window on a monitor of DPI.  */
 static void
-frame_size (int width, int height, int * frame_width, int * frame_height)
+frame_size (struct graphics_window * w, int dpi,
+	    int * frame_width, int * frame_height)
 {
-  RECT r = { 0, 0, width, height };
-  AdjustWindowRectEx ((&r), WS_OVERLAPPEDWINDOW, FALSE, WINDOW_EX_STYLE);
+  RECT r = { 0, 0, (at_dpi ((w -> width), dpi)), (at_dpi ((w -> height), dpi)) };
+  if (adjust_window_rect_for_dpi != 0)
+    adjust_window_rect_for_dpi ((&r), WS_OVERLAPPEDWINDOW, FALSE,
+				WINDOW_EX_STYLE, dpi);
+  else
+    AdjustWindowRectEx ((&r), WS_OVERLAPPEDWINDOW, FALSE, WINDOW_EX_STYLE);
   (*frame_width) = ((r . right) - (r . left));
   (*frame_height) = ((r . bottom) - (r . top));
 }
 
 /* Where the frame goes: as with X geometry, a negative coordinate
-   counts from the right or bottom edge of the screen's work area.  */
+   counts from the right or bottom edge of the screen's work area.  The
+   distances are in device coordinates, as the picture is.  */
 static void
-frame_position (struct graphics_window * w, int fw, int fh, int * x, int * y)
+frame_position (struct graphics_window * w, int fw, int fh, int dpi,
+		int * x, int * y)
 {
   RECT work;
   if (!SystemParametersInfoW (SPI_GETWORKAREA, 0, (&work), 0))
@@ -435,11 +564,11 @@ frame_position (struct graphics_window * w, int fw, int fh, int * x, int * y)
       (work . bottom) = (GetSystemMetrics (SM_CYSCREEN));
     }
   (*x) = (((w -> frame_x) >= 0)
-	  ? ((work . left) + (w -> frame_x))
-	  : ((work . right) - fw + (w -> frame_x)));
+	  ? ((work . left) + (at_dpi ((w -> frame_x), dpi)))
+	  : ((work . right) - fw + (at_dpi ((w -> frame_x), dpi))));
   (*y) = (((w -> frame_y) >= 0)
-	  ? ((work . top) + (w -> frame_y))
-	  : ((work . bottom) - fh + (w -> frame_y)));
+	  ? ((work . top) + (at_dpi ((w -> frame_y), dpi)))
+	  : ((work . bottom) - fh + (at_dpi ((w -> frame_y), dpi))));
 }
 
 static LRESULT CALLBACK
@@ -486,37 +615,61 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
     case WM_GRAPHICS_OPEN:
       {
 	struct graphics_window * w = (&windows[wparam]);
+	int system_choice = (((w -> frame_x) == DEFAULT_POSITION)
+			     || ((w -> frame_y) == DEFAULT_POSITION));
+	int dpi = ((get_dpi_for_system == 0) ? 96 : (get_dpi_for_system ()));
 	int fw, fh, x, y;
 	HWND window;
+	HMENU menu;
 	if (hidden_mode)
 	  return (1);
-	frame_size ((w -> width), (w -> height), (&fw), (&fh));
-	if (((w -> frame_x) == DEFAULT_POSITION)
-	    || ((w -> frame_y) == DEFAULT_POSITION))
+	/* Made at the size for the system's resolution, and made again
+	   at the size for its monitor's, if that differs, before it is
+	   shown.  */
+	frame_size (w, dpi, (&fw), (&fh));
+	if (system_choice)
 	  {
 	    x = CW_USEDEFAULT;
 	    y = CW_USEDEFAULT;
 	  }
 	else
-	  frame_position (w, fw, fh, (&x), (&y));
+	  frame_position (w, fw, fh, dpi, (&x), (&y));
 	window
 	  = (CreateWindowExW (WINDOW_EX_STYLE, window_class, (w -> title),
 			      WS_OVERLAPPEDWINDOW, x, y, fw, fh, 0, 0,
 			      (GetModuleHandleW (0)), 0));
-	if (window != 0)
+	if (window == 0)
+	  return (0);
+	if ((window_dpi (window)) != dpi)
 	  {
-	    HMENU menu = (GetSystemMenu (window, FALSE));
-	    SetWindowLongPtrW (window, GWLP_USERDATA, ((LONG_PTR) w));
-	    if (menu != 0)
+	    dpi = (window_dpi (window));
+	    frame_size (w, dpi, (&fw), (&fh));
+	    if (system_choice)
+	      SetWindowPos (window, 0, 0, 0, fw, fh,
+			    (SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+	    else
 	      {
-		AppendMenuW (menu, MF_SEPARATOR, 0, 0);
-		AppendMenuW (menu, MF_STRING, IDM_COPY, L"&Copy picture");
-		AppendMenuW (menu, MF_STRING, IDM_SAVE, L"&Save picture as...");
+		frame_position (w, fw, fh, dpi, (&x), (&y));
+		SetWindowPos (window, 0, x, y, fw, fh,
+			      (SWP_NOZORDER | SWP_NOACTIVATE));
 	      }
-	    ShowWindow (window, SW_SHOWNOACTIVATE);
 	  }
+	/* The picture, empty so far, at the sharpest monitor's
+	   resolution; if there is no memory for that, as it is.  */
+	EnterCriticalSection (&graphics_lock);
+	raise_dpi (w, (sharpest_dpi (window)));
+	LeaveCriticalSection (&graphics_lock);
+	SetWindowLongPtrW (window, GWLP_USERDATA, ((LONG_PTR) w));
+	menu = (GetSystemMenu (window, FALSE));
+	if (menu != 0)
+	  {
+	    AppendMenuW (menu, MF_SEPARATOR, 0, 0);
+	    AppendMenuW (menu, MF_STRING, IDM_COPY, L"&Copy picture");
+	    AppendMenuW (menu, MF_STRING, IDM_SAVE, L"&Save picture as...");
+	  }
+	ShowWindow (window, SW_SHOWNOACTIVATE);
 	(w -> hwnd) = window;
-	return (window != 0);
+	return (1);
       }
 
     case WM_GRAPHICS_CLOSE:
@@ -531,6 +684,7 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
       {
 	/* Move (wparam 0) or resize (wparam 1) the window's frame.  */
 	struct graphics_window * w = (window_of ((HWND) lparam));
+	int dpi = (window_dpi ((HWND) lparam));
 	if (w == 0)
 	  return (0);
 	if (wparam == 0)
@@ -539,14 +693,14 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	    int x, y;
 	    GetWindowRect ((HWND) lparam, (&r));
 	    frame_position (w, ((r . right) - (r . left)),
-			    ((r . bottom) - (r . top)), (&x), (&y));
+			    ((r . bottom) - (r . top)), dpi, (&x), (&y));
 	    SetWindowPos ((HWND) lparam, 0, x, y, 0, 0,
 			  (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE));
 	  }
 	else
 	  {
 	    int fw, fh;
-	    frame_size ((w -> width), (w -> height), (&fw), (&fh));
+	    frame_size (w, dpi, (&fw), (&fh));
 	    SetWindowPos ((HWND) lparam, 0, 0, 0, fw, fh,
 			  (SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
 	  }
@@ -584,6 +738,13 @@ window_thread_procedure (LPVOID arg)
   (void) arg;
   /* For the image encoder and the file dialog.  */
   CoInitializeEx (0, (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+  /* The windows this thread makes are drawn at their monitors'
+     resolutions, and told when that changes.  If this fails (Windows
+     10 before 1703), they are DPI-unaware, as the rest of the process
+     is, and the functions above give 96.  */
+  if (set_thread_dpi_awareness_context != 0)
+    set_thread_dpi_awareness_context
+      (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
   ZeroMemory ((&wc), (sizeof (wc)));
   (wc . cbSize) = (sizeof (wc));
@@ -623,6 +784,27 @@ initialize_graphics (void)
     return;
   hidden_mode
     = ((GetEnvironmentVariableW (L"MITSCHEME_GRAPHICS_HIDDEN", 0, 0)) != 0);
+  {
+    HMODULE user32 = (GetModuleHandleW (L"user32.dll"));
+#define LOOK_UP(type, name)						\
+    ((type) ((void (*) (void)) (GetProcAddress (user32, name))))
+    set_thread_dpi_awareness_context
+      = (LOOK_UP (set_dpi_context_t, "SetThreadDpiAwarenessContext"));
+    get_dpi_for_window = (LOOK_UP (get_dpi_for_window_t, "GetDpiForWindow"));
+    get_dpi_for_system = (LOOK_UP (get_dpi_for_system_t, "GetDpiForSystem"));
+    adjust_window_rect_for_dpi
+      = (LOOK_UP (adjust_rect_for_dpi_t, "AdjustWindowRectExForDpi"));
+#undef LOOK_UP
+  }
+  {
+    /* Windows 8.1's, in a library of its own, never unloaded.  */
+    HMODULE shcore
+      = (LoadLibraryExW (L"shcore.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32));
+    if (shcore != 0)
+      get_dpi_for_monitor
+	= ((get_dpi_for_monitor_t)
+	   ((void (*) (void)) (GetProcAddress (shcore, "GetDpiForMonitor"))));
+  }
   InitializeCriticalSection (&graphics_lock);
   window_thread_ready = (CreateEvent (0, TRUE, FALSE, 0));
   window_thread
@@ -695,12 +877,37 @@ update_pen (struct graphics_window * w)
   SetTextColor ((w -> dc), color);
 }
 
+/* Set W's DC to draw in device coordinates, scaled to its bitmap's
+   resolution, within the clip rectangle if there is one.  */
+static void
+apply_scale_and_clip (struct graphics_window * w)
+{
+  XFORM scale;
+  ZeroMemory ((&scale), (sizeof (scale)));
+  (scale . eM11) = ((w -> dpi) / 96.0f);
+  (scale . eM22) = (scale . eM11);
+  SetWorldTransform ((w -> dc), (&scale));
+  if (w -> clipped)
+    {
+      HRGN region
+	= (CreateRectRgn ((at_dpi ((w -> clip . left), (w -> dpi))),
+			  (at_dpi ((w -> clip . top), (w -> dpi))),
+			  (at_dpi (((w -> clip . right) + 1), (w -> dpi))),
+			  (at_dpi (((w -> clip . bottom) + 1), (w -> dpi)))));
+      SelectClipRgn ((w -> dc), region);
+      DeleteObject (region);
+    }
+  else
+    SelectClipRgn ((w -> dc), 0);
+}
+
 static void
 fill_background (struct graphics_window * w)
 {
-  RECT r = { 0, 0, (w -> width), (w -> height) };
+  RECT r = { 0, 0, (w -> bitmap_width), (w -> bitmap_height) };
   HBRUSH brush = (CreateSolidBrush (w -> background));
   int saved = (SaveDC (w -> dc));
+  ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
   SelectClipRgn ((w -> dc), 0);
   FillRect ((w -> dc), (&r), brush);
   RestoreDC ((w -> dc), saved);
@@ -723,12 +930,18 @@ make_font (void)
   return (CreateFontIndirectW (& (metrics . lfMessageFont)));
 }
 
-/* Make a bitmap of the window's size, keeping what it can of the old.  */
+/* Make W's bitmap, for a picture of WIDTH x HEIGHT at DPI, keeping
+   what fits of the old picture, enlarged if its resolution was less;
+   under graphics_lock.  False, with W as it was, if there is
+   no memory for it.  */
 static int
-make_bitmap (struct graphics_window * w, int width, int height)
+make_bitmap (struct graphics_window * w, int width, int height, int dpi)
 {
+  int bitmap_width = (at_dpi (width, dpi));
+  int bitmap_height = (at_dpi (height, dpi));
   HDC screen = (GetDC (0));
-  HBITMAP bitmap = (CreateCompatibleBitmap (screen, width, height));
+  HBITMAP bitmap
+    = (CreateCompatibleBitmap (screen, bitmap_width, bitmap_height));
   HDC dc = (((w -> dc) == 0) ? (CreateCompatibleDC (screen)) : 0);
   ReleaseDC (0, screen);
   if (bitmap == 0)
@@ -744,6 +957,10 @@ make_bitmap (struct graphics_window * w, int width, int height)
       (w -> bitmap) = bitmap;
       (w -> width) = width;
       (w -> height) = height;
+      (w -> dpi) = dpi;
+      (w -> bitmap_width) = bitmap_width;
+      (w -> bitmap_height) = bitmap_height;
+      SetGraphicsMode (dc, GM_ADVANCED);
       SetBkMode (dc, TRANSPARENT);
       SetTextAlign (dc, (TA_BASELINE | TA_LEFT | TA_NOUPDATECP));
       (w -> font) = (make_font ());
@@ -757,24 +974,40 @@ make_bitmap (struct graphics_window * w, int width, int height)
       HDC old_dc = (CreateCompatibleDC (w -> dc));
       HBITMAP old = (w -> bitmap);
       HBITMAP old_dc_bitmap;
-      RECT r = { 0, 0, width, height };
-      HBRUSH brush = (CreateSolidBrush (w -> background));
+      int old_dpi = (w -> dpi);
+      int old_width = (w -> width);
+      int old_height = (w -> height);
+      int old_bitmap_width = (w -> bitmap_width);
+      int old_bitmap_height = (w -> bitmap_height);
       /* A bitmap can be in one DC at a time: take the old one out of
 	 the window's DC before putting it in OLD_DC.  */
       SelectObject ((w -> dc), bitmap);
       old_dc_bitmap = (SelectObject (old_dc, old));
-      SelectClipRgn ((w -> dc), 0);
-      FillRect ((w -> dc), (&r), brush);
-      DeleteObject (brush);
-      BitBlt ((w -> dc), 0, 0, (w -> width), (w -> height), old_dc, 0, 0,
-	      SRCCOPY);
-      SelectObject (old_dc, old_dc_bitmap);
-      DeleteDC (old_dc);
-      DeleteObject (old);
       (w -> bitmap) = bitmap;
       (w -> width) = width;
       (w -> height) = height;
+      (w -> dpi) = dpi;
+      (w -> bitmap_width) = bitmap_width;
+      (w -> bitmap_height) = bitmap_height;
+      fill_background (w);
+      ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
+      SelectClipRgn ((w -> dc), 0);
+      if (dpi == old_dpi)
+	BitBlt ((w -> dc), 0, 0, old_bitmap_width, old_bitmap_height,
+		old_dc, 0, 0, SRCCOPY);
+      else
+	{
+	  /* Each old pixel becomes a block of new ones, not a blur.  */
+	  SetStretchBltMode ((w -> dc), COLORONCOLOR);
+	  StretchBlt ((w -> dc), 0, 0, (at_dpi (old_width, dpi)),
+		      (at_dpi (old_height, dpi)), old_dc, 0, 0,
+		      old_bitmap_width, old_bitmap_height, SRCCOPY);
+	}
+      SelectObject (old_dc, old_dc_bitmap);
+      DeleteDC (old_dc);
+      DeleteObject (old);
     }
+  apply_scale_and_clip (w);
   return (1);
 }
 
@@ -903,7 +1136,9 @@ bytevector).  Return its index, or #F if as many are open as can be.")
 	(w -> frame_x) = x;
 	(w -> frame_y) = y;
 	memcpy ((w -> title), title, (sizeof (title)));
-	ok = (make_bitmap (w, width, height));
+	/* At 96 dpi until its window opens, when it takes the sharpest
+	   monitor's resolution.  */
+	ok = (make_bitmap (w, width, height, 96));
 	if (ok)
 	  update_pen (w);
 	else
@@ -1084,24 +1319,20 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-CLIP", Prim_win32_graphics_set_clip, 5, 5,
   PRIMITIVE_HEADER (5);
   {
     struct graphics_window * w = (arg_window (1));
-    if ((ARG_REF (2)) == SHARP_F)
+    int clipped = ((ARG_REF (2)) != SHARP_F);
+    RECT clip = { 0, 0, 0, 0 };
+    if (clipped)
       {
-	EnterCriticalSection (&graphics_lock);
-	SelectClipRgn ((w -> dc), 0);
-	LeaveCriticalSection (&graphics_lock);
+	(clip . left) = (arg_coordinate (2));
+	(clip . top) = (arg_coordinate (3));
+	(clip . right) = (arg_coordinate (4));
+	(clip . bottom) = (arg_coordinate (5));
       }
-    else
-      {
-	int left = (arg_coordinate (2));
-	int top = (arg_coordinate (3));
-	int right = (arg_coordinate (4));
-	int bottom = (arg_coordinate (5));
-	HRGN region = (CreateRectRgn (left, top, (right + 1), (bottom + 1)));
-	EnterCriticalSection (&graphics_lock);
-	SelectClipRgn ((w -> dc), region);
-	LeaveCriticalSection (&graphics_lock);
-	DeleteObject (region);
-      }
+    EnterCriticalSection (&graphics_lock);
+    (w -> clipped) = clipped;
+    (w -> clip) = clip;
+    apply_scale_and_clip (w);
+    LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -1119,7 +1350,7 @@ what fits) and of the window.")
     if ((width == 0) || (height == 0))
       error_bad_range_arg ((width == 0) ? 2 : 3);
     EnterCriticalSection (&graphics_lock);
-    ok = (make_bitmap (w, width, height));
+    ok = (make_bitmap (w, width, height, (w -> dpi)));
     mark_dirty (w);
     LeaveCriticalSection (&graphics_lock);
     if (!ok)
@@ -1214,6 +1445,28 @@ picture (pixels): for tests.")
     EnterCriticalSection (&graphics_lock);
     queue_press (w, x, y, button);
     LeaveCriticalSection (&graphics_lock);
+  }
+  PRIMITIVE_RETURN (UNSPECIFIC);
+}
+
+DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-DPI", Prim_win32_graphics_set_dpi, 2, 2,
+  "(WINDOW DPI)\nAs when WINDOW's window reaches a monitor of DPI dots per inch\n\
+(96 is 100%): its picture is made again at DPI if that is sharper.\n\
+For tests.")
+{
+  PRIMITIVE_HEADER (2);
+  {
+    struct graphics_window * w = (arg_window (1));
+    int dpi = ((int) (arg_index_integer (2, 961)));
+    int ok;
+    if (dpi < 48)
+      error_bad_range_arg (2);
+    EnterCriticalSection (&graphics_lock);
+    ok = (raise_dpi (w, dpi));
+    mark_dirty (w);
+    LeaveCriticalSection (&graphics_lock);
+    if (!ok)
+      error_external_return ();
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }

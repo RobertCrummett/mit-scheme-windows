@@ -370,6 +370,12 @@ USA.
     ((ucode-primitive win32-graphics-press 4)
      (window-index window) (device-x window x) (device-y window y) button)))
 
+;;; As if the window reached a monitor of DPI dots per inch (96 is 100%):
+;;; its picture is made again at that resolution if that is sharper.
+;;; For tests.
+(define (win32-graphics/set-dpi device dpi)
+  ((ucode-primitive win32-graphics-set-dpi 2) (index device) dpi))
+
 (define (virtual-x window x)
   (let ((scale (window-x-scale window)))
     (exact->inexact
@@ -424,6 +430,7 @@ USA.
 	    (set-background-color ,win32-graphics/set-background-color)
 	    (set-clip-rectangle ,win32-graphics/set-clip-rectangle)
 	    (set-coordinate-limits ,win32-graphics/set-coordinate-limits)
+	    (set-dpi ,win32-graphics/set-dpi)
 	    (set-drawing-mode ,win32-graphics/set-drawing-mode)
 	    (set-foreground-color ,win32-graphics/set-foreground-color)
 	    (set-line-style ,win32-graphics/set-line-style)

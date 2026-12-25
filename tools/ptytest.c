@@ -40,9 +40,12 @@
                    terminal that keeps the cursor on it: rows that go off
                    the top go into the scrollback)
      capture FILE  (with -d) save what the program's first graphics window
-                   shows, as a BMP file
+                   shows, as a BMP file, in the screen's pixels
      click X Y B   (with -d) press and release mouse button B (0 left,
                    1 middle, 2 right) at X, Y in that window's picture
+                   (pixels at 96 dpi, as Scheme's device coordinates)
+     dpi N         (with -d) tell that window it has moved to a monitor
+                   of N dots per inch (96 is 100%), as Windows would
      # ...         comment
    The program runs at idle priority.  The exit code is the program's,
    or 124 if a wait or the whole run timed out (the program is then
@@ -120,12 +123,14 @@ reader (LPVOID arg)
   return (0);
 }
 
-/* capture: on a thread of our own moved to the program's desktop, find
-   its graphics window and print it into a bitmap.  */
+/* capture, click and dpi: on a thread of our own moved to the
+   program's desktop, find its graphics window, and act on it.  */
 
 static HDESK the_desktop;
 static const char * capture_file;
 static int capture_ok;
+static HWND dpi_window;		/* the window a dpi directive told, */
+static UINT dpi_told;		/* and what */
 
 static BOOL CALLBACK
 find_graphics_window (HWND hwnd, LPARAM result)
@@ -141,6 +146,25 @@ find_graphics_window (HWND hwnd, LPARAM result)
   return (TRUE);
 }
 
+/* The program's first graphics window, found from a thread moved to
+   the program's desktop; 0 if there is none.  */
+static HWND
+graphics_window (void)
+{
+  HWND hwnd = 0;
+  if (!SetThreadDesktop (the_desktop))
+    return (0);
+  EnumDesktopWindows (the_desktop, find_graphics_window, ((LPARAM) (&hwnd)));
+  return (hwnd);
+}
+
+/* HWND's resolution, as it was last told.  */
+static UINT
+window_dpi (HWND hwnd)
+{
+  return ((hwnd == dpi_window) ? dpi_told : (GetDpiForWindow (hwnd)));
+}
+
 static int click_x, click_y, click_button, click_ok;
 
 static DWORD WINAPI
@@ -149,16 +173,17 @@ click_thread (LPVOID arg)
   static const UINT down [] = { WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN };
   static const UINT up [] = { WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP };
   static const WPARAM keys [] = { MK_LBUTTON, MK_MBUTTON, MK_RBUTTON };
-  HWND hwnd = 0;
-  LPARAM at = (MAKELPARAM (click_x, click_y));
+  HWND hwnd;
+  LPARAM at;
   (void) arg;
   click_ok = 0;
-  if ((!SetThreadDesktop (the_desktop))
-      || (click_button < 0) || (click_button > 2))
+  if ((click_button < 0) || (click_button > 2))
     return (1);
-  EnumDesktopWindows (the_desktop, find_graphics_window, ((LPARAM) (&hwnd)));
+  hwnd = (graphics_window ());
   if (hwnd == 0)
     return (1);
+  at = (MAKELPARAM ((MulDiv (click_x, (window_dpi (hwnd)), 96)),
+		    (MulDiv (click_y, (window_dpi (hwnd)), 96))));
   click_ok = ((PostMessageW (hwnd, (down [click_button]), (keys [click_button]), at))
 	      && (PostMessageW (hwnd, (up [click_button]), 0, at)));
   return (0);
@@ -167,13 +192,11 @@ click_thread (LPVOID arg)
 static DWORD WINAPI
 capture_thread (LPVOID arg)
 {
-  HWND hwnd = 0;
+  HWND hwnd;
   RECT r;
   (void) arg;
   capture_ok = 0;
-  if (!SetThreadDesktop (the_desktop))
-    return (1);
-  EnumDesktopWindows (the_desktop, find_graphics_window, ((LPARAM) (&hwnd)));
+  hwnd = (graphics_window ());
   if ((hwnd == 0) || (!GetClientRect (hwnd, (&r))))
     return (1);
   {
@@ -217,6 +240,42 @@ capture_thread (LPVOID arg)
     DeleteObject (bitmap);
     ReleaseDC (hwnd, screen);
   }
+  return (0);
+}
+
+static UINT dpi_wanted;
+static int dpi_ok;
+
+/* As Windows tells a window moved to a monitor of another resolution,
+   with the rectangle it suggests: the same top left, and the client
+   area's size kept in pixels at 96 dpi.  The window is still on its
+   monitor, whose resolution its frame keeps.  */
+static DWORD WINAPI
+dpi_thread (LPVOID arg)
+{
+  HWND hwnd;
+  RECT client, frame, r;
+  UINT old;
+  (void) arg;
+  dpi_ok = 0;
+  hwnd = (graphics_window ());
+  if ((hwnd == 0) || (!GetClientRect (hwnd, (&client)))
+      || (!GetWindowRect (hwnd, (&frame))))
+    return (1);
+  old = (window_dpi (hwnd));
+  SetRect ((&r), 0, 0, (MulDiv ((client . right), dpi_wanted, old)),
+	   (MulDiv ((client . bottom), dpi_wanted, old)));
+  /* The frame stays at the monitor's resolution.  */
+  AdjustWindowRectExForDpi ((&r), (GetWindowLongW (hwnd, GWL_STYLE)), FALSE,
+			    (GetWindowLongW (hwnd, GWL_EXSTYLE)),
+			    (GetDpiForWindow (hwnd)));
+  OffsetRect ((&r), ((frame . left) - (r . left)), ((frame . top) - (r . top)));
+  /* Windows copies the rectangle into the window's process.  */
+  SendMessageW (hwnd, WM_DPICHANGED, (MAKEWPARAM (dpi_wanted, dpi_wanted)),
+		((LPARAM) (&r)));
+  dpi_window = hwnd;
+  dpi_told = dpi_wanted;
+  dpi_ok = 1;
   return (0);
 }
 
@@ -1029,6 +1088,10 @@ main (int argc, char ** argv)
       return (2);
     }
   InitializeCriticalSection (&lock);
+  /* Aware of monitors' resolutions, as the graphics windows are: sizes
+     are in the screen's pixels, and capture prints a window at its
+     size on the screen, not as a DPI-unaware program would see it.  */
+  SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
   HANDLE in_read, out_write;
   if (!CreatePipe ((&in_read), (&in_write), 0, 0)
@@ -1206,6 +1269,21 @@ main (int argc, char ** argv)
 	      CloseHandle (t);
 	      fprintf (stderr, "\nptytest: click %d %d %d: %s\n", click_x, click_y,
 		       click_button, (click_ok ? "sent" : "FAILED"));
+	    }
+	}
+      else if (strncmp (line, "dpi ", 4) == 0)
+	{
+	  HANDLE t;
+	  dpi_wanted = ((UINT) (atoi (line + 4)));
+	  if (the_desktop == 0)
+	    fprintf (stderr, "ptytest: dpi needs -d\n");
+	  else if ((dpi_wanted >= 48)
+		   && ((t = (CreateThread (0, 0, dpi_thread, 0, 0, 0))) != 0))
+	    {
+	      WaitForSingleObject (t, 10000);
+	      CloseHandle (t);
+	      fprintf (stderr, "\nptytest: dpi %u: %s\n", dpi_wanted,
+		       (dpi_ok ? "sent" : "FAILED"));
 	    }
 	}
       else

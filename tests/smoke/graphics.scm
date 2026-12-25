@@ -3,7 +3,7 @@
 ;;; pictures, which are saved as BMP files and read back here.
 
 ;;; A procedure that gives the colour (#xRRGGBB) of the pixel at X, Y of
-;;; DEVICE's picture as it is now.
+;;; DEVICE's picture as it is now, or #F outside the picture.
 (define (picture-of device)
   (graphics-operation device 'save-image "smoke-picture.bmp")
   (let* ((bytes (call-with-port (open-binary-input-file "smoke-picture.bmp")
@@ -21,11 +21,13 @@
 	 (bytes/pixel (quotient (u16 28) 8))
 	 (stride (* 4 (quotient (+ (* width bytes/pixel) 3) 4))))
     (lambda (x y)
-      (let ((i (+ offset
-		  ;; Rows are bottom up, unless the height is negative.
-		  (* stride (if (> height 0) (- height 1 y) y))
-		  (* bytes/pixel x))))
-	(+ (* #x10000 (u8 (+ i 2))) (* #x100 (u8 (+ i 1))) (u8 i))))))
+      (and (< -1 x width)
+	   (< -1 y (abs height))
+	   (let ((i (+ offset
+		       ;; Rows are bottom up, unless the height is negative.
+		       (* stride (if (> height 0) (- height 1 y) y))
+		       (* bytes/pixel x))))
+	     (+ (* #x10000 (u8 (+ i 2))) (* #x100 (u8 (+ i 1))) (u8 i)))))))
 
 ;;; THUNK's value, or its error's message.
 (define (attempt thunk)
@@ -100,6 +102,25 @@
 (let ((pixel (picture-of device)))
   (check "graphics resize"
 	 (and (= (pixel 50 50) 0) (= (pixel 110 90) #xFFFFFF))))
+
+;;; On a monitor at 200%, the picture has twice the pixels each way, what
+;;; was drawn is enlarged, and what is drawn is twice as wide; device
+;;; coordinates are as they were.
+(graphics-operation device 'set-dpi 192)
+(graphics-set-coordinate-limits device 0 99 119 0)
+(graphics-draw-line device 0 30 119 30)
+(let ((pixel (picture-of device)))
+  (check "graphics at 192 dpi"
+	 (and (pixel 239 199) (not (pixel 240 0)) (not (pixel 0 200))
+	      ;; The point at 50, 50, a block of 2 x 2.
+	      (= (pixel 100 100) (pixel 101 101) 0)
+	      (= (pixel 102 101) (pixel 101 102) #xFFFFFF)
+	      (= 2 (count (lambda (y) (eqv? (pixel 200 y) 0))
+			  (iota 10 55)))
+	      ;; Never less sharp, on a less sharp monitor.
+	      (begin
+		(graphics-operation device 'set-dpi 120)
+		((picture-of device) 239 199)))))
 
 (graphics-operation device 'save-image "smoke-picture.png")
 (check "graphics save-image"

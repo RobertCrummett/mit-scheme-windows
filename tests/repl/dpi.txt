@@ -1,0 +1,35 @@
+# A graphics window on monitors of 480 dpi (500%, the most Windows has,
+# whatever this machine's monitors are), then 120, 144 and 192.  At 480
+# its picture is made again at that resolution, and the window shows
+# it pixel for pixel (what ptytest captures is what the picture saves);
+# on the others, the picture stays as sharp, and the window shows it
+# averaged down to its size.  A click comes back in device coordinates,
+# which are pixels at 96 dpi, at every resolution.
+wait ]=>
+send (load "dpi.scm")\r
+wait window open
+dpi 480
+capture dpi.bmp
+click 100 30 0
+send (dpi-check 480)\r
+wait dpi 480:
+dpi 120
+capture dpi.bmp
+click 239 0 1
+send (dpi-check 120)\r
+wait dpi 120:
+dpi 144
+capture dpi.bmp
+click 10 119 2
+send (dpi-check 144)\r
+wait dpi 144:
+dpi 192
+capture dpi.bmp
+click 120 60 0
+send (dpi-check 192)\r
+wait dpi 192:
+send (exit)\r
+#= \ndpi 480: shows its picture of 1200 x 600 at 1200 x 600, pressed at 100 30 0\n
+#= \ndpi 120: shows its picture of 1200 x 600 at 300 x 150, pressed at 239 0 1\n
+#= \ndpi 144: shows its picture of 1200 x 600 at 360 x 180, pressed at 10 119 2\n
+#= \ndpi 192: shows its picture of 1200 x 600 at 480 x 240, pressed at 120 60 0\n
