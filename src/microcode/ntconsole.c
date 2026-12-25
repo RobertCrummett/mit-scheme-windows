@@ -539,13 +539,22 @@ console_channel_write (Tchannel channel, const void * buffer,
   if (!WriteFile (handle, buffer, n_bytes, (&n_written), 0))
     {
       DWORD code = (GetLastError ());
-      /* The reader of a pipe has gone.  Unix's microcode ignores
-	 SIGPIPE, so there the write fails and Scheme signals an
-	 error; here the output is discarded, so that a REPL whose
-	 output is gone does not loop reporting errors it cannot
-	 show.  It ends when its input does.  */
+      /* The reader of a pipe has gone.  Standard output's, as in
+	 "mit-scheme script.scm | head -1" or an editor that has
+	 closed its end: Scheme ends at once and quietly, with the
+	 status a shell gives a program that SIGPIPE ends (128 + 13),
+	 as on Unix.  Its input may never end.  Standard error's: the
+	 output is discarded, so that an error's report to it does
+	 not loop.  */
       if ((code == ERROR_BROKEN_PIPE) || (code == ERROR_NO_DATA))
-	return (n_bytes);
+	{
+	  if (handle == out_handle)
+	    {
+	      NT_restore_console ();
+	      ExitProcess (128 + 13);
+	    }
+	  return (n_bytes);
+	}
       NT_error_api_call (code, apicall_WriteFile);
     }
   return (n_written);

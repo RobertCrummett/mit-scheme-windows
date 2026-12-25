@@ -277,6 +277,33 @@ def conjure(program, work, mech):
     check(name + ': the REPL after the interrupt', lines == ['8'] and c.proc.poll() is None, lines)
     c.stop()
 
+    # The editor has closed its end of the output, its input still open:
+    # Scheme's next output ends it at once, quietly, with the status a
+    # shell gives a program that SIGPIPE ends (128 + 13), as on Unix.
+    proc = popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                 stderr=subprocess.PIPE, cwd=work, env=environment(work))
+    out = b''
+    deadline = time.time() + TIMEOUT
+    while not out.endswith(b']=> ') and time.time() < deadline:
+        data = os.read(proc.stdout.fileno(), 65536)
+        if not data:
+            break
+        out += data
+    proc.stdout.close()
+    proc.stdin.write(b'(display "gone")\n')
+    proc.stdin.flush()
+    try:
+        status = proc.wait(15)
+    except subprocess.TimeoutExpired:
+        status = None
+    closed = 141 if os.name == 'nt' else -signal.SIGPIPE
+    check(name + ': its output closed, it ends', status == closed,
+          (status, out[-40:], proc.stderr.read() if status is not None else ''))
+    proc.stdin.close()
+    if status is None:
+        proc.kill()
+        proc.wait()
+
     # With the init.lua lines: the first evaluation, sent as Scheme
     # starts, waits for the first prompt.
     name += ' (init.lua)'

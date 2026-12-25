@@ -167,6 +167,22 @@ message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"af
   "before\nmit-scheme: ${car-error}\n")
 message_check(mit-scheme "--quiet" "(load \"loaded.scm\")\n(first-of 1)\n" 14
   "\n;Loading \"loaded\\.scm\"\\.\\.\\. done\nloaded\\.scm:4: ${car-error}\n")
+# Output to a closed pipe, as in "mit-scheme forever.scm | head -1": the
+# writer ends at once and quietly, with 141, as a shell reports SIGPIPE.
+# The second program is head -1.
+file(WRITE "${WORK}/forever.scm"
+  ";;; Writes lines without end.\n(let loop ((i 0))\n  (write-line i)\n  (loop (+ i 1)))\n")
+execute_process(
+  COMMAND "${BIN}/mit-scheme.exe" forever.scm
+  COMMAND "${BIN}/mit-scheme.exe" --quiet
+    --eval "(begin (write-string (read-line)) (newline) (exit 0))"
+  WORKING_DIRECTORY "${WORK}"
+  OUTPUT_VARIABLE output ERROR_VARIABLE errors
+  RESULTS_VARIABLE results TIMEOUT 60)
+if(NOT results STREQUAL "141;0" OR NOT output MATCHES "^0\r?\n$" OR NOT errors STREQUAL "")
+  message(FATAL_ERROR "mit-scheme forever.scm | head -1: exits ${results} (wanted 141;0), output\n${output}\nerrors\n${errors}")
+endif()
+math(EXPR checked "${checked} + 1")
 # What the line editor colours names as
 message_check(mit-scheme "names.scm plain" - 0 "names ok")
 message_check(mechanics "names.scm mechanics" - 0 "names ok")
