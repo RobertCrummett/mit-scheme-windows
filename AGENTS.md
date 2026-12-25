@@ -16,7 +16,11 @@ CMakeLists.txt). Logs of every Scheme step: build\<toolchain>\logs.
 Layout: `src/microcode/` (C), `src/runtime/` (Scheme runtime),
 `src/repl/` (line editor: `line-edit.scm`; `names.scm` finds what each
 name is, `styles.scm` how a style looks, `screen.scm` records the session
-and repaints it), `src/scmutils/` (vendored; `windows.scm` is ours),
+and repaints it; the editors' servers, below), `src/scmutils/`
+(vendored; ours are `windows.scm` and the changes to
+`kernel/custom-repl.scm` and `display/exdisplay.scm`; `kernel/ghelper.scm`
+and `solve/solve.scm` are copies of `ghelper-pro.scm` and `nnsolve.scm`,
+links in MIT's tree that its tarballs lack),
 `src/bands/` (the Scheme steps that make the bands), `cmake/` (the
 build's CMake scripts), `tests/`, `tools/`. Output:
 `build\<tc>\bin\mit-scheme.exe` and `mechanics.exe`; `build\<tc>\lib`

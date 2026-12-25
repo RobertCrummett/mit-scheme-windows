@@ -96,7 +96,8 @@ characters.
     src/microcode/   the C program (MIT's, with the Windows layer nt*.c)
     src/runtime/     MIT's runtime, with the Windows files restored
     src/repl/        the REPL's line editor and the editors' servers
-    src/scmutils/    scmutils 20230902 as MIT released it, and windows.scm
+    src/scmutils/    scmutils 20230902, with windows.scm and this port's
+                     kernel/custom-repl.scm and display/exdisplay.scm
     src/bands/       the Scheme that makes the bands
     tests/           MIT's tests, smoke/, repl/, editors/ and bench/
     tools/           the assembler translation and a console test driver
