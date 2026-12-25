@@ -385,9 +385,10 @@ USA.
 		     (loop)))))))
     (if quiet?
 	(do-it)
-	(with-notification (lambda (port)
-			     (write-string "Dumping " port)
-			     (write (enough-namestring filename) port))
+	(with-notification
+	    (lambda (port)
+	      (write-string "Dumping " port)
+	      (write-file-name (enough-namestring filename) port))
 	  do-it)))))
 
 ;;;; Hook lists

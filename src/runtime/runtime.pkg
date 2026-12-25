@@ -4099,7 +4099,12 @@ USA.
   (export (runtime options)
 	  library-directory-path)
   (export (runtime load)
-	  library-directory-path))
+	  library-directory-path
+	  write-file-name)
+  (export (runtime miscellaneous-global)
+	  write-file-name)
+  (export (runtime error-handler)
+	  write-file-name))
 
 (define-package (runtime pathname unix)
   (files "unix-pathname")

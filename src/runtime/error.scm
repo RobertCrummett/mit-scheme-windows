@@ -1072,8 +1072,8 @@ USA.
 	(write-string " " port)
 	(write-string noun port)
 	(write-string " " port)
-	(write (->namestring (access-condition condition 'filename))
-	       port)
+	(write-file-name (->namestring (access-condition condition 'filename))
+			 port)
 	(write-string " because: " port)
 	(let ((reason (access-condition condition 'reason)))
 	  (if reason

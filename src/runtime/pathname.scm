@@ -449,6 +449,14 @@ these rules:
 (define (directory-namestring pathname)
   (pathname->namestring (directory-pathname pathname)))
 
+;;; Windows port: for messages, NAMESTRING in double quotes, as Windows
+;;; shows it: ;Loading "C:\Users\Me\a.scm", where `write' would double
+;;; each backslash.
+(define (write-file-name namestring port)
+  (write-char #\" port)
+  (write-string namestring port)
+  (write-char #\" port))
+
 (define (host-namestring pathname)
   (let ((host (host/name (pathname-host pathname))))
     (if host

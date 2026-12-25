@@ -138,8 +138,7 @@ USA.
 		(values #f #f #f)))))))
 
 ;;; How messages show the file PATHNAME*, found for NAME: as NAME was
-;;; written, with ".scm" if that was added, since pathnames are in lower
-;;; case on Windows.
+;;; written, with ".scm" if that was added.
 (define (name-as-given name pathname*)
   (if (string? name)
       (let ((type (pathname-type pathname*)))
@@ -329,7 +328,7 @@ USA.
   (lambda (thunk)
     (with-notification (lambda (port)
 			 (write-string "Loading " port)
-			 (write (enough-namestring pathname) port))
+			 (write-file-name (enough-namestring pathname) port))
       thunk)))
 
 (define (init-notifier pathname)
@@ -337,7 +336,7 @@ USA.
     (write-notification-line
      (lambda (port)
        (write-string "Initialized " port)
-       (write (enough-namestring pathname) port)))
+       (write-file-name (enough-namestring pathname) port)))
     (thunk)))
 
 (define (load/push-hook! hook)

@@ -317,7 +317,8 @@ USA.
 	(position (condition-source-position condition)))
     (cond (position
 	   (cons (if (and where
-			  (equal? (vector-ref position 0) (current-load-file)))
+			  (file-name=? (vector-ref position 0)
+				       (current-load-file)))
 		     (car where)
 		     (enough-namestring (vector-ref position 0)))
 		 (+ (vector-ref position 1) 1)))
