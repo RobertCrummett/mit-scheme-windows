@@ -28,13 +28,15 @@ is the library that is built into the exe.
 
 Things that are not obvious:
 
-- **Editors.** src/runtime/swank.scm is MIT's SWANK server for SLIME,
+- **Editors.** src/repl/ide.scm is what the editors' servers and the
+  REPL share: definitions (M-., go to definition, `(source 'name)`),
+  arglists (Shift-Tab, SLIME's and SLY's hints, signature help),
+  documentation and completions (Tab); ide-system.scm is this system's
+  part (the cache of the library's sources, file names in their own
+  case). src/runtime/swank.scm is MIT's SWANK server for SLIME,
   made to answer what SLIME 2.32 sends (lengths in UTF-8 bytes, replies
   Emacs can read, a :return for every request); tests/editors/editors.py
-  is a SLIME stand-in. What the editors' servers share (definitions,
-  arglists, documentation, completions) is src/repl/ide.scm, the same on
-  macOS; ide-system.scm is this system's part (the cache of the
-  library's sources, file names in their own case). swank reports the
+  is a SLIME stand-in. swank reports the
   :sigio style, so that SLIME interrupts with a message, which swank
   looks for every 0.2 s while Scheme computes (not SIGINT, which Emacs
   on Windows delivers by typing Ctrl-C into Scheme's console window). The line editor stays off on pipes, with --emacs,
@@ -42,7 +44,6 @@ Things that are not obvious:
   --lsp is the language server, src/repl/lsp.scm (JSON-RPC, documents,
   requests) with src/repl/ide-check.scm (its own reader and a static
   check: no code of the file runs); tests/editors/lsp.py is an LSP client.
-  Both files are the same in the macOS port, but for the end of lsp.scm.
   Where the console's output is not a terminal, mechanics writes values
   as MIT does (";Value: x", simplified), which Conjure and xscheme.el
   look for, and gives Geiser's Scheme side its eval, (user) and arglists
@@ -54,12 +55,19 @@ Things that are not obvious:
   environment extending swank.scm's package (it uses its packets,
   debugger state and inspector), with its own loop: one thread, and a
   200 ms timer while code runs, for output and C-c C-c;
-  tests/editors/sly.py is a SLY stand-in. slynk.scm is the same in the
-  macOS port; sly.py is, but for its end (Ctrl-C at the console).
+  tests/editors/sly.py is a SLY stand-in.
   tests/editors/common.py is what the editors' tests share: the checks'
   count, Scheme's environment (its folders in the test's own), a Scheme
-  serving on a port it writes in a file, and Emacs's reader and its
-  SWANK and slynk connections. It is the same in the macOS port.
+  serving on a port it writes in a file, Emacs's reader and its SWANK
+  and slynk connections, and the processes a test starts, which end
+  with it.
+- **Shared with the macOS port**, byte for byte: src/repl/ide.scm,
+  ide-check.scm, slynk.scm and names.scm, and tests/editors/common.py,
+  editors.py, lsp.py, conjure.py, geiser.py and geiser-mit; and, but for
+  their last sections, src/repl/lsp.scm (paths), src/runtime/swank.scm
+  (Emacs's home) and tests/editors/sly.py (Ctrl-C). What differs
+  between the systems is in those sections and ide-system.scm. Keep
+  them so: a change to one goes into both ports.
 
 - **Bootstrap.** MIT's x86-64 release (stage 0, downloaded and
   hash-checked) supplies the compiled compiler, sf, cref, etc. Its Unix
