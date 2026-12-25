@@ -69,6 +69,7 @@ USA.
 #define WM_GRAPHICS_TITLE (WM_APP + 5)
 #define WM_GRAPHICS_SAVE (WM_APP + 6)
 #define WM_GRAPHICS_COPY (WM_APP + 7)
+#define WM_GRAPHICS_DIRTY (WM_APP + 8)
 
 /* The window menu's own items (multiples of 16, below 0xF000).  */
 #define IDM_COPY 0x10
@@ -107,6 +108,7 @@ static CRITICAL_SECTION graphics_lock;
 static int graphics_initialized = 0;
 static HANDLE window_thread = 0;
 static HWND control_window = 0;	/* the window thread's own, invisible */
+static int refreshing = 0;	/* its timer is on (the window thread's) */
 static HANDLE window_thread_ready = 0;
 static const WCHAR window_class [] = L"MITSchemeGraphics";
 static const WCHAR control_class [] = L"MITSchemeGraphicsControl";
@@ -428,9 +430,18 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 {
   switch (message)
     {
+    case WM_GRAPHICS_DIRTY:
+      /* A window drawn in: shown now, and then every REFRESH_MSEC
+	 while Scheme draws.  */
+      if (refreshing)
+	return (0);
+      refreshing = 1;
+      SetTimer (control_window, 1, REFRESH_MSEC, 0);
+      /* Fall through.  */
     case WM_TIMER:
       {
 	int i;
+	int any = 0;
 	/* The table changes on Scheme's thread.  InvalidateRect only
 	   posts a message to this thread, so it may hold the lock.  */
 	EnterCriticalSection (&graphics_lock);
@@ -439,9 +450,18 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	    struct graphics_window * w = (&windows[i]);
 	    if ((w -> in_use) && ((w -> hwnd) != 0)
 		&& (InterlockedExchange ((&w -> dirty), 0)))
-	      InvalidateRect ((w -> hwnd), 0, FALSE);
+	      {
+		InvalidateRect ((w -> hwnd), 0, FALSE);
+		any = 1;
+	      }
 	  }
 	LeaveCriticalSection (&graphics_lock);
+	/* No timer while nothing is drawn: an idle window costs nothing.  */
+	if ((!any) && (message == WM_TIMER))
+	  {
+	    KillTimer (control_window, 1);
+	    refreshing = 0;
+	  }
 	return (0);
       }
 
@@ -565,8 +585,6 @@ window_thread_procedure (LPVOID arg)
   control_window
     = (CreateWindowExW (0, control_class, L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
 			0, (GetModuleHandleW (0)), 0));
-  if (control_window != 0)
-    SetTimer (control_window, 1, REFRESH_MSEC, 0);
   SetEvent (window_thread_ready);
   if (control_window == 0)
     return (1);
@@ -768,11 +786,19 @@ release_window (struct graphics_window * w)
   ZeroMemory (w, (sizeof (*w)));
 }
 
+/* W's bitmap changed: the window thread is told when one first does.  */
+static void
+mark_dirty (struct graphics_window * w)
+{
+  if ((InterlockedExchange ((&w -> dirty), 1)) == 0)
+    PostMessageW (control_window, WM_GRAPHICS_DIRTY, 0, 0);
+}
+
 #define DRAW(w, body) do						\
 {									\
   EnterCriticalSection (&graphics_lock);				\
   body;									\
-  (w -> dirty) = 1;							\
+  mark_dirty (w);							\
   LeaveCriticalSection (&graphics_lock);				\
 } while (0)
 
@@ -1041,7 +1067,7 @@ what fits) and of the window.")
       error_bad_range_arg ((width == 0) ? 2 : 3);
     EnterCriticalSection (&graphics_lock);
     ok = (make_bitmap (w, width, height));
-    (w -> dirty) = 1;
+    mark_dirty (w);
     LeaveCriticalSection (&graphics_lock);
     if (!ok)
       error_external_return ();
