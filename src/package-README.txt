@@ -368,8 +368,8 @@ A script prints only what it writes, and exits with the code it gives
 to (exit n), 0 at its end, or 14 after an error, an abort or running out
 of memory, which it reports on the error output as one line,
 "file.scm:12: message", with the line where it happened, inside a
-procedure if a file defined it.  (To look into the
-error, load the file instead: mechanics.exe --load file.scm.)  A first
+procedure if a file defined it.  (To look into the error,
+mechanics.exe --debug file.scm enters the REPL there instead.)  A first
 line like "#!/usr/bin/env mit-scheme" is ignored.
 The options for memory and the library come before the file:
 

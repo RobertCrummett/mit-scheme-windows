@@ -178,6 +178,14 @@ message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"af
   "before\nmit-scheme: ${car-error}\n")
 message_check(mit-scheme "--quiet" "(load \"loaded.scm\")\n(first-of 1)\n" 14
   "\n;Loading \"loaded\\.scm\"\\.\\.\\. done\nloaded\\.scm:4: ${car-error}\n")
+# With --debug, the REPL takes the error or the abort, with no banner for
+# a script, and reads the input.
+message_check(mit-scheme "--debug error.scm" "(display \"typed\")\n(exit 0)\n" 0
+  "\n;${car-error}\n;at error\\.scm:4\n;Use \\(restart 1\\) [^\n]*\n\n2 error> .*typed.*")
+message_check(mit-scheme "--debug deep.scm" "(display \"typed\")\n" 0
+  "\n;Aborting!: maximum recursion depth exceeded\n?typed")
+message_check(mit-scheme "--quiet --debug" "(car 1)\n(display \"after\")\n" 14
+  ".*;${car-error}\n.*\n2 error> .*after.*")
 # Output to a closed pipe, as in "mit-scheme forever.scm | head -1": the
 # writer ends at once and quietly, with 141, as a shell reports SIGPIPE.
 # The second program is head -1.

@@ -49,11 +49,16 @@ USA.
 
 (define (process-command-line)
   (set! *command-line-arguments* '())
+  (set! debug-errors? #f)
   (let ((unused (unused-command-line)))
     ;; Gone before any option acts, so that a band it saves has none.
     (set! checked-command-line #f)
     (if (script-command-line? unused)
-	(begin
+	(let ((unused (if (debug-option? unused)
+			  (begin
+			    (set! debug-errors? #t)
+			    (cdr unused))
+			  unused)))
 	  (set! *command-line-arguments* (cdr unused))
 	  (run-script (car unused)))
 	(parameterize ((param:load-init-file? #t))
@@ -86,10 +91,20 @@ USA.
 
 (define checked-command-line #f)
 
-;;; mit-scheme FILE ARG ...
+;;; mit-scheme [--debug] FILE ARG ...
 (define (script-command-line? unused)
+  (let ((unused (if (debug-option? unused) (cdr unused) unused)))
+    (and (pair? unused)
+	 (not (option-keyword? (car unused))))))
+
+;;; As the microcode has it, which leaves out the banner for a script.
+(define (debug-option? unused)
   (and (pair? unused)
-       (not (option-keyword? (car unused)))))
+       (string=? "--debug" (car unused))))
+
+;;; --debug: an error or an abort in a script, or in batch mode, goes to
+;;; the REPL, as without them, instead of ending Scheme.
+(define debug-errors? #f)
 
 ;;; The options' actions, in order.  A parser may act at once, as --help
 ;;; does.
@@ -170,7 +185,7 @@ USA.
 ;;; mit-scheme FILE ARG ...: load FILE, then exit.  An error or an abort
 ;;; (as when the stack overflows, or memory runs out) ends it with one
 ;;; line, "FILE:LINE: message", and status 14, MIT's for an error in batch
-;;; mode.  (To debug, mit-scheme --load FILE.)
+;;; mode.  (With --debug before FILE, the REPL takes them instead.)
 (define (run-script filename)
   (run-in-nearest-repl
    (lambda (repl)
@@ -199,7 +214,7 @@ USA.
 ;;; on reading the console.)
 (define (exit-if-script-aborts message)
   (let ((abort (param:script-abort)))
-    (if abort
+    (if (and abort (not debug-errors?))
 	(abort
 	 (cons (let ((where (current-load-location)))
 		 (and where (cons (car where) (cdr where))))
@@ -223,6 +238,7 @@ USA.
      (lambda (port)
        port
        (if (and text
+		(not debug-errors?)
 		(nearest-cmdl/batch-mode?)
 		(not (channel-type=terminal? (tty-input-channel))))
 	   (begin
@@ -234,12 +250,13 @@ USA.
 ;;; batch mode (--quiet) with input that isn't typed, as from a pipe: one
 ;;; line, and status 14.  But a script that isn't there is a mistake in
 ;;; the command line, status 1: its error comes while no file is loading.
-;;; Called by standard-error-handler.
+;;; With --debug, the REPL takes it.  Called by standard-error-handler.
 (define (exit-if-batch-error condition)
   (let ((script? (param:script-abort)))
-    (if (or script?
-	    (and (nearest-cmdl/batch-mode?)
-		 (not (channel-type=terminal? (tty-input-channel)))))
+    (if (and (not debug-errors?)
+	     (or script?
+		 (and (nearest-cmdl/batch-mode?)
+		      (not (channel-type=terminal? (tty-input-channel))))))
 	(begin
 	  (report-error condition)
 	  (exit-quietly (if (and script? (not (current-load-location))) 1 14))))))
@@ -505,11 +522,13 @@ USA.
       "  --eval EXPR ...    evaluate the expressions, then start the REPL"
       "  --no-init-file     don't load scheme.ini from your home folder"
       "  --quiet            no banner and no goodbye"
+      "  --debug            on an error in a script or with --quiet, enter the REPL"
       "  --heap BLOCKS      memory for objects, in blocks of 1024 words (8 KB)"
       "  --version          the version"
       "  --lsp              a language server for editors, on stdin and stdout"
       "Also: --band FILE, --library DIR, --stack BLOCKS, --args ARG ..., -- ARG ..."
-      "--heap, --quiet, --band, --library and --stack come before the others."
+      "--heap, --quiet, --band, --library and --stack come before the others,"
+      "and --debug before FILE."
       ""
       "In the REPL, (help) shows ways to explore: (pp x), (pa f), (apropos \"name\")."))
     (flush-output port))
@@ -676,6 +695,13 @@ USA.
      (lambda ()
        (param:load-init-file? #f))
      "Inhibits automatic loading of the ~/.scheme.init file.")
+
+   ;; At once, so that an error in a --load before it goes to the REPL.
+   (set-command-line-parser! "debug"
+     (lambda (command-line)
+       (set! debug-errors? #t)
+       (values (cdr command-line) #f))
+     "On an error in a script, or in batch mode, enters the REPL.")
 
    (simple-command-line-parser "suspend-file"
      (lambda ()
