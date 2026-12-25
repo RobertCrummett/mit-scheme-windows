@@ -84,6 +84,8 @@ def swank(program, work, mech):
     check(name + ' swank: create-repl', ok_value(ret) == list(names), ret)
     ret, ev = s.rex('(swank:set-package %s)' % elisp(names[0]))
     check(name + ' swank: set-package by that name', ok_value(ret) == list(names), ret)
+    ret, ev = s.rex('(swank:set-package %s)' % elisp(names[1]))
+    check(name + " swank: set-package by the prompt's name", ok_value(ret) == list(names), ret)
     ret, ev = s.rex('(swank:init-presentations)')
     check(name + ' swank: init-presentations', head(ret) == ':ok', ret)
     s.send('(:emacs-pong 0 0)')     # a message MIT does not know: ignored

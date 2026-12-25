@@ -480,7 +480,7 @@ USA.
 	   (if (not (environment? object))
 	       (error:wrong-type-datum object "environment"))
 	   object))
-	((global-environment-named pstring))
+	((global-environment-named pstring) => car)
 	(else
 	 (package/environment (find-package (read-from-string pstring) #t)))))
 
@@ -519,12 +519,17 @@ USA.
 		 #f
 		 (sort names symbol<?)))))
 
-(define (global-environment-named pstring) ;an environment, or #f
+;;; (ENVIRONMENT), or #f: system-global-environment is #f itself.  As the
+;;; prompt names it too: "user-generic" is user-generic-environment.
+(define (global-environment-named pstring)
   (let ((name (ignore-errors (lambda () (read-from-string pstring)))))
     (and (symbol? name)
-	 (eq? 'normal (environment-reference-type system-global-environment name))
-	 (let ((value (environment-lookup system-global-environment name)))
-	   (and (environment? value) value)))))
+	 (any (lambda (name)
+		(and (eq? 'normal
+			  (environment-reference-type system-global-environment name))
+		     (let ((value (environment-lookup system-global-environment name)))
+		       (and (environment? value) (list value)))))
+	      (list name (symbol name '-environment))))))
 
 (define anonymous-package-prefix
   "environment-")
