@@ -1,0 +1,22 @@
+# Tab completes a name from those the REPL's environment binds
+# (ide-completions); mit-scheme's reader folds case, so a name begun in
+# capitals completes in lower case.
+wait ]=>
+send (string-pad-l
+sleep 200
+send \t
+wait string-pad-left
+send  "ab" 4)\r
+wait ;Value
+send (STRING-PAD-R
+sleep 200
+send \t
+wait (string-pad-right
+send  "ab" 4)\r
+wait ;Value
+send (exit)\r
+#> 1 ]=> (string-pad-left "ab" 4)
+#> ;Value: "  ab"
+#>
+#> 1 ]=> (string-pad-right "ab" 4)
+#> ;Value: "ab  "

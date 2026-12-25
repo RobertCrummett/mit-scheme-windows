@@ -1,0 +1,10 @@
+# In mechanics Tab completes scmutils' names.
+#program mechanics
+wait ]=>
+send (Lagrange-equa
+sleep 200
+send \t
+wait Lagrange-equations
+send \x07
+wait Quit!
+send (exit)\r

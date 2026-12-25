@@ -1555,9 +1555,12 @@
 	     (prefix (substring buf start pt)))
 	(if (string=? prefix "")
 	    (insert! "  ")
-	    (complete-from! prefix (completions prefix)
+	    ;; A prefix in capitals completes in lower case, where the
+	    ;; reader folds case (ide-completions).
+	    (complete-from! prefix (ide-completions prefix)
 			    (lambda (name)
-			      (insert! (string-tail name (string-length prefix))))))))
+			      (delete-range! start pt)
+			      (insert! name))))))
 
     ;; In a string: a file name, in the directory typed so far (or the
     ;; working directory).  FROM is where its last part starts in BUF, after
@@ -1853,17 +1856,6 @@
 
 ;;;; Completion candidates
 
-(define (bound-names env)               ;in ENV and its ancestors, with repeats
-  (append (environment-bound-names env)
-	  (if (environment-has-parent? env)
-	      (bound-names (environment-parent env))
-	      '())))
-
-(define (completions prefix)
-  (dedupe (sort (filter (lambda (s) (string-prefix? prefix s))
-			(map symbol->string (bound-names (nearest-repl/environment))))
-		string<?)))
-
 ;; The names in directory DIR (as typed: relative to the working
 ;; directory) that start with PREFIX, ignoring case on Windows; a
 ;; directory's name ends in "/".
@@ -1906,14 +1898,6 @@
 			 (if (memv c '(#\\ #\")) (write-char #\\ out))
 			 (write-char c out))
 		       text))))
-
-(define (dedupe sorted)
-  (if (null? sorted)
-      '()
-      (let loop ((rest (cdr sorted)) (acc (list (car sorted))))
-	(cond ((null? rest) (reverse acc))
-	      ((string=? (car rest) (car acc)) (loop (cdr rest) acc))
-	      (else (loop (cdr rest) (cons (car rest) acc)))))))
 
 (define (common-prefix strings)
   (fold-left (lambda (a b)

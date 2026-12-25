@@ -1159,15 +1159,26 @@
     (hash-table-keys table)))
 
 ;;; PREFIX is folded to lower case if the reader folds case, as it does
-;;; what is typed.
+;;; what is typed.  The names that match are found first, and then made
+;;; unique: the REPL's Tab waits for this.
 (define (ide-completions prefix #!optional env)
   (safely (lambda ()
 	    (let ((prefix (if (param:reader-fold-case?)
 			      (string-downcase prefix)
 			      prefix)))
-	      (sort (filter (lambda (s) (string-prefix? prefix s))
-			    (map symbol->string (visible-names (->env env))))
-		    string<?)))
+	      (let loop ((names
+			  (sort (append-map
+				 (lambda (env)
+				   (filter (lambda (s) (string-prefix? prefix s))
+					   (map symbol->string
+						(environment-bound-names env))))
+				 (environment-chain (->env env)))
+				string<?))
+			 (unique '()))
+		(cond ((null? names) (reverse! unique))
+		      ((and (pair? unique) (string=? (car names) (car unique)))
+		       (loop (cdr names) unique))
+		      (else (loop (cdr names) (cons (car names) unique)))))))
 	  '()))
 
 (define (ide-apropos string #!optional env)
