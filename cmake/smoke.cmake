@@ -94,6 +94,13 @@ message_check(mit-scheme "--heap" - 1
 message_check(mechanics "--heap 100 --quiet" "(display (length (iota 1000)))\n" 0 "1000")
 message_check(mit-scheme "--heap 100 --quiet" "(define l (iota 1000000))\n" 20
   "mit-scheme: out of memory; try a larger --heap\\.\n")
+# Environment variables, by names in any case, as Windows has them: also
+# a name outside ASCII.
+set(ENV{ΑΒΓ_SMOKE} "καλή μέρα")
+message_check(mit-scheme "--quiet"
+  "(display (list (get-environment-variable \"αβγ_smoke\") (string? (get-environment-variable \"path\"))))\n"
+  0 "\\(καλή μέρα #t\\)")
+unset(ENV{ΑΒΓ_SMOKE})
 # Scripts, and batch mode
 message_check(mit-scheme "nosuch.scm" - 1
   "mit-scheme: can't find nosuch\\.scm: file does not exist\\.\n")
