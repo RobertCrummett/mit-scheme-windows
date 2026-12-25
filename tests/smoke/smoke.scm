@@ -99,7 +99,17 @@
        (and (equal? (map file-namestring (directory-read "smoke-folder/"))
 		    '("Loud.SCM" "one.scm"))
 	    (equal? (map file-namestring (directory-read "smoke-folder/*.scm"))
+		    '("Loud.SCM" "one.scm"))
+	    (equal? (sort (directory-file-names "smoke-folder/") string<?)
 		    '("Loud.SCM" "one.scm"))))
+;; A folder whose name is not ASCII.
+(if (not (file-directory? "smoke-é"))
+    (make-directory "smoke-é"))
+(call-with-output-file "smoke-é/λ.scm" (lambda (port) port))
+(check "listing a folder named in Unicode"
+       (and (equal? (map file-namestring (directory-read "smoke-é/"))
+		    '("λ.scm"))
+	    (equal? (directory-file-names "smoke-é/") '("λ.scm"))))
 ;; SCM is a source file's type, as scm is: loaded as one, and sf names
 ;; what it writes from it.
 (load "smoke-folder/LOUD.SCM")
