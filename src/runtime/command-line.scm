@@ -226,8 +226,11 @@ USA.
 ;;; ends Scheme as an error there does (exit-if-batch-error): one line,
 ;;; "FILE:LINE: message" while a source file loads, or else "mit-scheme:
 ;;; message", and status 14.  (The REPL would go on reading the input.)
-;;; Little is done before the stack is unwound, which may be full: asking
-;;; whether the input is a terminal there crashes, after a stack overflow.
+;;; Little is done before the stack is unwound.  After a stack overflow it
+;;; is full, with interrupts off: there, blocking interrupts, as asking
+;;; whether the input is a terminal does (it opens a channel), enables the
+;;; stack-overflow interrupt (in interrupt-mask/gc-ok), which the microcode
+;;; signals again at once, and again, until the stack runs out: a crash.
 (define (batch-abort-message message)
   (let ((where (let ((where (current-load-location)))
 		 (and where (cons (car where) (cdr where)))))
