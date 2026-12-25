@@ -143,6 +143,26 @@
 (graphics-operation device 'press 10 -1.5 1)
 (check "graphics discard-events" (pressed? 10 -1.5 1))
 
+;;; A size is an integer from 1 to 16384, exact or not, and a place an
+;;; integer under a million either way; anything else is an error,
+;;; before anything is done.
+(define (bad-range? thunk)
+  (let ((v (attempt thunk)))
+    (and (string? v) (string-search-forward "correct range" v 0) #t)))
+(check "graphics sizes and places"
+       (and (bad-range? (lambda () (make-graphics-device 'win32 0 10)))
+	    (bad-range? (lambda () (make-graphics-device 'win32 10 16385)))
+	    (bad-range? (lambda () (make-graphics-device 'win32 10.5 10)))
+	    (bad-range?
+	     (lambda () (graphics-operation device 'resize-window 120 'a)))
+	    (bad-range?
+	     (lambda () (graphics-operation device 'move-window 1000000 0)))
+	    (eq? #t (attempt
+		     (lambda ()
+		       (graphics-close (make-graphics-device 'win32 30. 20))
+		       (graphics-operation device 'move-window -10. 20)
+		       #t)))))
+
 ;;; 64 windows can be open: DEVICE and 63 more.
 (check "graphics too many windows"
        (let loop ((opened '()))

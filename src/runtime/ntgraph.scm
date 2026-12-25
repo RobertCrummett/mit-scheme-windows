@@ -175,6 +175,20 @@ USA.
 
 ;;;; Operations
 
+;;; A window's width or height, in pixels: an integer (exact or not)
+;;; from 1 to 16384, as in the macOS port.
+(define (window-size size caller)
+  (if (and (integer? size) (<= 1 size 16384))
+      (exact size)
+      (error:bad-range-argument size caller)))
+
+;;; A window's place, in pixels: an integer (exact or not) under a
+;;; million either way.
+(define (window-place v caller)
+  (if (and (integer? v) (< (abs v) 1000000))
+      (exact v)
+      (error:bad-range-argument v caller)))
+
 (define (win32-graphics/available?)
   ((ucode-primitive win32-graphics-available? 0)))
 
@@ -183,8 +197,14 @@ USA.
 (define (win32-graphics/open descriptor->device #!optional width height
 			     palette)
   (declare (ignore palette))
-  (let* ((width (if (default-object? width) 512 width))
-	 (height (if (default-object? height) 512 height))
+  (let* ((width
+	  (if (default-object? width)
+	      512
+	      (window-size width 'make-graphics-device)))
+	 (height
+	  (if (default-object? height)
+	      512
+	      (window-size height 'make-graphics-device)))
 	 (index ((ucode-primitive win32-graphics-open 5)
 		 width height (utf8 "Scheme Graphics")
 		 -1000000 -1000000))	;the system's choice
@@ -310,10 +330,15 @@ USA.
 ;;; As with X geometry, a negative X or Y counts from the right or bottom
 ;;; edge of the screen.
 (define (win32-graphics/move-window device x y)
-  ((ucode-primitive win32-graphics-move 3) (index device) x y))
+  ((ucode-primitive win32-graphics-move 3)
+   (index device)
+   (window-place x 'move-window)
+   (window-place y 'move-window)))
 
 (define (win32-graphics/resize-window device width height)
-  (let ((window (descriptor device)))
+  (let ((window (descriptor device))
+	(width (window-size width 'resize-window))
+	(height (window-size height 'resize-window)))
     ((ucode-primitive win32-graphics-resize 3)
      (window-index window) width height)
     (set-window-width! window width)
