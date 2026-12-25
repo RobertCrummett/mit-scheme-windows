@@ -368,11 +368,11 @@ USA.
     (and (pair? names)
 	 (string-append "Did you mean " (names-phrase names) "?"))))
 
-;;; " (did you mean a or b?)", or ""
+;;; "; did you mean a or b?", or "", as for an option (command-line-error)
 (define (condition-hint condition)
   (let ((names (condition-suggestions condition)))
     (if (pair? names)
-	(string-append " (did you mean " (names-phrase names) "?)")
+	(string-append "; did you mean " (names-phrase names) "?")
 	"")))
 
 ;;; The names bound in ENVIRONMENT and its ancestors, as strings.

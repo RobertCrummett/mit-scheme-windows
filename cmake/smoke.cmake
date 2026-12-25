@@ -171,7 +171,7 @@ message_check(mit-scheme "--quiet" "(load \"unwind.scm\")\n" 14
 message_check(mit-scheme "--quiet --args a b --eval \"(begin (display (command-line-arguments)) (exit))\"" "(exit 7)\n" 0
   "\\(a b\\)")
 message_check(mechanics "unbound.scm" - 14
-  "unbound\\.scm:3: Unbound variable: lagrange-equations \\(did you mean Lagrange-equations[^)]*\\?\\)\n")
+  "unbound\\.scm:3: Unbound variable: lagrange-equations; did you mean Lagrange-equations or Lagrange-equations-1\\?\n")
 message_check(mit-scheme "--quiet" "(display \"before\")\n(car 1)\n(display \"after\")\n" 14
   "before\nmit-scheme: ${car-error}\n")
 message_check(mit-scheme "--quiet" "(load \"loaded.scm\")\n(first-of 1)\n" 14
