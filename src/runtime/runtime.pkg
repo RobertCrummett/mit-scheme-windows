@@ -1976,7 +1976,9 @@ USA.
 	  console-i/o-port?
 	  console-error-port)
   (export (runtime emacs-interface)
-	  the-console-port))
+	  the-console-port)
+  (export (runtime save/restore)
+	  with-console-output-held))
 
 (define-package (runtime continuation)
   (files "contin")

@@ -46,7 +46,7 @@ USA.
 			       (discretionary-write-char
 				,operation/discretionary-write-char)
 			       (discretionary-flush-output
-				,generic-io/flush-output)
+				,operation/discretionary-flush-output)
 			       (peek-char ,generic-io/peek-char)
 			       (read-char ,operation/read-char)
 			       (read-finish ,operation/read-finish)
@@ -138,6 +138,21 @@ USA.
 		    (generic-io/read-char port)
 		    (loop)))))))
   (output-port/discretionary-flush port))
+
+;;; Windows port: what is written to the console goes out at each
+;;; discretionary flush (every write-string), but within
+;;; with-console-output-held only at its end: so the banner, some 95
+;;; writes of 50 us or more each to a pseudoconsole, is one.
+(define console-output-held? #f)
+
+(define (with-console-output-held thunk)
+  (dynamic-wind (lambda () unspecific)
+		(lambda () (fluid-let ((console-output-held? #t)) (thunk)))
+		(lambda () (generic-io/flush-output the-console-port))))
+
+(define (operation/discretionary-flush-output port)
+  (if (not console-output-held?)
+      (generic-io/flush-output port)))
 
 (define (operation/discretionary-write-char port char)
   (if (and (echo-input? port)

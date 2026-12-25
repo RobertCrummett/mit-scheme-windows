@@ -169,32 +169,35 @@ USA.
 	 (if (default-object? port)
 	     (current-output-port)
 	     (guarantee textual-output-port? port 'identify-world))))
-    (with-note-style port
-      (lambda ()
-	(write-string "MIT/GNU Scheme running under " port)
-	(write-string microcode-id/operating-system-variant port)
-	(newline port)
-	(newline port)
-	(write-mit-scheme-copyright port #!default #!default #t)
-	(newline port)
-	(write-mit-scheme-license port #!default #t)
-	(newline port)
-	(newline port)
-	(if time-world-saved
-	    (begin
-	      (write-string world-id port)
-	      (write-string " saved on " port)
-	      (write-string (decoded-time/date-string time-world-saved) port)
-	      (write-string " at " port)
-	      (write-string (decoded-time/time-string time-world-saved) port)
-	      (newline port)))
-	(write-strings-in-columns (subsystem-summary)
-				  port
-				  #t
-				  1
-				  "  "
-				  " || "
-				  "")))))
+    ;; Windows port: in one write to the console
+    (with-console-output-held
+     (lambda ()
+       (with-note-style port
+	 (lambda ()
+	   (write-string "MIT/GNU Scheme running under " port)
+	   (write-string microcode-id/operating-system-variant port)
+	   (newline port)
+	   (newline port)
+	   (write-mit-scheme-copyright port #!default #!default #t)
+	   (newline port)
+	   (write-mit-scheme-license port #!default #t)
+	   (newline port)
+	   (newline port)
+	   (if time-world-saved
+	       (begin
+		 (write-string world-id port)
+		 (write-string " saved on " port)
+		 (write-string (decoded-time/date-string time-world-saved) port)
+		 (write-string " at " port)
+		 (write-string (decoded-time/time-string time-world-saved) port)
+		 (newline port)))
+	   (write-strings-in-columns (subsystem-summary)
+				     port
+				     #t
+				     1
+				     "  "
+				     " || "
+				     "")))))))
 
 (define (subsystem-summary)
   (cons (get-subsystem-identification-string "Release")
