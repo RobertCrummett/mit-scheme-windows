@@ -204,6 +204,31 @@ USA.
 		 (and where (cons (car where) (cdr where))))
 	       (if (string? message) message "Abort!"))))))
 
+;;; Called by a REPL's abort restart (rep.scm), after exit-if-script-aborts,
+;;; for the start of the message that the REPL shows once the stack is
+;;; unwound.  In batch mode with input that isn't typed, as from a pipe, it
+;;; ends Scheme as an error there does (exit-if-batch-error): one line,
+;;; "FILE:LINE: message" while a source file loads, or else "mit-scheme:
+;;; message", and status 14.  (The REPL would go on reading the input.)
+;;; Out of memory has a message of its own, which exits (gc.scm).  Little
+;;; is done before the stack is unwound, which may be full: asking whether
+;;; the input is a terminal there crashes, after a stack overflow.
+(define (batch-abort-message message)
+  (let ((where (let ((where (current-load-location)))
+		 (and where (cons (car where) (cdr where)))))
+	(text (cond ((default-object? message) "Abort!")
+		    ((string? message) message)
+		    (else #f))))
+    (cmdl-message/active
+     (lambda (port)
+       port
+       (if (and text
+		(nearest-cmdl/batch-mode?)
+		(not (channel-type=terminal? (tty-input-channel))))
+	   (begin
+	     (write-one-line where (lambda (port) (write-string text port)))
+	     (exit-quietly 14)))))))
+
 ;;; An error that no handler took (scmutils' default handlers have had
 ;;; their turn), where there is no REPL to show it to: in a script, exit 1;
 ;;; in batch mode (--quiet) with input that isn't typed, as from a pipe,

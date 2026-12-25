@@ -383,8 +383,8 @@ does not know is an error (exit code 1), which names the nearest one.
   mechanics.exe --load file.scm  load a file, then the REPL
   mit-scheme.exe --eval "(display 42)"
   mit-scheme.exe --quiet < in    no banner, prompts or values: for input
-                                 from a pipe or a file; an error ends it,
-                                 with one line (exit code 14)
+                                 from a pipe or a file; an error or an
+                                 abort ends it, with one line (exit code 14)
 
 Scheme's library (its bands, debugging information, and scmutils'
 sources) is built into mit-scheme.exe; mechanics.exe uses the one in

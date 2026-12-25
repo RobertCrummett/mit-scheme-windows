@@ -3676,6 +3676,7 @@ USA.
   (export (runtime garbage-collector)
 	  out-of-memory-exit)
   (export (runtime rep)
+	  batch-abort-message
 	  did-you-mean
 	  exit-if-script-aborts)
   (export (runtime save/restore)

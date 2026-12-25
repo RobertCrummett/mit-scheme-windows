@@ -133,6 +133,13 @@ message_check(mit-scheme "lines.scm" - 1 "lines\\.scm:9: ${car-error}\n")
 message_check(mit-scheme "attributes.scm" - 0 "#t")
 message_check(mit-scheme "deep.scm" - 1
   "deep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
+# And in batch mode with input from a file, which then ends, as for an
+# error: the line of the form if a file was being loaded.
+message_check(mit-scheme "--quiet"
+  "(define (f n) (+ 1 (f n)))\n(f 0)\n(display \"after\")\n" 14
+  "mit-scheme: Aborting!: maximum recursion depth exceeded\n")
+message_check(mit-scheme "--quiet" "(load \"deep.scm\")\n(display \"after\")\n" 14
+  "\n;Loading \"deep\\.scm\"\\.\\.\\.[^\n]*\ndeep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
 message_check(mit-scheme "--quiet --args a b --eval \"(begin (display (command-line-arguments)) (exit))\"" "(exit 7)\n" 0
   "\\(a b\\)")
 message_check(mechanics "unbound.scm" - 1

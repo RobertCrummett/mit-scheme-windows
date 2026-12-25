@@ -193,6 +193,7 @@ USA.
 	   (exit-if-script-aborts message)
 	   (continuation
 	    (cmdl-message/append
+	     (batch-abort-message message)
 	     (cmdl-message/active
 	      (lambda (port)
 		;; Inform the port that the default directory has changed.
