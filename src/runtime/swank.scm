@@ -572,7 +572,7 @@ USA.
 ;;; Values are written as the console's REPL writes them (in mechanics,
 ;;; simplified, as scmutils' REPL does).
 (define (interactive-eval sexp socket nl? #!optional env)
-  (receive vals (repl-eval sexp socket env)
+  (receive vals (swank-repl-eval sexp socket env)
     (call-with-output-string
       (lambda (port)
 	(hook/repl-write vals sexp (make-repl (nearest-repl) port (buffer-env)))
@@ -587,7 +587,7 @@ USA.
 	      (procedure sexp)
 	      (loop)))))))
 
-(define (repl-eval sexp socket #!optional env)
+(define (swank-repl-eval sexp socket #!optional env)
   (with-output-to-repl socket
     (lambda ()
       (with-repl-eval-boundary 'swank
@@ -1445,7 +1445,8 @@ swank:xref
 (define (swank:sldb-return-from-frame socket index string)
   (let ((frame (sldb-get-frame index)))
     ((stack-frame->continuation frame)
-     (repl-eval (read-from-string string) socket (frame-environment index)))))
+     (swank-repl-eval (read-from-string string) socket
+		      (frame-environment index)))))
 
 ;;;; Completion
 

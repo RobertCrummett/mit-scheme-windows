@@ -568,9 +568,7 @@
 
 (define (slynk-eval sexp env)
   (receive vals
-      ;; The runtime's repl-eval, not swank.scm's.
-      ((environment-lookup system-global-environment 'repl-eval)
-       sexp env (make-repl (nearest-repl) slynk-output-port env))
+      (repl-eval sexp env (make-repl (nearest-repl) slynk-output-port env))
     (map (lambda (value)
 	   (cons value (slynk-value-text value sexp env)))
 	 vals)))
