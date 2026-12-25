@@ -8,6 +8,7 @@
 ;;; own, and defines these globally:
 ;;;
 ;;; (ide-definitions symbol env)   => ((file line column) ...)
+;;; (ide-definition-texts symbol env) => ((file line column text) ...)
 ;;; (ide-source-text file)         => string, or #f
 ;;; (ide-arglist symbol env)       => "(name a b #!optional c)", or #f
 ;;; (ide-documentation symbol env) => string, or #f
@@ -715,16 +716,32 @@
 	    (env (->env env))
 	    (value (value-of name env))
 	    (locate (source-locator)))
-       (delete-duplicates		;the first at each (file line)
+       (delete-duplicates
 	(append (if (and locate (procedure? value))
 		    (let ((location (locate value)))
 		      (if location (list location) '()))
 		    '())
 		(filter-map definition-location (find-definitions name env)))
-	(lambda (a b)
-	  (and (equal? (car a) (car b))
-	       (= (cadr a) (cadr b)))))))
+	same-line?)))
    '()))
+
+;;; The definitions of ide-definitions that are in the sources, each with
+;;; its text, as written: ((file line column text) ...).
+(define (ide-definition-texts symbol #!optional env)
+  (safely
+   (lambda ()
+     (delete-duplicates
+      (filter-map (lambda (definition)
+		    (let ((location (definition-location definition)))
+		      (and location
+			   (append location (list (definition-text definition))))))
+		  (find-definitions (->symbol symbol) (->env env)))
+      same-line?))
+   '()))
+
+(define (same-line? a b)		;of (file line ...): the first is kept
+  (and (equal? (car a) (car b))
+       (= (cadr a) (cadr b))))
 
 ;;;; Arglists
 
@@ -1260,6 +1277,7 @@
   (add-event-receiver! event:after-restore reset!))
 
 (define ide-exports
-  '(ide-definitions ide-source-text ide-arglist ide-documentation
-    ide-documentation-parts ide-completions ide-apropos ide-arity-text
-    ide-definer ide-frame-location ide-note-file! ide-references))
+  '(ide-definitions ide-definition-texts ide-source-text ide-arglist
+    ide-documentation ide-documentation-parts ide-completions ide-apropos
+    ide-arity-text ide-definer ide-frame-location ide-note-file!
+    ide-references))
