@@ -75,16 +75,20 @@ USA.
   (let ((dx (- (window-x-right window) (window-x-left window)))
 	(dy (- (window-y-top window) (window-y-bottom window))))
     (set-window-x-scale! window
-			 (if (zero? dx) 0 (/ (- (window-width window) 1) dx)))
+			 (if (zero? dx) 0. (/ (- (window-width window) 1.) dx)))
     (set-window-y-scale! window
-			 (if (zero? dy) 0 (/ (- (window-height window) 1) dy)))))
+			 (if (zero? dy) 0. (/ (- (window-height window) 1.) dy)))))
 
+;;; In flonums: a scale that is an exact rational, as (frame -1 1 -1 1)
+;;; makes, is converted to a flonum at every point otherwise.
 (define (pixel v)
-  (cond ((not (real? v)) 0)
-	((nan? v) 0)
-	((< v -1000000) -1000000)
-	((> v 1000000) 1000000)
-	(else (exact (round v)))))
+  (if (real? v)
+      (let ((v (exact->inexact v)))
+	(cond ((flo:nan? v) 0)
+	      ((flo:< v -1e6) -1000000)
+	      ((flo:> v 1e6) 1000000)
+	      (else (flo:round->exact v))))
+      0))
 
 (define (device-x window x)
   (pixel (* (- x (window-x-left window)) (window-x-scale window))))
