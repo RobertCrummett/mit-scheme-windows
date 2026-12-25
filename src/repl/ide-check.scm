@@ -699,8 +699,12 @@
 
 (define (collect-definition! form scope)
   (let ((items (and (list-node? form) (node-items form))))
-    (case (special-form-name form scope)
-      ((define define-integrable)
+    (case (let ((name (special-form-name form scope)))
+	    (case (ide-definer name)	;ide.scm's list of definers
+	      ((name) 'define)
+	      ((syntax) 'define-syntax)
+	      (else name)))
+      ((define)
        (if (pair? (cdr items))
 	   (let loop ((target (cadr items)) (curried? #f))
 	     (cond ((symbol-node? target)
