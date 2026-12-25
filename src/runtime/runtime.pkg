@@ -4503,6 +4503,8 @@ USA.
 	  repl-history/read
 	  repl-history/record!
 	  repl-history/size
+	  repl-no-value!
+	  repl-no-value?
 	  repl-printer-history-size
 	  repl-read
 	  repl-reader-history-size

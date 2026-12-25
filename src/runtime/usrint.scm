@@ -320,7 +320,8 @@ USA.
 
 (define (default/write-values port expression vals)
   (declare (ignore expression))
-  (if (not (nearest-cmdl/batch-mode?))
+  (if (not (or (nearest-cmdl/batch-mode?)
+	       (repl-no-value? vals)))
       (with-output-port-terminal-mode port 'cooked
 	(lambda ()
 

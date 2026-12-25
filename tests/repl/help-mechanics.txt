@@ -1,0 +1,22 @@
+# (help) in mechanics: scmutils' (source 'name) too, and no value for
+# it: no ";No return value.".  The next unspecified value is written as
+# before.
+#program mechanics
+wait ]=>
+send (help)\r
+wait --help shows
+wait ]=>
+send (if #f #f)\r
+wait ;No return
+wait ]=>
+send (exit)\r
+#> 1 ]=> (help)
+#> (pp x)                 pretty-print x (a procedure you wrote: its code)
+#> (pa f)                 the parameters of procedure f
+#> (apropos "vector")     the bound names that contain "vector"
+#> (source 'Lagrangian)   where Lagrangian is defined, and how
+#> (restart 1)            after an error, back to level 1; (restart) for more
+#> (exit)                 leave; mechanics --help shows the options
+#>
+#> 1 ]=> (if #f #f)
+#> ;No return value.

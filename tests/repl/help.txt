@@ -1,0 +1,20 @@
+# (help) shows ways to explore, and the REPL writes no value for it: no
+# ";Unspecified return value".  The next unspecified value is written
+# as before.
+wait ]=>
+send (help)\r
+wait --help shows
+wait ]=>
+send (if #f #f)\r
+wait ;Unspecified
+wait ]=>
+send (exit)\r
+#> 1 ]=> (help)
+#> (pp x)                 pretty-print x (a procedure you wrote: its code)
+#> (pa f)                 the parameters of procedure f
+#> (apropos "vector")     the bound names that contain "vector"
+#> (restart 1)            after an error, back to level 1; (restart) for more
+#> (exit)                 leave; mit-scheme --help shows the options
+#>
+#> 1 ]=> (if #f #f)
+#> ;Unspecified return value

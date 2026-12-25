@@ -486,8 +486,9 @@ USA.
 
 ;;;; Help
 
-;;; (help) in the REPL.
+;;; (help) in the REPL, which then writes no value for it.
 (define (help)
+  (repl-no-value!)
   (let ((port (current-output-port)))
     (fresh-line port)
     (for-each

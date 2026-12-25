@@ -133,6 +133,7 @@ USA.
   (cond ((nearest-cmdl/batch-mode?) unspecific)
 	((scmutils/plain-values? (cmdl/port repl))
 	 (saved-repl-write (map scmutils/plain-value objects) s-expression repl))
+	((repl-no-value? objects) unspecific)	;as after (help)
 	(else (scmutils/repl-write-values objects repl))))
 
 (define (scmutils/plain-values? port)

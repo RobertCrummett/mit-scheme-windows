@@ -525,8 +525,28 @@ USA.
     (%repl-eval/write s-expression environment repl)))
 
 (define (%repl-eval/write s-expression environment repl)
+  (set! no-value? #f)
   (receive vals (%repl-eval s-expression environment repl)
     (hook/repl-write vals s-expression repl)))
+
+;;; Windows port: a procedure that has said all there is, as (help) does,
+;;; calls REPL-NO-VALUE!, and the REPL then writes no line for the value
+;;; of the evaluation if it is unspecified: no ";Unspecified return
+;;; value".  The procedures that write values ask REPL-NO-VALUE?, which
+;;; answers once.
+(define no-value? #f)
+
+(define (repl-no-value!)
+  (set! no-value? #t)
+  unspecific)
+
+(define (repl-no-value? vals)
+  (let ((asked? no-value?))
+    (set! no-value? #f)
+    (and asked?
+	 (or (null? vals)
+	     (and (null? (cdr vals))
+		  (undefined-value? (car vals)))))))
 
 (define (optional-repl repl caller)
   (if (default-object? repl)
