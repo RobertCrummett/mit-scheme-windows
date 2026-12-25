@@ -95,7 +95,7 @@ characters.
     cmake/           the build's steps, as CMake scripts
     src/microcode/   the C program (MIT's, with the Windows layer nt*.c)
     src/runtime/     MIT's runtime, with the Windows files restored
-    src/repl/        the REPL's line editor
+    src/repl/        the REPL's line editor and the editors' servers
     src/scmutils/    scmutils 20230902 as MIT released it, and windows.scm
     src/bands/       the Scheme that makes the bands
     tests/           MIT's tests, smoke/, repl/, editors/ and bench/
