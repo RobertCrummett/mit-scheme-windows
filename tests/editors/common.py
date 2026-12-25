@@ -100,18 +100,26 @@ def is_mechanics(program):
 # (on SIGTERM too).  A script killed outright runs no atexit: on Windows,
 # where cmake's TIMEOUT kills so, the script and all it starts are in a
 # job that the system ends with it; on Unix a watcher process, told each
-# process started, kills those left when its pipe from the script closes.
+# process started and ended, kills those left when its pipe from the
+# script closes.
 # ptytest's program ends with ptytest.
 
 processes = []                          # those started, perhaps not ended
 watcher = None                          # Unix: the pipe to kill_with_script's watcher
 
+def tell_watcher(line):                 # if there is a watcher still reading
+    global watcher
+    if watcher:
+        try:
+            watcher.write(line + '\n')
+        except OSError:                 # it has gone: the tests go on without it
+            watcher = None
+
 def popen(args, **options):
     """subprocess.Popen, for a process that ends with the test."""
     proc = subprocess.Popen(args, **options)
     processes.append(proc)
-    if watcher:
-        watcher.write('%d\n' % proc.pid)
+    tell_watcher('%d' % proc.pid)
     return proc
 
 def end_processes(since=0):
@@ -123,6 +131,8 @@ def end_processes(since=0):
                 proc.wait(20)
             except subprocess.TimeoutExpired:
                 pass
+        if proc.returncode is not None:  # its pid may be another's soon
+            tell_watcher('-%d' % proc.pid)
     del processes[since:]
 
 def kill_on_close():
@@ -143,37 +153,45 @@ def kill_on_close():
     kernel32.AssignProcessToJobObject(job, w.HANDLE(-1))       # -1: this process
 
 def kill_with_script():
-    """Fork a watcher, which is sent the pid of each process started and
-    kills those of this process group still running once its pipe from
-    this process closes without "done": when this process was killed
-    outright.  The pipe's other end is not inherited by what is started."""
+    """Fork a watcher, which is sent the pid of each process started (and,
+    negated, of each ended) and kills those of this process group still
+    running once its pipe from this process closes without "done": when
+    this process was killed outright.  The pipe's other end is not
+    inherited by what is started.  The watcher outlives the signals that
+    end this process, and never returns to the script."""
     read, write = os.pipe()
     if os.fork() == 0:
-        os.close(write)
-        signal.signal(signal.SIGINT, signal.SIG_IGN)    # the terminal's C-c is for the script
-        null = os.open(os.devnull, os.O_RDWR)
-        for fd in (0, 1, 2):
-            os.dup2(null, fd)
-        group, pids = os.getpgid(0), []
-        with os.fdopen(read) as f:
-            for line in f:
+        try:
+            os.close(write)
+            for s in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
+                signal.signal(s, signal.SIG_IGN)
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            group, pids = os.getpgid(0), set()
+            for line in os.fdopen(read):
                 if line == 'done\n':
-                    os._exit(0)
-                pids.append(int(line))
-        for pid in pids:
-            try:
-                if os.getpgid(pid) == group:
-                    os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-        os._exit(0)
+                    break
+                pid = int(line)
+                if pid > 0:
+                    pids.add(pid)
+                else:
+                    pids.discard(-pid)
+            else:                       # closed without "done"
+                for pid in pids:
+                    try:
+                        if os.getpgid(pid) == group:
+                            os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+        finally:
+            os._exit(0)
     os.close(read)
     return os.fdopen(write, 'w', buffering=1)
 
 def at_exit():
     end_processes()
-    if watcher:
-        watcher.write('done\n')
+    tell_watcher('done')
 
 atexit.register(at_exit)
 signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
