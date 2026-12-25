@@ -51,6 +51,13 @@
 	      (not (source-location (eval (list 'lambda '(x) 'x)
 					  system-global-environment)))
 	      (not (source-location car)))))
+;; A folder's files, without "." and "..".
+(if (not (file-directory? "smoke-folder"))
+    (make-directory "smoke-folder"))
+(call-with-output-file "smoke-folder/one.scm" (lambda (port) port))
+(check "directory listing"
+       (equal? (map file-namestring (directory-read "smoke-folder/"))
+	       '("one.scm")))
 ;; A short sleep is as long as asked, not until the next 50 ms poll.  The
 ;; median of five: the first may start just before a poll, and a busy
 ;; machine may wake a thread late.

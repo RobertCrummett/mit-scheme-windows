@@ -68,15 +68,19 @@ USA.
 						 (pathname-type instance))))
 			 pathnames)))))))
 
+;;; Windows port: the names in the directory PATHNAME, but for "." and
+;;; "..", which are the directory and the one above it, not its files.
 (define (generate-directory-pathnames pathname)
   (let ((channel (directory-channel-open (->namestring pathname))))
     (let loop ((result '()))
       (let ((name (directory-channel-read channel)))
-	(if name
-	    (loop (cons name result))
-	    (begin
-	      (directory-channel-close channel)
-	      result))))))
+	(cond ((not name)
+	       (directory-channel-close channel)
+	       result)
+	      ((or (string=? name ".") (string=? name ".."))
+	       (loop result))
+	      (else
+	       (loop (cons name result))))))))
 
 (define (match-component pattern instance)
   (or (eq? pattern 'wild)

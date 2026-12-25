@@ -1878,7 +1878,6 @@
 		  (lambda (pathname)
 		    (let ((name (file-namestring pathname)))
 		      (and (match? prefix name)
-			   (not (member name '("." "..")))
 			   (if (file-directory? pathname)
 			       (string-append name "/")
 			       name))))
