@@ -220,16 +220,27 @@ OS_announcement (void)
 /* Memory Allocation */
 
 /* Compiled code lives in the heap, so it must be executable.  Any
-   address will do: an x86-64 datum holds a whole user-mode address.  */
+   address will do: an x86-64 datum holds a whole user-mode address.
+   But the heap is at the same address in every process if it can be,
+   so that a band saved by one, such as the build's all.com, loads in
+   another without being relocated, which takes longer than reading it.
+   Windows puts what it places itself far below (heaps and stacks) or
+   far above (programs and libraries) this address.  */
+
+#define HEAP_ADDRESS ((void *) 0x400000000000)
 
 char *
 NT_allocate_heap (uintptr_t size, uintptr_t * handle)
 {
+  void * heap
+    = (VirtualAlloc (HEAP_ADDRESS, size, (MEM_RESERVE | MEM_COMMIT),
+		     PAGE_EXECUTE_READWRITE));
+  if (heap == 0)
+    heap
+      = (VirtualAlloc (0, size, (MEM_RESERVE | MEM_COMMIT),
+		       PAGE_EXECUTE_READWRITE));
   (*handle) = size;
-  return
-    ((char *)
-     (VirtualAlloc (0, size, (MEM_RESERVE | MEM_COMMIT),
-		    PAGE_EXECUTE_READWRITE)));
+  return ((char *) heap);
 }
 
 void
