@@ -1849,18 +1849,7 @@
 		(primitive-procedure-documentation procedure)))
 	  (else
 	   (string-append (symbol->string symbol) " takes "
-			  (arity-text (procedure-arity procedure)))))))
-
-(define (arity-text arity)
-  (let ((low (procedure-arity-min arity))
-	(high (procedure-arity-max arity)))
-    (define (arguments n)
-      (cond ((= n 0) "no arguments")
-	    ((= n 1) "1 argument")
-	    (else (string-append (number->string n) " arguments"))))
-    (cond ((not high) (string-append "at least " (arguments low)))
-	  ((= low high) (arguments low))
-	  (else (string-append (number->string low) " to " (arguments high))))))
+			  (ide-arity-text (procedure-arity procedure)))))))
 
 ;;;; Completion candidates
 
