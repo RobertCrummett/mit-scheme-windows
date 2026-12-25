@@ -185,7 +185,7 @@ evaluation then waits for Scheme to start; a prompt ends a reply
 however the output is split as it is read, which on a busy computer can
 be anywhere; what comes between evaluations is shown a line as soon as
 it cannot be the value, and not in pieces; each of several forms gets
-its value; a file in a folder whose name has \ loads (<localleader>ef);
+its value; a file loads, backslashes and all (<localleader>ef);
 and <localleader>ei interrupts Scheme (back to the top level, ";Quit!")
 with C-c on a line, as Conjure's SIGINT would end Scheme on Windows.
 
