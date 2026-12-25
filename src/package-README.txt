@@ -42,8 +42,8 @@ letters (as y) goes a line below, with the exponent in its column.  An
 up is in round brackets and a down in square ones.  Written to a file or
 a pipe it is plain ASCII, unless (set! scmutils/unicode-display? #t).
 
-(source 'name) shows the definition of any of scmutils' procedures, as
-written in its source, with the file and line.
+(source 'name) shows how a name is defined, as written, with the file
+and line: in scmutils, in Scheme's runtime, or in a file you loaded.
 
 Graphics windows keep their pictures when covered or resized, and do
 not take the keyboard from the console.  Closing one hides it; the next
