@@ -151,8 +151,40 @@ USA.
 	    (lambda ()
 	      ((ucode-primitive win32-close-registry-key 1) key)))))))
 
+;;; Windows compares the names of environment variables as it upcases
+;;; them, a character at a time.  So does this table, quickly for ASCII:
+;;; a string-ci table folds every name with all of Unicode's case rules,
+;;; and Scheme's start fills it with the whole environment.  (Without a
+;;; comparator: the first table is made before comparators work.)
 (define (os/make-env-cache)
-  (make-string-ci-hash-table))
+  (make-hash-table*
+   (make-hash-table-type env-name-hash env-name=? #f
+			 hash-table-entry-type:strong)))
+
+(define (env-name-code char)
+  (let ((n (char->integer char)))
+    (cond ((fix:< n #x61) n)
+	  ((fix:< n #x7B) (fix:- n #x20))	;a-z
+	  ((fix:< n #x80) n)
+	  (else (char->integer (char-upcase char))))))
+
+(define (env-name=? a b)
+  (let ((n (string-length a)))
+    (and (fix:= n (string-length b))
+	 (let loop ((i 0))
+	   (or (fix:= i n)
+	       (and (fix:= (env-name-code (string-ref a i))
+			   (env-name-code (string-ref b i)))
+		    (loop (fix:+ i 1))))))))
+
+(define (env-name-hash name #!optional modulus)
+  (let ((n (string-length name)))
+    (let loop ((i 0) (h 0))
+      (if (fix:< i n)
+	  (loop (fix:+ i 1)
+		(fix:and (fix:+ (fix:* h 31) (env-name-code (string-ref name i)))
+			 #xFFFFFF))
+	  (if (default-object? modulus) h (fix:remainder h modulus))))))
 
 (define (current-home-directory)
   (or (existing-directory (get-environment-variable "HOME"))
