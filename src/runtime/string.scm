@@ -1854,8 +1854,13 @@ USA.
       string
       (string->utf8 string)))
 
+;; ASCII is the same in UTF-8, and checking for it is much quicker than
+;; decoding: Scheme's start reads the whole environment.
 (define (string-from-primitive string)
-  (if (and utf8-names? (legacy-string? string))
+  (if (and utf8-names?
+	   (legacy-string? string)
+	   (not (every-loop (lambda (cp) (fix:< cp #x80))
+			    cp1-ref string 0 (ustring-length string))))
       (utf8->string (legacy-string->bytevector string))
       string))
 
