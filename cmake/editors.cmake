@@ -13,7 +13,14 @@ if(NOT PYTHON OR NOT EXISTS "${PYTHON}")
   message("editors: skipped: it needs Python 3, which CMake did not find")
   return()
 endif()
+# REMOVE_RECURSE stops, without an error, at a folder a program still
+# uses, as one left by an earlier run's check that timed out, and keeps
+# what follows: the scripts would see that run's files.
 file(REMOVE_RECURSE "${WORK}")
+if(EXISTS "${WORK}")
+  message(FATAL_ERROR "editors: cannot remove ${WORK}: a program, perhaps "
+    "one left by an earlier run, is using it")
+endif()
 file(MAKE_DIRECTORY "${WORK}")
 set(ENV{SICM_NO_X} 1)
 foreach(name NO_COLOR TERM INSIDE_EMACS MITSCHEME_PLAIN_REPL MITSCHEME_REPL_TRACE)
