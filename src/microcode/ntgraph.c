@@ -1242,8 +1242,9 @@ window_request (struct graphics_window * w, UINT message, WPARAM wparam)
 /* Draw TEXT, LENGTH characters, with its baseline starting at X, Y in
    W's bitmap.  GDI draws it white on black into a mask of its own,
    whose grays (its anti-aliasing) are the coverages it is drawn with,
-   as everything is, in the drawing mode and within the clip.  */
-static void
+   as everything is, in the drawing mode and within the clip.  False if
+   there was no memory for the mask.  */
+static int
 draw_text (struct graphics_window * w, int x, int y, const WCHAR * text,
 	   int length)
 {
@@ -1251,8 +1252,9 @@ draw_text (struct graphics_window * w, int x, int y, const WCHAR * text,
   HGDIOBJ font;
   TEXTMETRICW metrics;
   SIZE size;
+  int ok = 1;
   if (dc == 0)
-    return;
+    return (0);
   font = (SelectObject (dc, (((w -> font) != 0)
 			     ? ((HGDIOBJ) (w -> font))
 			     : (GetStockObject (DEFAULT_GUI_FONT)))));
@@ -1281,9 +1283,12 @@ draw_text (struct graphics_window * w, int x, int y, const WCHAR * text,
 	  SelectObject (dc, initial);
 	  DeleteObject (bitmap);
 	}
+      else
+	ok = 0;
     }
   SelectObject (dc, font);
   DeleteDC (dc);
+  return (ok);
 }
 
 #define DRAW(w, body) do						\
@@ -1397,7 +1402,8 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-CLEAR", Prim_win32_graphics_clear, 1, 1,
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-LINE", Prim_win32_graphics_draw_line, 5, 5,
-  "(WINDOW X0 Y0 X1 Y1)\nDraw a line, in pixels.")
+  "(WINDOW X0 Y0 X1 Y1)\nDraw a line, in pixels.  False if there was no\n\
+memory to draw it.")
 {
   PRIMITIVE_HEADER (5);
   {
@@ -1406,39 +1412,45 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-LINE", Prim_win32_graphics_draw_line, 5, 
     int y0 = (arg_coordinate (3));
     int x1 = (arg_coordinate (4));
     int y1 = (arg_coordinate (5));
+    int ok;
     DRAW (w, {
 	int dpi = (w -> dpi);
 	int pen = (pen_width (w));
 	double half = (0.5 * pen);
-	raster_line ((&w -> raster), ((at_dpi (x0, dpi)) + half),
-		     ((at_dpi (y0, dpi)) + half), ((at_dpi (x1, dpi)) + half),
-		     ((at_dpi (y1, dpi)) + half), pen, (w -> line_style));
+	ok = (raster_line ((&w -> raster), ((at_dpi (x0, dpi)) + half),
+			   ((at_dpi (y0, dpi)) + half),
+			   ((at_dpi (x1, dpi)) + half),
+			   ((at_dpi (y1, dpi)) + half), pen,
+			   (w -> line_style)));
       });
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
-  PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-POINT", Prim_win32_graphics_draw_point, 3, 3,
-  "(WINDOW X Y)\nDraw a point, in pixels.")
+  "(WINDOW X Y)\nDraw a point, in pixels.  False if there was no memory\n\
+to draw it.")
 {
   PRIMITIVE_HEADER (3);
   {
     struct graphics_window * w = (arg_window (1));
     int x = (arg_coordinate (2));
     int y = (arg_coordinate (3));
+    int ok;
     DRAW (w, {
 	int left = (at_dpi (x, (w -> dpi)));
 	int top = (at_dpi (y, (w -> dpi)));
 	int pen = (pen_width (w));
-	raster_rectangle ((&w -> raster), left, top, (left + pen), (top + pen));
+	ok = (raster_rectangle ((&w -> raster), left, top, (left + pen),
+				(top + pen)));
       });
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
-  PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-TEXT", Prim_win32_graphics_draw_text, 4, 4,
   "(WINDOW X Y TEXT)\nDraw TEXT (a UTF-8 bytevector) with its baseline\n\
-starting at X, Y.")
+starting at X, Y.  False if there was no memory to draw it.")
 {
   PRIMITIVE_HEADER (4);
   {
@@ -1447,17 +1459,19 @@ starting at X, Y.")
     int y = (arg_coordinate (3));
     int length;
     WCHAR * wide = (arg_utf8_text (4, (&length)));
+    int ok = 1;
     if (length > 0)
-      DRAW (w, draw_text (w, (at_dpi (x, (w -> dpi))),
-			  (at_dpi (y, (w -> dpi))), wide, length));
+      DRAW (w, ok = (draw_text (w, (at_dpi (x, (w -> dpi))),
+				(at_dpi (y, (w -> dpi))), wide, length)));
     OS_free (wide);
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
-  PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-FILL-POLYGON", Prim_win32_graphics_fill_polygon, 2, 2,
   "(WINDOW POINTS)\nFill the polygon whose corners are the vector\n\
-POINTS: X0 Y0 X1 Y1 ..., in pixels.")
+POINTS: X0 Y0 X1 Y1 ..., in pixels.  False if there was no memory to\n\
+fill it.")
 {
   PRIMITIVE_HEADER (2);
   {
@@ -1466,6 +1480,7 @@ POINTS: X0 Y0 X1 Y1 ..., in pixels.")
     uintptr_t n = ((VECTOR_LENGTH (v)) / 2);
     uintptr_t i;
     double * corners;
+    int ok;
     if ((n < 3) || (n > INT_MAX))
       error_bad_range_arg (2);
     for (i = 0; (i < (2 * n)); i += 1)
@@ -1478,11 +1493,11 @@ POINTS: X0 Y0 X1 Y1 ..., in pixels.")
 	  (corners[i])
 	    = (at_dpi ((clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, i)))),
 		       (w -> dpi)));
-	raster_polygon ((&w -> raster), corners, ((int) n));
+	ok = (raster_polygon ((&w -> raster), corners, ((int) n)));
       });
     OS_free (corners);
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
-  PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-COLORS", Prim_win32_graphics_set_colors, 3, 3,
@@ -1547,7 +1562,8 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-CLIP", Prim_win32_graphics_set_clip, 5, 5,
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-RESIZE", Prim_win32_graphics_resize, 3, 3,
   "(WINDOW WIDTH HEIGHT)\nChange the size of WINDOW's picture (keeping\n\
-what fits) and of the window.")
+what fits) and of the window.  False, with both as they were, if there\n\
+is no memory for the picture.")
 {
   PRIMITIVE_HEADER (3);
   {
@@ -1561,11 +1577,10 @@ what fits) and of the window.")
     ok = (make_bitmap (w, width, height, (w -> dpi)));
     mark_dirty (w);
     LeaveCriticalSection (&graphics_lock);
-    if (!ok)
-      error_external_return ();
-    window_request (w, WM_GRAPHICS_FRAME, 1);
+    if (ok)
+      window_request (w, WM_GRAPHICS_FRAME, 1);
+    PRIMITIVE_RETURN (BOOLEAN_TO_OBJECT (ok));
   }
-  PRIMITIVE_RETURN (UNSPECIFIC);
 }
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-MOVE", Prim_win32_graphics_move, 3, 3,

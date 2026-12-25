@@ -243,23 +243,29 @@ USA.
   (descriptor device)
   unspecific)
 
+;;; What the drawing primitives return: false if there was no memory to
+;;; draw.
+(define (drawn ok)
+  (if (not ok)
+      (error "There is not enough memory to draw in the graphics window.")))
+
 (define (win32-graphics/draw-point device x y)
   (let ((window (descriptor device)))
-    ((ucode-primitive win32-graphics-draw-point 3)
-     (window-index window) (device-x window x) (device-y window y))))
+    (drawn ((ucode-primitive win32-graphics-draw-point 3)
+	    (window-index window) (device-x window x) (device-y window y)))))
 
 (define (win32-graphics/draw-line device x0 y0 x1 y1)
   (let ((window (descriptor device)))
-    ((ucode-primitive win32-graphics-draw-line 5)
-     (window-index window)
-     (device-x window x0) (device-y window y0)
-     (device-x window x1) (device-y window y1))))
+    (drawn ((ucode-primitive win32-graphics-draw-line 5)
+	    (window-index window)
+	    (device-x window x0) (device-y window y0)
+	    (device-x window x1) (device-y window y1)))))
 
 (define (win32-graphics/draw-text device x y text)
   (let ((window (descriptor device)))
-    ((ucode-primitive win32-graphics-draw-text 4)
-     (window-index window) (device-x window x) (device-y window y)
-     (utf8 text))))
+    (drawn ((ucode-primitive win32-graphics-draw-text 4)
+	    (window-index window) (device-x window x) (device-y window y)
+	    (utf8 text)))))
 
 (define (win32-graphics/move-cursor device x y)
   (let ((window (descriptor device)))
@@ -323,9 +329,9 @@ USA.
 		(cons* (device-y window (cadr points))
 		       (device-x window (car points))
 		       pixels))
-	  ((ucode-primitive win32-graphics-fill-polygon 2)
-	   (window-index window)
-	   (list->vector (reverse! pixels)))))))
+	  (drawn ((ucode-primitive win32-graphics-fill-polygon 2)
+		  (window-index window)
+		  (list->vector (reverse! pixels))))))))
 
 ;;; As with X geometry, a negative X or Y counts from the right or bottom
 ;;; edge of the screen.
@@ -339,8 +345,10 @@ USA.
   (let ((window (descriptor device))
 	(width (window-size width 'resize-window))
 	(height (window-size height 'resize-window)))
-    ((ucode-primitive win32-graphics-resize 3)
-     (window-index window) width height)
+    (if (not ((ucode-primitive win32-graphics-resize 3)
+	      (window-index window) width height))
+	(error "There is not enough memory for a picture of that size:"
+	       width height))
     (set-window-width! window width)
     (set-window-height! window height)
     (rescale! window)))

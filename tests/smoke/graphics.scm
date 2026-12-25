@@ -234,6 +234,25 @@
 		       (graphics-operation device 'move-window -10. 20)
 		       #t)))))
 
+;;; With no memory for a picture, a clear error, and the window as it
+;;; was: at 960 dpi, 16384 pixels square would be 107 GB.
+(let ((big (make-graphics-device 'win32 40 30)))
+  (graphics-operation big 'set-dpi 960)
+  (let ((message
+	 (attempt
+	  (lambda () (graphics-operation big 'resize-window 16384 16384)))))
+    (check "graphics no memory"
+	   (and (string? message)
+		(string-search-forward "not enough memory" message 0)
+		(call-with-values
+		    (lambda () (graphics-device-coordinate-limits big))
+		  (lambda (x-left y-bottom x-right y-top)
+		    (and (= x-left y-top 0) (= x-right 39) (= y-bottom 29))))
+		(begin
+		  (graphics-draw-point big 0 0)
+		  #t))))
+  (graphics-close big))
+
 ;;; 64 windows can be open: DEVICE and 63 more.
 (check "graphics too many windows"
        (let loop ((opened '()))
