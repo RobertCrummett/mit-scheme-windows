@@ -135,6 +135,14 @@ message_check(mit-scheme "\"${typed}\"" - 1 "${typed-regex}:4: ${car-error}\n")
 message_check(mit-scheme "loads.scm" - 1 "loaded\\.scm:4: ${car-error}\n")
 message_check(mit-scheme "lines.scm" - 1 "lines\\.scm:9: ${car-error}\n")
 message_check(mit-scheme "attributes.scm" - 0 "#t")
+# A form not closed: where it starts, also the first form, which is read
+# to see whether the file is R7RS.
+file(WRITE "${WORK}/unclosed.scm" "(display \"hi\")\n(newline\n")
+message_check(mit-scheme "unclosed.scm" - 1
+  "hi\nunclosed\\.scm:2: Premature EOF: the form that starts here is not closed\n")
+file(WRITE "${WORK}/unclosed-first.scm" ";;; Not closed:\n(display \"hi\"\n")
+message_check(mit-scheme "unclosed-first.scm" - 1
+  "unclosed-first\\.scm:2: Premature EOF: the form that starts here is not closed\n")
 message_check(mit-scheme "deep.scm" - 1
   "deep\\.scm:3: Aborting!: maximum recursion depth exceeded\n")
 # And in batch mode with input from a file, which then ends, as for an

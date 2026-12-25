@@ -4021,6 +4021,8 @@ USA.
 	  define-bracketed-reader-method)
   (export (runtime input-port)
 	  read-top-level)
+  (export (runtime command-line)
+	  premature-eof-line)
   (export (runtime load)
 	  datum-line)
   (export (runtime swank)

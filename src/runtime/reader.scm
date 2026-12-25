@@ -101,29 +101,38 @@ USA.
 
 (define (dispatch db ctx)
   (let* ((position ((db-get-position db)))
-	 (line (and (top-level-ctx? ctx) ((db-input-line db))))
 	 (char (%read-char db)))
     (if (eof-object? char)
 	char
-	(let* ((start (source-start db char))
-	       (object ((get-initial-handler char) db ctx char)))
-	  (cond ((eq? object continue-reading) (dispatch db ctx))
-		((eq? object restart-reading) object)
-		(else
-		 (if line
-		     (set-port-property! (db-port db) 'datum-line line))
-		 (record-object-position! position object db)
-		 (if (and start (pair? object))
-		     (hash-table-set! (source-reader-table (db-source db))
-				      object
-				      start))
-		 object))))))
+	(begin
+	  ;; Where a top-level datum starts, for datum-line, before it is
+	  ;; read.  CHAR is no newline, so the line is still CHAR's.
+	  (if (and (top-level-ctx? ctx) (not (char-whitespace? char)))
+	      (set-port-property! (db-port db) 'datum-line ((db-input-line db))))
+	  (let* ((start (source-start db char))
+		 (object ((get-initial-handler char) db ctx char)))
+	    (cond ((eq? object continue-reading) (dispatch db ctx))
+		  ((eq? object restart-reading) object)
+		  (else
+		   (record-object-position! position object db)
+		   (if (and start (pair? object))
+		       (hash-table-set! (source-reader-table (db-source db))
+					object
+					start))
+		   object)))))))
 
-;;; The line (from 0) where the datum READ last returned from PORT
-;;; starts, past any comments before it; #f if unknown.  For load's error
-;;; messages, "file.scm:12: ...".
+;;; The line (from 0) where the datum that READ is reading from PORT, or
+;;; read last, starts, past any comments before it; #f if unknown.  It is
+;;; noted before the datum is read, so a mistake in the datum has it too.
+;;; For load's error messages, "file.scm:12: ...".
 (define (datum-line port)
   (port-property port 'datum-line #f))
+
+;;; For a premature EOF, the line (from 0) where the top-level datum that
+;;; is not closed starts; otherwise #f.
+(define (premature-eof-line condition)
+  (and (eq? condition-type:premature-eof (condition/type condition))
+       (datum-line (db-port (access-condition condition 'db)))))
 
 ;;; Windows port: READ-WITH-POSITIONS reads a datum from PORT as READ
 ;;; does, and returns it with a table of where each list in it starts,

@@ -261,45 +261,61 @@ USA.
     (write-one-line
      where
      (lambda (port)
-       (if (and (not where)
-		(eq? condition-type:file-operation-error
-		     (condition/type condition)))
-	   ;; mit-scheme: can't find nosuch.scm: file does not exist.
-	   (let ((filename (access-condition condition 'filename))
-		 (reason (access-condition condition 'reason)))
-	     (write-string "can't " port)
-	     (write-string (access-condition condition 'verb) port)
-	     (write-string " " port)
-	     (write-string (if (string? filename)
-			       filename	;as written
-			       (->namestring (enough-pathname filename)))
-			   port)
-	     (write-string ": " port)
-	     (write-string (if (string? reason)
-			       reason
-			       (string-append "no such "
-					      (access-condition condition
-								'noun)))
-			   port)
-	     (write-string "." port))
-	   (write-condition-report condition port))
+       (cond ((and (not where)
+		   (eq? condition-type:file-operation-error
+			(condition/type condition)))
+	      ;; mit-scheme: can't find nosuch.scm: file does not exist.
+	      (let ((filename (access-condition condition 'filename))
+		    (reason (access-condition condition 'reason)))
+		(write-string "can't " port)
+		(write-string (access-condition condition 'verb) port)
+		(write-string " " port)
+		(write-string (if (string? filename)
+				  filename	;as written
+				  (->namestring (enough-pathname filename)))
+			      port)
+		(write-string ": " port)
+		(write-string (if (string? reason)
+				  reason
+				  (string-append "no such "
+						 (access-condition condition
+								   'noun)))
+			      port)
+		(write-string "." port)))
+	     ((unclosed-form-line condition)
+	      ;; Its own report names the port, not where the form starts.
+	      (write-string
+	       "Premature EOF: the form that starts here is not closed" port))
+	     (else
+	      (write-condition-report condition port)))
        (write-string (condition-hint condition) port)))))
 
 ;;; Where CONDITION happened, (file . line): the line of the innermost
 ;;; code that has a location (dbgutl.scm), so in a procedure that a file
 ;;; defines, in the file being loaded (named as given) or another,
 ;;; relative to the working directory; or else the line of the form being
-;;; loaded; or #f.
+;;; loaded, or of the form not closed; or #f.
 (define (error-location condition)
   (let ((where (current-load-location))
 	(position (condition-source-position condition)))
-    (if position
-	(cons (if (and where
-		       (equal? (vector-ref position 0) (current-load-file)))
-		  (car where)
-		  (enough-namestring (vector-ref position 0)))
-	      (+ (vector-ref position 1) 1))
-	where)))
+    (cond (position
+	   (cons (if (and where
+			  (equal? (vector-ref position 0) (current-load-file)))
+		     (car where)
+		     (enough-namestring (vector-ref position 0)))
+		 (+ (vector-ref position 1) 1)))
+	  ((unclosed-form-line condition)
+	   => (lambda (line) (cons (car where) line)))
+	  (else where))))
+
+;;; For a premature EOF in reading the source file being loaded, the line
+;;; (from 1) where the form that is not closed starts; otherwise #f.
+(define (unclosed-form-line condition)
+  (let ((where (current-load-location)))
+    (and where
+	 (not (cdr where))		;reading, not evaluating
+	 (let ((line (premature-eof-line condition)))
+	   (and line (+ line 1))))))
 
 ;;; To the console's error port, after the console's output: "FILE:LINE: "
 ;;; for WHERE, (file . line) from current-load-location, or else

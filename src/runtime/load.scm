@@ -179,7 +179,7 @@ USA.
 	      (call-with-input-file pathname
 		(lambda (port)
 		  (let loop ((value unspecific))
-		    (set-cdr! where #f)	;no line for a mistake in reading
+		    (set-cdr! where #f)	;none while reading (see error-location)
 		    (receive (sexp positions) (read-with-positions port)
 		      (if (eof-object? sexp)
 			  value
