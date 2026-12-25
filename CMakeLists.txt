@@ -312,7 +312,7 @@ add_custom_target(bench
     -D SOURCE=${PROJECT_SOURCE_DIR}/tests/bench -D WORK=${CMAKE_BINARY_DIR}/bench
     -P ${PROJECT_SOURCE_DIR}/cmake/bench.cmake
   DEPENDS mit-scheme mechanics ptytest
-  COMMENT "Timing the programs (about a minute)"
+  COMMENT "Timing the programs (seconds)"
   USES_TERMINAL
   VERBATIM)
 
