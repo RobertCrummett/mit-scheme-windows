@@ -25,23 +25,16 @@ Each PROGRAM is mit-scheme or mechanics (by its name).  Exit status 1 if
 a check fails.
 """
 
-import json, os, pathlib, queue, subprocess, sys, threading, time, traceback
+import json, os, pathlib, queue, subprocess, sys, threading, time
 import urllib.parse, urllib.request
 
-sys.stdout.reconfigure(errors='backslashreplace')
-TIMEOUT = 20
-failures = []
-passed = 0
-timings = []
+sys.dont_write_bytecode = True        # no __pycache__ in the sources
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import Checks, arguments, environment, is_mechanics, program_name
 
-def check(name, ok, detail=''):
-    global passed
-    if ok:
-        passed += 1
-    else:
-        failures.append(name)
-        print('FAIL  %s: %s' % (name, ascii(detail)[:600]))
-        sys.stdout.flush()
+TIMEOUT = 20
+check = Checks('lsp')
+timings = []
 
 # ---- The client ----
 
@@ -682,40 +675,21 @@ def mit_scheme(program, work):
             s.proc.kill()
 
 def main():
-    args = sys.argv[1:]
-    work, programs = os.path.abspath(args[0]), [os.path.abspath(p) for p in args[1:]]
-    started = time.time()
+    work, programs, _ = arguments()
     for program in programs:
-        mech = os.path.basename(program).startswith('mechanics')
-        here = os.path.join(work, 'lsp-' + os.path.basename(program).split('.')[0])
+        mech = is_mechanics(program)
+        here = os.path.join(work, 'lsp-' + program_name(program))
         os.makedirs(here, exist_ok=True)
-        try:
+        def test():
             (mechanics if mech else mit_scheme)(program, here)
             if mech:
                 workspace(program, os.path.join(work, 'lsp-workspace'))
-        except Exception as e:
-            line = traceback.extract_tb(e.__traceback__)[-1].lineno
-            check(os.path.basename(program) + ' --lsp (a check stopped)', False,
-                  'line %d: %s: %s' % (line, type(e).__name__, e))
-    seconds = time.time() - started
+        check.attempt(os.path.basename(program) + ' --lsp', test)
     for t in timings:
         print(t)
-    if failures:
-        print('lsp: %d checks passed, %d failed (%.0f s)' % (passed, len(failures), seconds))
-        sys.exit(1)
-    print('lsp: %d checks passed (%.0f s)' % (passed, seconds))
+    check.finish()
 
-# ---- The environment, paths and URIs ----
-
-def environment(work):
-    env = {k: v for k, v in os.environ.items()
-           if k not in ('NO_COLOR', 'TERM', 'INSIDE_EMACS', 'MITSCHEME_PLAIN_REPL')}
-    env['MITSCHEME_REPL_HISTORY'] = os.path.join(work, 'history')
-    env['MITSCHEME_REPL_SETTINGS'] = os.path.join(work, 'settings.scm')
-    env['SICM_NO_X'] = '1'
-    for name in ('APPDATA', 'HOME', 'LOCALAPPDATA'):    # the library's sources go there
-        env[name] = work
-    return env
+# ---- Paths and URIs ----
 
 def file_uri(path):                     # C:\a b\c.scm -> file:///C:/a%20b/c.scm
     return pathlib.Path(path).absolute().as_uri()
