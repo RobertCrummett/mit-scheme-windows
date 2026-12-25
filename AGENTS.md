@@ -94,7 +94,10 @@ Things that are not obvious:
 - **Built-in library** (src/microcode/ntembed.c): resource LIBRARY lists the
   files, resource k is the k-th; a path through the exe
   (`...\mit-scheme.exe\runtime\list.bci`) names one. NT_get_file_info,
-  fasload and OS_open_input_file understand such paths.
+  fasload and OS_open_input_file understand such paths. fasload reads a
+  band from the program's file, at the place its section headers give
+  (from memory if the program cannot read its own file), never past the
+  band's end (open_fasl_input_file in fasl.c).
 - **cmpauxmd** (C <-> compiled code): src/microcode/cmpauxmd/x86-64.m4 with
   WIN64_ABI (rcx, rdx, r8, r9; 32-byte shadow space; rsi, rdi and
   xmm6-15 callee-saved). The committed src/microcode/cmpauxmd.s is
