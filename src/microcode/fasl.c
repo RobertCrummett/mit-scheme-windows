@@ -39,8 +39,8 @@ struct fasl_file
 {
   FILE * stream;		/* or 0 for a file in memory: */
   const char * data;
-  size_t size;
-  size_t position;
+  size_t size;			/* the bytes that may be read */
+  size_t position;		/* the bytes read */
 };
 
 static fasl_file_handle_t
@@ -104,20 +104,23 @@ write_to_fasl_file (const void * start, size_t n_words,
      == n_words);
 }
 
-/* A file that cannot be opened may be one of the program's own.  */
+/* A file that cannot be opened may be one of the program's own: read
+   from the program's file, or from memory if the program cannot read
+   its file, but never past the end of the file of its own.  */
 
 bool
 open_fasl_input_file (const char * filename, fasl_file_handle_t * handle_r)
 {
   FILE * s = (fopen (filename, "rb"));
-  const void * data;
-  size_t size;
-  if (s != 0)
-    (*handle_r) = (make_fasl_handle (s, 0, 0));
-  else if (NT_embedded_file (filename, (&data), (&size)))
-    (*handle_r) = (make_fasl_handle (0, data, size));
-  else
-    return (false);
+  const void * data = 0;
+  size_t size = SIZE_MAX;
+  if (s == 0)
+    {
+      if (! (NT_embedded_file (filename, (&data), (&size))))
+	return (false);
+      s = (NT_embedded_file_stream (data));
+    }
+  (*handle_r) = (make_fasl_handle (s, data, size));
   if ((*handle_r) == 0)
     {
       if (s != 0)
@@ -146,13 +149,14 @@ bool
 read_from_fasl_file (void * start, size_t n_words, fasl_file_handle_t handle)
 {
   size_t n_bytes = (n_words * SIZEOF_SCHEME_OBJECT);
-  if ((handle->stream) != 0)
-    return
-      ((fread (start, SIZEOF_SCHEME_OBJECT, n_words, (handle->stream)))
-       == n_words);
-  if (n_bytes > ((handle->size) - (handle->position)))
+  if (n_words
+      > (((handle->size) - (handle->position)) / SIZEOF_SCHEME_OBJECT))
     return (false);
-  memcpy (start, ((handle->data) + (handle->position)), n_bytes);
+  if ((handle->stream) == 0)
+    memcpy (start, ((handle->data) + (handle->position)), n_bytes);
+  else if ((fread (start, SIZEOF_SCHEME_OBJECT, n_words, (handle->stream)))
+	   != n_words)
+    return (false);
   (handle->position) += n_bytes;
   return (true);
 }

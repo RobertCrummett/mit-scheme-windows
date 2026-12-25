@@ -195,8 +195,10 @@ typedef enum
 /* A fasl file being written, or read from a file or from memory.  */
 typedef struct fasl_file * fasl_file_handle_t;
 
-/* A file of the library built into the program (ntembed.c).  */
+/* A file of the library built into the program (ntembed.c): its
+   contents, and a stream that reads them from the program's file.  */
 extern bool NT_embedded_file (const char *, const void **, size_t *);
+extern FILE * NT_embedded_file_stream (const void *);
 
 extern bool open_fasl_output_file (const char *, fasl_file_handle_t *);
 extern bool close_fasl_output_file (fasl_file_handle_t);

@@ -223,6 +223,58 @@ NT_embedded_file (const char * path, const void ** data, size_t * size)
   return ((*data) != 0);
 }
 
+/* Where DATA, in the image of the library's module, is in the program's
+   file, as the image's section headers say.  The module of another
+   program is an image resource, with 2 in its low bits.  */
+
+static bool
+file_offset (const void * data, long * offset)
+{
+  const char * base
+    = ((const char *) (((ULONG_PTR) library_module) & (~ ((ULONG_PTR) 3))));
+  const IMAGE_NT_HEADERS * headers
+    = ((const IMAGE_NT_HEADERS *)
+       (base + (((const IMAGE_DOS_HEADER *) base) -> e_lfanew)));
+  const IMAGE_SECTION_HEADER * section = (IMAGE_FIRST_SECTION (headers));
+  DWORD rva = ((DWORD) (((const char *) data) - base));
+  WORD i;
+  for (i = 0; (i < (headers->FileHeader.NumberOfSections)); i += 1)
+    {
+      DWORD start = (section[i].VirtualAddress);
+      if ((rva >= start) && ((rva - start) < (section[i].SizeOfRawData)))
+	{
+	  (*offset) = ((long) ((rva - start) + (section[i].PointerToRawData)));
+	  return (true);
+	}
+    }
+  return (false);
+}
+
+/* A stream that reads DATA, a file of the library, from the program's
+   file, at the file's first byte.  Or 0, as when the program may run
+   but not read its file.  Reading the program is quicker than copying
+   DATA from the image, whose pages are mapped in one by one as the copy
+   reads them.  */
+
+FILE *
+NT_embedded_file_stream (const void * data)
+{
+  long offset;
+  WCHAR * name;
+  FILE * stream;
+  if (! (file_offset (data, (&offset))))
+    return (0);
+  name = (utf8_to_wide (library_name));
+  stream = ((name == 0) ? 0 : (_wfopen (name, L"rb")));
+  free (name);
+  if ((stream != 0) && ((fseek (stream, offset, SEEK_SET)) != 0))
+    {
+      fclose (stream);
+      return (0);
+    }
+  return (stream);
+}
+
 /* A handle for reading the file of the library that PATH names: a
    copy in a temporary file, deleted when the handle is closed.  Or
    INVALID_HANDLE_VALUE.  Only fasload reads such files in place.  */
