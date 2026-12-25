@@ -56,6 +56,9 @@ USA.
    draw and never calls a window function (which would wait for the
    window thread) while holding it.  */
 
+/* C macros for COM's methods (IStream_Release and so on), before
+   windows.h declares the interfaces.  */
+#define COBJMACROS
 #include "scheme.h"
 #include "prims.h"
 #include "nt.h"
@@ -63,12 +66,13 @@ USA.
 #include <commdlg.h>
 /* Pictures are saved by the Windows Imaging Component.  Its GUIDs are
    defined here (selectany: any other definition is the same).  */
-#define COBJMACROS
 #include <initguid.h>
 #include <wincodec.h>
 
 #define MAX_WINDOWS 64
-#define REFRESH_MSEC 30
+/* Every tick of the system's clock (15.6 ms): 64 times a second.  At
+   16, a timer waits two ticks.  */
+#define REFRESH_MSEC 15
 /* A window position of DEFAULT_POSITION lets the system choose.  */
 #define DEFAULT_POSITION (-1000000)
 /* Coordinates are clamped to this: in a bitmap's pixels, at any
@@ -234,10 +238,10 @@ raise_dpi (struct graphics_window * w, int dpi)
 /* Copying and saving pictures, on the window thread */
 
 /* W's picture as a 24-bit DIB in one block, at its bitmap's resolution:
-   the header, then the rows, the top row first if TOP_DOWN (as WIC
-   takes them) or last (as the clipboard does).  Free it with free.  */
+   the header, then the rows, the top row first (as WIC takes them).
+   Free it with free.  */
 static BITMAPINFOHEADER *
-picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
+picture_dib (struct graphics_window * w, DWORD * size_r)
 {
   BITMAPINFOHEADER * ih = 0;
   EnterCriticalSection (&graphics_lock);
@@ -253,7 +257,7 @@ picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
 	  ZeroMemory (ih, (sizeof (*ih)));
 	  (ih -> biSize) = (sizeof (*ih));
 	  (ih -> biWidth) = width;
-	  (ih -> biHeight) = (top_down ? (- height) : height);
+	  (ih -> biHeight) = (- height);
 	  (ih -> biPlanes) = 1;
 	  (ih -> biBitCount) = 24;
 	  (ih -> biCompression) = BI_RGB;
@@ -279,30 +283,6 @@ picture_dib (struct graphics_window * w, int top_down, DWORD * size_r)
   return (ih);
 }
 
-static int
-copy_picture (struct graphics_window * w, HWND hwnd)
-{
-  DWORD size;
-  BITMAPINFOHEADER * dib = (picture_dib (w, 0, (&size)));
-  HGLOBAL h = ((dib == 0) ? 0 : (GlobalAlloc (GMEM_MOVEABLE, size)));
-  int ok = 0;
-  if (h != 0)
-    {
-      memcpy ((GlobalLock (h)), dib, size);
-      GlobalUnlock (h);
-      if (OpenClipboard (hwnd))
-	{
-	  EmptyClipboard ();
-	  ok = ((SetClipboardData (CF_DIB, h)) != 0);
-	  CloseClipboard ();
-	}
-      if (!ok)
-	GlobalFree (h);
-    }
-  free (dib);
-  return (ok);
-}
-
 /* The image format a file name's extension asks for, or 0.  */
 static const GUID *
 image_format (const WCHAR * name)
@@ -325,38 +305,24 @@ image_format (const WCHAR * name)
   return (0);
 }
 
+/* Write DIB, a picture of SIZE bytes from picture_dib, top row first,
+   to STREAM in FORMAT, with FACTORY's encoder.  */
 static HRESULT
-save_picture (struct graphics_window * w, const WCHAR * name)
+encode_picture (IWICImagingFactory * factory, BITMAPINFOHEADER * dib,
+		DWORD size, const GUID * format, IStream * stream)
 {
-  const GUID * format = (image_format (name));
-  DWORD size;
-  BITMAPINFOHEADER * dib;
-  IWICImagingFactory * factory = 0;
   IWICBitmap * bitmap = 0;
-  IWICStream * stream = 0;
   IWICBitmapEncoder * encoder = 0;
   IWICBitmapFrameEncode * frame = 0;
-  HRESULT hr;
-  if (format == 0)
-    return (E_INVALIDARG);
-  dib = (picture_dib (w, 1, (&size)));
-  if (dib == 0)
-    return (E_FAIL);
-  hr = (CoCreateInstance ((&CLSID_WICImagingFactory), 0, CLSCTX_INPROC_SERVER,
-			  (&IID_IWICImagingFactory), ((void **) (&factory))));
-  if (SUCCEEDED (hr))
-    hr = (IWICImagingFactory_CreateBitmapFromMemory
-	  (factory, (dib -> biWidth), (- (dib -> biHeight)),
-	   (&GUID_WICPixelFormat24bppBGR), ((((dib -> biWidth) * 3) + 3) & ~3),
-	   (size - (sizeof (*dib))), ((BYTE *) (dib + 1)), (&bitmap)));
-  if (SUCCEEDED (hr))
-    hr = (IWICImagingFactory_CreateStream (factory, (&stream)));
-  if (SUCCEEDED (hr))
-    hr = (IWICStream_InitializeFromFilename (stream, name, GENERIC_WRITE));
+  HRESULT hr
+    = (IWICImagingFactory_CreateBitmapFromMemory
+       (factory, (dib -> biWidth), (- (dib -> biHeight)),
+	(&GUID_WICPixelFormat24bppBGR), ((((dib -> biWidth) * 3) + 3) & ~3),
+	(size - (sizeof (*dib))), ((BYTE *) (dib + 1)), (&bitmap)));
   if (SUCCEEDED (hr))
     hr = (IWICImagingFactory_CreateEncoder (factory, format, 0, (&encoder)));
   if (SUCCEEDED (hr))
-    hr = (IWICBitmapEncoder_Initialize (encoder, ((IStream *) stream),
+    hr = (IWICBitmapEncoder_Initialize (encoder, stream,
 					WICBitmapEncoderNoCache));
   if (SUCCEEDED (hr))
     hr = (IWICBitmapEncoder_CreateNewFrame (encoder, (&frame), 0));
@@ -377,13 +343,124 @@ save_picture (struct graphics_window * w, const WCHAR * name)
     hr = (IWICBitmapEncoder_Commit (encoder));
   if (frame != 0) IWICBitmapFrameEncode_Release (frame);
   if (encoder != 0) IWICBitmapEncoder_Release (encoder);
-  if (stream != 0) IWICStream_Release (stream);
   if (bitmap != 0) IWICBitmap_Release (bitmap);
+  return (hr);
+}
+
+static HRESULT
+make_factory (IWICImagingFactory ** factory)
+{
+  return (CoCreateInstance ((&CLSID_WICImagingFactory), 0,
+			    CLSCTX_INPROC_SERVER, (&IID_IWICImagingFactory),
+			    ((void **) factory)));
+}
+
+static HRESULT
+save_picture (struct graphics_window * w, const WCHAR * name)
+{
+  const GUID * format = (image_format (name));
+  DWORD size;
+  BITMAPINFOHEADER * dib;
+  IWICImagingFactory * factory = 0;
+  IWICStream * stream = 0;
+  HRESULT hr;
+  if (format == 0)
+    return (E_INVALIDARG);
+  dib = (picture_dib (w, (&size)));
+  if (dib == 0)
+    return (E_FAIL);
+  hr = (make_factory (&factory));
+  if (SUCCEEDED (hr))
+    hr = (IWICImagingFactory_CreateStream (factory, (&stream)));
+  if (SUCCEEDED (hr))
+    hr = (IWICStream_InitializeFromFilename (stream, name, GENERIC_WRITE));
+  if (SUCCEEDED (hr))
+    hr = (encode_picture (factory, dib, size, format, ((IStream *) stream)));
+  if (stream != 0) IWICStream_Release (stream);
   if (factory != 0) IWICImagingFactory_Release (factory);
   free (dib);
   if (FAILED (hr) && (stream != 0))
     DeleteFileW (name);
   return (hr);
+}
+
+/* DIB, a picture of SIZE bytes from picture_dib, top row first, as a
+   PNG file in memory for the clipboard; 0 if it can't be made.  */
+static HGLOBAL
+picture_png (BITMAPINFOHEADER * dib, DWORD size)
+{
+  IWICImagingFactory * factory = 0;
+  IStream * stream = 0;
+  HGLOBAL png = 0;
+  STATSTG stat;
+  HGLOBAL memory;
+  HRESULT hr = (make_factory (&factory));
+  if (SUCCEEDED (hr))
+    hr = (CreateStreamOnHGlobal (0, TRUE, (&stream)));
+  if (SUCCEEDED (hr))
+    hr = (encode_picture (factory, dib, size, (&GUID_ContainerFormatPng),
+			  stream));
+  /* The stream's memory can be larger than the file in it.  */
+  if (SUCCEEDED (hr))
+    hr = (IStream_Stat (stream, (&stat), STATFLAG_NONAME));
+  if (SUCCEEDED (hr))
+    hr = (GetHGlobalFromStream (stream, (&memory)));
+  if (SUCCEEDED (hr)
+      && ((png = (GlobalAlloc (GMEM_MOVEABLE,
+			       ((SIZE_T) (stat . cbSize . QuadPart)))))
+	  != 0))
+    {
+      memcpy ((GlobalLock (png)), (GlobalLock (memory)),
+	      ((size_t) (stat . cbSize . QuadPart)));
+      GlobalUnlock (memory);
+      GlobalUnlock (png);
+    }
+  if (stream != 0) IStream_Release (stream);
+  if (factory != 0) IWICImagingFactory_Release (factory);
+  return (png);
+}
+
+/* Put W's picture on the clipboard as a PNG, which keeps its
+   resolution, and as a DIB, for programs that take no PNG.  */
+static int
+copy_picture (struct graphics_window * w, HWND hwnd)
+{
+  DWORD size;
+  BITMAPINFOHEADER * dib = (picture_dib (w, (&size)));
+  HGLOBAL h = ((dib == 0) ? 0 : (GlobalAlloc (GMEM_MOVEABLE, size)));
+  HGLOBAL png = ((h == 0) ? 0 : (picture_png (dib, size)));
+  int ok = 0;
+  if (h != 0)
+    {
+      /* The DIB bottom-up, as programs expect it.  */
+      BITMAPINFOHEADER * to = (GlobalLock (h));
+      int height = (- (dib -> biHeight));
+      size_t stride = (((((size_t) (dib -> biWidth)) * 3) + 3) & ~3);
+      int y;
+      (*to) = (*dib);
+      (to -> biHeight) = height;
+      for (y = 0; (y < height); y += 1)
+	memcpy ((((BYTE *) (to + 1)) + ((height - 1 - y) * stride)),
+		(((BYTE *) (dib + 1)) + (y * stride)), stride);
+      GlobalUnlock (h);
+      if (OpenClipboard (hwnd))
+	{
+	  EmptyClipboard ();
+	  /* The clipboard owns what it takes.  */
+	  if ((png != 0)
+	      && ((SetClipboardData ((RegisterClipboardFormatW (L"PNG")), png))
+		  != 0))
+	    png = 0;
+	  ok = ((SetClipboardData (CF_DIB, h)) != 0);
+	  CloseClipboard ();
+	}
+      if (!ok)
+	GlobalFree (h);
+    }
+  if (png != 0)
+    GlobalFree (png);
+  free (dib);
+  return (ok);
 }
 
 /* The window menu's "Save picture as...".  */

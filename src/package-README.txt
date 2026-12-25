@@ -58,7 +58,7 @@ continues it, and the right one shows the coordinates.  A window's menu
 from Scheme:
 
   (graphics-operation win 'save-image "orbit.png")  ; or .jpg .bmp .gif .tif
-  (graphics-operation win 'copy-image)              ; to the clipboard
+  (graphics-operation win 'copy-image)              ; to the clipboard (PNG)
 
 
 Typing at the REPL
