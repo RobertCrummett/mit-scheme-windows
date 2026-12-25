@@ -134,6 +134,24 @@ message_check("${WORK}/${moved}/mechanics.exe" "--quiet" "${cubed}" 0
 message_check("${moved}/mit-scheme.exe" "--quiet" "(display (+ 1 2))\n" 0 "3")
 message_check("${moved}/mechanics.exe" "--quiet" "${cubed}" 0
   "\\(\\* 3 \\(expt a 2\\)\\)")
+# Run through a symbolic link in another folder, mechanics.exe finds
+# mit-scheme.exe beside the file linked to, whatever the link is named.
+# Windows lets only an administrator or Developer Mode make one.
+file(MAKE_DIRECTORY "${WORK}/linked")
+file(CREATE_LINK "${BIN}/mechanics.exe" "${WORK}/linked/mech.exe"
+  RESULT linked SYMBOLIC)
+set(unchecked)
+if(linked STREQUAL "0")
+  message_check("${WORK}/linked/mech.exe" "--quiet" "${cubed}" 0
+    "\\(\\* 3 \\(expt a 2\\)\\)")
+else()
+  set(unchecked " (symbolic links not checked: Windows makes them only for an administrator or in Developer Mode)")
+endif()
+# Copied alone, it says what it needs.
+file(MAKE_DIRECTORY "${WORK}/alone")
+file(COPY_FILE "${BIN}/mechanics.exe" "${WORK}/alone/mechanics.exe")
+message_check("${WORK}/alone/mechanics.exe" "--quiet" - 1
+  "mechanics: can't find mechanics\\.com, the default for --band: mechanics\\.exe needs mit-scheme\\.exe beside it, in [^\n]*\\\\alone\\.\n")
 # Scripts, and batch mode
 # A script that can't be loaded is a mistake in the command line: 1.
 message_check(mit-scheme "nosuch.scm" - 1
@@ -235,4 +253,4 @@ message_check(mit-scheme "--no-init-file"
 # The REPL; and (help), which has no value written after it.
 message_check(mit-scheme "--no-init-file" "(fold-lft + 0 '(1 2))\n(help)\n" 14
   ".*\n;Unbound variable: fold-lft\n;Did you mean fold-left\\?\n;Use \\(restart 1\\) to return to level 1, or \\(restart\\) to choose from 3 options\\.\n.*\n\\(pp x\\) .*\n\\(exit\\) +leave; mit-scheme --help shows the options\n\n2 error> \nEnd of input stream reached\\.\n[^\n]+\n")
-message("messages: ${checked} checks passed")
+message("messages: ${checked} checks passed${unchecked}")

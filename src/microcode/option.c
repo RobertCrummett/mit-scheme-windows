@@ -675,8 +675,17 @@ search_path_for_file (const char * option,
       if (option == 0)
 	outf_fatal ("%s: can't find %s.\n", (program_name ()), filename);
       else if (default_p)
-	outf_fatal ("%s: can't find %s, the default for --%s.\n",
-		    (program_name ()), filename, option);
+	{
+#ifdef __WIN32__
+	  const char * note = (NT_missing_library_note ());
+	  if (note != 0)
+	    outf_fatal ("%s: can't find %s, the default for --%s: %s.\n",
+			(program_name ()), filename, option, note);
+	  else
+#endif
+	    outf_fatal ("%s: can't find %s, the default for --%s.\n",
+			(program_name ()), filename, option);
+	}
       else
 	outf_fatal ("%s: --%s %s: no such file.\n",
 		    (program_name ()), option, filename);

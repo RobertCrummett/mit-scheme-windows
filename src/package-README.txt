@@ -393,8 +393,9 @@ is a file to run that is not there.
 
 Scheme's library (its bands, debugging information, and scmutils'
 sources) is built into mit-scheme.exe; mechanics.exe uses the one in
-mit-scheme.exe beside it, so keep the two together.  A library in a
-folder can be given with --library.
+mit-scheme.exe beside it, so keep the two together; a symbolic link
+to either, in any folder, runs it.  A library in a folder can be given
+with --library.
 
 
 Licence and sources

@@ -125,8 +125,70 @@ OS_initialize (void)
   }
 }
 
-/* The full name of the running program, or 0.  GetModuleFileName
-   truncates a long name silently, so the buffer grows until it fits.  */
+/* The name the program was run by, or 0.  GetModuleFileName truncates
+   a long name silently, so the buffer grows until it fits.  */
+
+static WCHAR *
+module_file_name (void)
+{
+  DWORD size = MAX_PATH;
+  while (size <= 32768)
+    {
+      WCHAR * buffer = (malloc (size * (sizeof (WCHAR))));
+      DWORD n;
+      if (buffer == 0)
+	return (0);
+      n = (GetModuleFileNameW (0, buffer, size));
+      if ((n > 0) && (n < size))
+	return (buffer);
+      free (buffer);
+      if (n == 0)
+	return (0);
+      size *= 2;
+    }
+  return (0);
+}
+
+/* The file that NAME links to, if NAME is a symbolic link, or 0.  */
+
+static WCHAR *
+linked_file_name (const WCHAR * name)
+{
+  DWORD attributes = (GetFileAttributesW (name));
+  HANDLE handle;
+  WCHAR * result;
+  DWORD n;
+  if ((attributes == INVALID_FILE_ATTRIBUTES)
+      || ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0))
+    return (0);
+  handle = (CreateFileW (name, FILE_READ_ATTRIBUTES,
+			 (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+			 0, OPEN_EXISTING, 0, 0));
+  if (handle == INVALID_HANDLE_VALUE)
+    return (0);
+  n = (GetFinalPathNameByHandleW (handle, 0, 0, VOLUME_NAME_DOS));
+  result = ((n > 0) ? (malloc (n * (sizeof (WCHAR)))) : 0);
+  if ((result != 0)
+      && (((GetFinalPathNameByHandleW (handle, result, n, VOLUME_NAME_DOS))
+	   + 1)
+	  != n))
+    {
+      free (result);
+      result = 0;
+    }
+  CloseHandle (handle);
+  /* Without the \\?\ in front: \\?\C:\x is C:\x, \\?\UNC\host\x is
+     \\host\x.  */
+  if ((result != 0) && ((wcsncmp (result, L"\\\\?\\UNC\\", 8)) == 0))
+    memmove ((result + 2), (result + 8), ((n - 8) * (sizeof (WCHAR))));
+  else if ((result != 0) && ((wcsncmp (result, L"\\\\?\\", 4)) == 0))
+    memmove (result, (result + 4), ((n - 4) * (sizeof (WCHAR))));
+  return (result);
+}
+
+/* The full name of the running program, or 0.  Run through a symbolic
+   link, it is the file linked to, whose folder holds mit-scheme.exe
+   (ntembed.c); a mapped drive or a subst'ed one stays as it was named.  */
 
 const char *
 NT_program_pathname (void)
@@ -134,24 +196,21 @@ NT_program_pathname (void)
   static char * pathname = 0;
   if (pathname == 0)
     {
-      DWORD size = MAX_PATH;
-      while (size <= 32768)
-	{
-	  char * buffer = (malloc (size));
-	  DWORD n;
-	  if (buffer == 0)
-	    return (0);
-	  n = (GetModuleFileNameA (0, buffer, size));
-	  if ((n > 0) && (n < size))
-	    {
-	      pathname = buffer;
-	      break;
-	    }
-	  free (buffer);
-	  if (n == 0)
-	    return (0);
-	  size *= 2;
-	}
+      WCHAR * name = (module_file_name ());
+      WCHAR * linked = ((name == 0) ? 0 : (linked_file_name (name)));
+      const WCHAR * wide = ((linked == 0) ? name : linked);
+      int n = ((wide == 0)
+	       ? 0
+	       : (WideCharToMultiByte (CP_UTF8, 0, wide, -1, 0, 0, 0, 0)));
+      char * utf8 = ((n > 0) ? (malloc (n)) : 0);
+      if ((utf8 != 0)
+	  && ((WideCharToMultiByte (CP_UTF8, 0, wide, -1, utf8, n, 0, 0))
+	      == n))
+	pathname = utf8;
+      else
+	free (utf8);
+      free (name);
+      free (linked);
     }
   return (pathname);
 }

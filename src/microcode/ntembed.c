@@ -149,6 +149,27 @@ NT_embedded_library (void)
   return (library_name);
 }
 
+/* Why a default band is missing, if it is that the program has no
+   library and no mit-scheme.exe beside it (mechanics.exe copied
+   alone), or 0.  */
+
+const char *
+NT_missing_library_note (void)
+{
+  const char * program = (NT_program_pathname ());
+  const char * slash = ((program == 0) ? 0 : (strrchr (program, '\\')));
+  char * note;
+  if (((NT_embedded_library ()) != 0)
+      || (slash == 0)
+      || ((_stricmp ((slash + 1), "mit-scheme.exe")) == 0))
+    return (0);
+  note = (malloc ((strlen (program)) + 40));
+  if (note != 0)
+    sprintf (note, "%s needs mit-scheme.exe beside it, in %.*s",
+	     (slash + 1), ((int) (slash - program)), program);
+  return (note);
+}
+
 static bool
 same_char_p (unsigned char a, unsigned char b)
 {

@@ -75,6 +75,9 @@ Scheme 12.1 into `build\downloads` (its SHA-256 is checked; put the file
 there to build offline) and takes a few minutes. Plain CMake works too,
 with any generator and configuration: `cmake -B build` and
 `cmake --build build` put the programs in `build\bin`.
+To run them from another folder, put theirs in `PATH`, or make a
+symbolic link to either (`New-Item -ItemType SymbolicLink`); a copy of
+`mechanics.exe` needs `mit-scheme.exe` beside it.
 
     .\build.cmd msvc smoke      a quick test of both programs, their messages and the REPL
     .\build.cmd msvc editors    what SLIME, SLY, xscheme.el, the editors that use pipes and LSP clients get

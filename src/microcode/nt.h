@@ -81,5 +81,6 @@ extern void NT_set_timer_deadline (ULONGLONG);	/* ntsig.c */
 extern ULONGLONG NT_real_time_usecs (void);	/* ntenv.c */
 extern const char * NT_program_pathname (void);	/* nttop.c */
 extern const char * NT_embedded_library (void);	/* ntembed.c */
+extern const char * NT_missing_library_note (void);	/* ntembed.c */
 
 #endif /* SCM_NT_H */
