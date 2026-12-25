@@ -150,7 +150,7 @@ def swank(program, work, mech):
         file, text, ret = definition('Lagrange-equations')
         check(name + " swank: M-. into scmutils' sources",
               file and text and 'Lagrange-equations' in text
-              and os.path.basename(file) == 'lagrangian.scm', (ret, text))
+              and os.path.basename(file).lower() == 'lagrangian.scm', (ret, text))
     ret, ev = s.rex('(swank:find-definitions-for-emacs "no-such-name-anywhere")')
     check(name + ' swank: M-. of an unknown name', ret == [Sym(':ok'), []], ret)
     ret, ev = s.rex('(swank:xref (quote :calls) "twice")')
