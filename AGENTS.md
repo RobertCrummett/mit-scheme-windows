@@ -114,6 +114,16 @@ Things that are not obvious:
 - **Other threads** (timer, console reader, Ctrl-C) suspend Scheme's
   thread while they change its interrupt registers
   (OS_grab_interrupt_registers in nttop.c).
+- **Timers and idle** (ntsig.c, ntio.c): the polling thread interrupts
+  Scheme every 50 ms only while it runs, and wakes at the nearest
+  timer's deadline (a high-resolution waitable timer), so a sleep lasts
+  as long as asked (smoke checks 10 ms), and an idle Scheme, at a
+  prompt or in a sleep, takes almost no processor time. Add no
+  periodic wakeups.
+- **The heap's address**: NT_allocate_heap (nttop.c) asks for
+  0x400000000000, where the build saves the bands, so they load without
+  relocation; if that is taken it takes any address and the band is
+  relocated (tests\repl\heap-elsewhere.txt takes it first).
 - **LLP64**: `long` is 32 bits. Objects are `intptr_t`/`uintptr_t`; a
   `long *` against a `uintptr_t *` across files is a real bug the
   compiler cannot see; a MinGW build with `-flto -Werror=lto-type-mismatch`
