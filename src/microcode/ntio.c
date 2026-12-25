@@ -726,14 +726,21 @@ OS_test_select_registry (select_registry_t registry, int blockp)
      : (test_multiple_objects (r)));
 }
 
+/* A select with no channels, as when the only thread sleeps: if BLOCKP,
+   wait for an interrupt (each comes with a message, ntsig.c) or a
+   subprocess's change, rather than spin.  */
+
 int
 OS_pause (bool blockp, bool ignore_status_change)
 {
-  return
-    ((!ignore_status_change && (OS_process_any_status_change ()))
-     ? SELECT_PROCESS_STATUS_CHANGE
-     /* Wait-for-io must spin. */
-     : SELECT_INTERRUPT);
+  while (1)
+    {
+      if (!ignore_status_change && (OS_process_any_status_change ()))
+	return (SELECT_PROCESS_STATUS_CHANGE);
+      if ((!blockp) || (pending_interrupts_p ()))
+	return (SELECT_INTERRUPT);
+      NT_wait_for_message ();
+    }
 }
 
 /* Waits for a message to Scheme's thread: input, an interrupt, a
