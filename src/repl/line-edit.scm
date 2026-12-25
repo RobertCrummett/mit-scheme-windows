@@ -1329,11 +1329,12 @@
     ;; rows at its end scroll the window up, as text does.  One taller than
     ;; the window is shown as a full-screen editor shows a file, on the
     ;; terminal's alternate screen: the window's rows, VIEW-ROWS, are the
-    ;; region's from VIEW-TOP, and follow the cursor, moved with lines
-    ;; deleted at the window's top or inserted there.  The alternate screen
-    ;; has no scrollback, and so none of the region goes there until it is
-    ;; left (leave-region!), not even when the window is made smaller,
-    ;; which on the main screen puts the rows above the cursor there.
+    ;; region's from VIEW-TOP, and follow the cursor, moved by line feeds
+    ;; at the window's bottom or by lines inserted at its top.  The
+    ;; alternate screen has no scrollback, and so none of the region goes
+    ;; there until it is left (leave-region!), not even when the window is
+    ;; made smaller, which on the main screen puts the rows above the
+    ;; cursor there.
     (define (write-rows! rows w target-row target-col)
       (let* ((n (vector-length rows))
 	     (height (let ((h (output-port/y-size port)))
@@ -1373,34 +1374,54 @@
 	       (min (- n height)
 		    (max (- target-row (- height 1))
 			 (min target-row (if at-end? (- n height) top))))))
+	;; The window's row J, as the view from TOP shows it.
+	(define (wanted j)
+	  (if (< (+ top j) n) (vector-ref rows (+ top j)) ""))
 	;; The view's rows written, those that differ from VIEW-ROWS.
 	(define (show!)
 	  (do ((j 0 (+ j 1)))
 	      ((= j height))
-	    (let ((want (if (< (+ top j) n) (vector-ref rows (+ top j)) "")))
+	    (let ((want (wanted j)))
 	      (if (not (equal? want (vector-ref view-rows j)))
 		  (begin
 		    (go! j)
 		    (emit "\r" want (esc "[K"))
 		    (vector-set! view-rows j want))))))
-	;; The view moved, if need be, and the window's rows with it.
+	;; The view moved, if need be, and the window's rows with it.  Rows
+	;; that come in at the bottom come as text scrolls, each written
+	;; after its own line feed at the window's bottom row; those that
+	;; come in at the top, into lines inserted there.  (Windows' ConPTY,
+	;; and WezTerm's, send a line feed at the bottom on as one, with what
+	;; was drawn before it at once; any other scroll, lines deleted or
+	;; inserted, a reverse index or scroll margins, they send as every
+	;; row of the window.)
 	(define (view! at-end?)
-	  (let* ((new-top (view-start at-end?))
-		 (d (- new-top top)))
-	    (cond ((= d 0))
-		  ((< (abs d) height)
+	  (let ((d (- (view-start at-end?) top)))
+	    (set! top (+ top d))
+	    (cond ((>= (abs d) height) (vector-fill! view-rows #f))
+		  ((> d 0)
+		   (shift! d)
+		   (go! (- height 1))
+		   (do ((j (- height d) (+ j 1)))
+		       ((= j height))
+		     (let ((want (wanted j)))
+		       (emit "\r\n" want (esc "[K"))
+		       (vector-set! view-rows j want))))
+		  ((< d 0)
+		   (shift! d)
 		   (go! 0)
-		   (emit "\r" (esc "[" (number->string (abs d)) (if (> d 0) "M" "L")))
-		   (let ((shifted (make-vector height "")))
-		     (do ((j 0 (+ j 1)))
-			 ((= j height))
-		       (let ((k (+ j d)))
-			 (if (< -1 k height)
-			     (vector-set! shifted j (vector-ref view-rows k)))))
-		     (set! view-rows shifted)))
-		  (else (vector-fill! view-rows #f)))
-	    (set! top new-top)
+		   (emit "\r" (esc "[" (number->string (- d)) "L"))))
 	    (show!)))
+	;; VIEW-ROWS once the window's rows have moved up D rows (down, if D
+	;; is negative): those that come in are blank.
+	(define (shift! d)
+	  (let ((shifted (make-vector height "")))
+	    (do ((j 0 (+ j 1)))
+		((= j height))
+	      (let ((k (+ j d)))
+		(if (< -1 k height)
+		    (vector-set! shifted j (vector-ref view-rows k)))))
+	    (set! view-rows shifted)))
 	;; The whole view, from the window's top.
 	(define (fill! at-end?)
 	  (set! top (view-start at-end?))

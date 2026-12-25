@@ -145,14 +145,18 @@ Things that are not obvious:
   shows a write of more than 4 kB in two frames 16 ms apart, and a
   122-line input took 31 ms a key. An input taller than the window is
   shown as a full-screen editor shows a file, on the alternate screen:
-  the rows shown follow the cursor, moved by deleting or inserting lines
-  at the window's top, and none goes into the scrollback until the input
-  is left, when all of it is written once on the main screen
-  (tests\repl\tall.txt). A terminal made smaller puts the main screen's
-  rows above the cursor in its scrollback, but the alternate screen has
-  none (resize.txt). Show the cursor before `ESC[?1049h`: OpenConsole
-  (WezTerm's, Windows Terminal's) sends a hidden cursor's position late,
-  and the terminal would save the wrong one.
+  the rows shown follow the cursor, moved by line feeds at the window's
+  bottom or by lines inserted at its top, and none goes into the
+  scrollback until the input is left, when all of it is written once on
+  the main screen (tests\repl\tall.txt). Windows' ConPTY, and the one
+  WezTerm ships, send a line feed at the bottom on as one, but any other
+  scroll (lines inserted or deleted, a reverse index, scroll margins) as
+  every row of the window; Windows Terminal's (1.25) sends on what the
+  program wrote (tall-bottom.txt). A terminal made smaller puts the main
+  screen's rows above the cursor in its scrollback, but the alternate
+  screen has none (resize.txt). Show the cursor before `ESC[?1049h`:
+  OpenConsole (WezTerm's, Windows Terminal's) sends a hidden cursor's
+  position late, and the terminal would save the wrong one.
 - **Repainting** (src/repl/screen.scm): console output is recorded with the
   names of its styles, never their escape sequences, so write in a style
   with `with-style`, and what is not text (cursor moves) with
