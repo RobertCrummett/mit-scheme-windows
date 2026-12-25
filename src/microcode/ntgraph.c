@@ -151,12 +151,15 @@ typedef HRESULT (WINAPI * get_dpi_for_monitor_t)
      (HMONITOR, int, UINT *, UINT *);
 typedef BOOL (WINAPI * system_parameters_for_dpi_t)
      (UINT, UINT, PVOID, UINT, UINT);
+typedef HRESULT (WINAPI * set_window_attribute_t)
+     (HWND, DWORD, LPCVOID, DWORD);
 static set_dpi_context_t set_thread_dpi_awareness_context;
 static get_dpi_for_window_t get_dpi_for_window;
 static get_dpi_for_system_t get_dpi_for_system;
 static adjust_rect_for_dpi_t adjust_window_rect_for_dpi;
 static get_dpi_for_monitor_t get_dpi_for_monitor; /* shcore's */
 static system_parameters_for_dpi_t system_parameters_for_dpi;
+static set_window_attribute_t dwm_set_window_attribute; /* dwmapi's */
 static HANDLE window_thread_ready = 0;
 static const WCHAR window_class [] = L"MITSchemeGraphics";
 static const WCHAR control_class [] = L"MITSchemeGraphicsControl";
@@ -489,6 +492,28 @@ save_picture_as (struct graphics_window * w, HWND hwnd)
     }
 }
 
+/* Give HWND's title bar the colours of the apps' theme: dark if they
+   are dark.  (Windows 10 2004 and later; before, nothing changes.)  */
+static void
+set_title_bar_theme (HWND hwnd)
+{
+  DWORD light = 1;
+  DWORD size = (sizeof (light));
+  BOOL dark;
+  if (dwm_set_window_attribute == 0)
+    return;
+  dark
+    = (((RegGetValueW
+	 (HKEY_CURRENT_USER,
+	  (L"Software\\Microsoft\\Windows\\CurrentVersion"
+	   L"\\Themes\\Personalize"),
+	  L"AppsUseLightTheme", RRF_RT_REG_DWORD, 0, (&light), (&size)))
+	== ERROR_SUCCESS)
+       && (light == 0));
+  /* DWMWA_USE_IMMERSIVE_DARK_MODE, which older SDKs lack.  */
+  dwm_set_window_attribute (hwnd, 20, (&dark), (sizeof (dark)));
+}
+
 static LRESULT CALLBACK
 graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 			   LPARAM lparam)
@@ -553,6 +578,13 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	InvalidateRect (hwnd, 0, FALSE);
 	return (0);
       }
+
+    case WM_SETTINGCHANGE:
+      /* The theme changed, perhaps from light to dark.  */
+      if ((lparam != 0)
+	  && ((wcscmp (((const WCHAR *) lparam), L"ImmersiveColorSet")) == 0))
+	set_title_bar_theme (hwnd);
+      return (DefWindowProcW (hwnd, message, wparam, lparam));
 
     case WM_CLOSE:
       if (w != 0)
@@ -739,6 +771,7 @@ control_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	raise_dpi (w, (sharpest_dpi (window)));
 	LeaveCriticalSection (&graphics_lock);
 	SetWindowLongPtrW (window, GWLP_USERDATA, ((LONG_PTR) w));
+	set_title_bar_theme (window);
 	menu = (GetSystemMenu (window, FALSE));
 	if (menu != 0)
 	  {
@@ -878,13 +911,21 @@ initialize_graphics (void)
 #undef LOOK_UP
   }
   {
-    /* Windows 8.1's, in a library of its own, never unloaded.  */
+    /* Windows 8.1's and Vista's, in libraries of their own, never
+       unloaded.  */
     HMODULE shcore
       = (LoadLibraryExW (L"shcore.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32));
+    HMODULE dwmapi
+      = (LoadLibraryExW (L"dwmapi.dll", 0, LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (shcore != 0)
       get_dpi_for_monitor
 	= ((get_dpi_for_monitor_t)
 	   ((void (*) (void)) (GetProcAddress (shcore, "GetDpiForMonitor"))));
+    if (dwmapi != 0)
+      dwm_set_window_attribute
+	= ((set_window_attribute_t)
+	   ((void (*) (void)) (GetProcAddress (dwmapi,
+					       "DwmSetWindowAttribute"))));
   }
   InitializeCriticalSection (&graphics_lock);
   window_thread_ready = (CreateEvent (0, TRUE, FALSE, 0));
