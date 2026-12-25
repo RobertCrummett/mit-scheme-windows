@@ -58,18 +58,24 @@
 (graphics-operation device 'set-line-style 0)
 (graphics-operation device 'fill-polygon #(60 40 80 40 80 55 60 55))
 (let ((pixel (picture-of device)))
+  ;; Both end points, wholly.
   (check "graphics line"
-	 (and (= (pixel 20 20) 0) (= (pixel 20 19) #xFFFFFF)
-	      (= (pixel 20 21) #xFFFFFF)))
+	 (and (= (pixel 20 20) (pixel 10 20) (pixel 30 20) 0)
+	      (= (pixel 20 19) (pixel 20 21) (pixel 9 20) (pixel 31 20)
+		 #xFFFFFF)))
   (check "graphics point"
 	 (and (= (pixel 50 50) 0) (= (pixel 51 50) #xFFFFFF)
 	      (= (pixel 50 51) #xFFFFFF)))
+  ;; The pen's square at each end point, its top left there.
   (check "graphics line width"
-	 (and (= (pixel 20 39) 0) (= (pixel 20 40) 0) (= (pixel 20 41) 0)
-	      (= (pixel 20 37) #xFFFFFF) (= (pixel 20 43) #xFFFFFF)))
+	 (and (= (pixel 20 40) (pixel 20 41) (pixel 20 42) (pixel 32 42) 0)
+	      (= (pixel 20 39) (pixel 20 43) (pixel 33 40) #xFFFFFF)))
+  ;; 6 on, 3 off, from the first end point.
   (check "graphics dashes"
-	 (let ((drawn (count (lambda (x) (= (pixel x 60) 0)) (iota 100))))
-	   (< 20 drawn 90)))
+	 (string=? (list->string
+		    (map (lambda (x) (if (= (pixel x 60) 0) #\# #\.))
+			 (iota 20)))
+		   "######...######...##"))
   (check "graphics fill" (= (pixel 70 47) 0)))
 
 (graphics-set-clip-rectangle device 60 30 80 10)
@@ -80,11 +86,12 @@
 	 (and (= (pixel 55 20) #xFFFFFF) (= (pixel 70 20) 0)
 	      (= (pixel 85 20) #xFFFFFF))))
 
-;;; Complement: drawn twice, the background is back.
-(graphics-bind-drawing-mode device 2
+;;; Complement (mode 10, NOT destination): drawn twice, the background
+;;; is back.
+(graphics-bind-drawing-mode device 10
   (lambda () (graphics-draw-line device 10 70 30 70)))
 (let ((once ((picture-of device) 20 70)))
-  (graphics-bind-drawing-mode device 2
+  (graphics-bind-drawing-mode device 10
     (lambda () (graphics-draw-line device 10 70 30 70)))
   (check "graphics complement"
 	 (and (= once 0) (= ((picture-of device) 20 70) #xFFFFFF))))
@@ -96,6 +103,70 @@
 		(any (lambda (y) (not (= (pixel x y) #xFFFFFF)))
 		     (iota 12 64)))
 	      (iota 10 85))))
+
+;;; Whether colour A is within 2 of B in each of red, green and blue.
+(define (near? a b)
+  (let loop ((a a) (b b) (n 3))
+    (or (= n 0)
+	(and (<= (abs (- (remainder a 256) (remainder b 256))) 2)
+	     (loop (quotient a 256) (quotient b 256) (- n 1))))))
+
+;;; Anti-aliasing: at 45 degrees, a line a pixel wide covers 0.914 of
+;;; each pixel its middle crosses, and 0.25 of those beside them, and
+;;; is mixed with the picture in sRGB values.
+(define small (make-graphics-device 'win32 40 40))
+(graphics-set-coordinate-limits small 0 39 39 0)
+(graphics-operation small 'set-background-color "white")
+(graphics-clear small)
+(graphics-draw-line small 10 10 30 30)
+(let ((pixel (picture-of small)))
+  (check "graphics anti-aliasing"
+	 (and (near? (pixel 20 20) #x161616) (near? (pixel 21 20) #xBFBFBF)
+	      (near? (pixel 19 20) #xBFBFBF) (= (pixel 22 20) #xFFFFFF))))
+
+;;; Drawing modes, as X11 has them: a bitwise operation on each channel
+;;; of the foreground and the picture, mixed in by coverage.
+(graphics-operation small 'set-background-color "#FF8040")
+(graphics-clear small)
+(graphics-operation small 'set-foreground-color "#0F0FF0")
+(define (in-mode mode thunk)
+  (graphics-bind-drawing-mode small mode thunk))
+(in-mode 1 (lambda () (graphics-draw-point small 1 1)))	;and
+(in-mode 6 (lambda () (graphics-draw-point small 3 1)))	;xor
+(in-mode 7 (lambda () (graphics-draw-point small 5 1)))	;or
+(in-mode 7 (lambda () (graphics-draw-point small 7 1)))
+(in-mode 0 (lambda () (graphics-draw-point small 7 1)))	;erase
+(graphics-operation small 'set-foreground-color "white")
+(in-mode 2 (lambda () (graphics-draw-point small 9 1)))	;and not
+(in-mode 10 (lambda () (graphics-draw-line small 10 10 30 30)))
+(let ((pixel (picture-of small)))
+  (check "graphics drawing modes"
+	 (and (= (pixel 1 1) #x0F0040) (= (pixel 3 1) #xF08FB0)
+	      (= (pixel 5 1) #xFF8FF0) (= (pixel 7 1) #xFF8040)
+	      (= (pixel 9 1) #x007FBF)
+	      (near? (pixel 20 20) #x167FB4) (near? (pixel 21 20) #xBF8060))))
+
+;;; Text is drawn as everything is: smoothed in grays, within the clip.
+(graphics-operation small 'set-background-color "white")
+(graphics-operation small 'set-foreground-color "black")
+(graphics-clear small)
+(graphics-set-clip-rectangle small 0 39 9 0)
+(graphics-draw-text small 2 30 "MMMM")
+(graphics-reset-clip-rectangle small)
+(let* ((pixel (picture-of small))
+       (anywhere?
+	(lambda (x0 x1 good?)
+	  (any (lambda (y)
+		 (any (lambda (x) (good? (pixel x y))) (iota (- x1 x0) x0)))
+	       (iota 40)))))
+  (check "graphics text clipped"
+	 (and (anywhere? 2 10 (lambda (c) (= c 0)))
+	      (anywhere? 2 10
+			 (lambda (c)
+			   (and (< 0 c #xFFFFFF)
+				(= c (* (remainder c 256) #x10101)))))
+	      (not (anywhere? 10 40 (lambda (c) (not (= c #xFFFFFF))))))))
+(graphics-close small)
 
 ;;; A larger picture keeps what fits of the old.
 (graphics-operation device 'resize-window 120 100)
@@ -182,11 +253,13 @@
     (let ((window (frame 0 10 -1.5 1.5)))
       (plot-function window cos 0 10 .01)
       (graphics-draw-text window 1 1.2 "cos t, θ")
-      ;; White on black; the curve crosses the middle column.
+      ;; White on black; the curve crosses the middle column, steeply,
+      ;; so smoothed.
       (check "graphics frame"
 	     (let ((pixel (picture-of window)))
 	       (and (= (pixel 390 390) 0)
-		    (any (lambda (y) (= (pixel 200 y) #xFFFFFF)) (iota 400)))))
+		    (any (lambda (y) (> (remainder (pixel 200 y) 256) #xC0))
+			 (iota 400)))))
       (graphics-operation window 'press 5 0 2)
       (check "graphics x-graphics/read-button"
 	     (call-with-values (lambda () (x-graphics/read-button window))

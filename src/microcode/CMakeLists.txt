@@ -21,7 +21,7 @@ set(OS_PRIMITIVES
   prosenv prosfile prosfs prosio prosproc prosterm prostty pruxsock)
 set(WINDOWS
   intext ntconsole ntembed ntentropy ntenv ntfile ntfs ntgraph ntio
-  ntproc ntsig ntsock nttop nttrap nttty prntenv prntfs prntio)
+  ntproc ntraster ntsig ntsock nttop nttrap nttty prntenv prntfs prntio)
 
 set(SOURCES)
 foreach(f IN LISTS CORE COMPILED_CODE OS_PRIMITIVES WINDOWS)

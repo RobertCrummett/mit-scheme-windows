@@ -45,7 +45,9 @@ a pipe it is plain ASCII, unless (set! scmutils/unicode-display? #t).
 (source 'name) shows how a name is defined, as written, with the file
 and line: in scmutils, in Scheme's runtime, or in a file you loaded.
 
-Graphics windows keep their pictures when covered or resized, and do
+Graphics windows draw smoothly (anti-aliased), at the resolution of the
+sharpest monitor, so pictures are sharp at any display scale and are
+saved at it.  They keep their pictures when covered or resized, and do
 not take the keyboard from the console.  Closing one hides it; the next
 (graphics-clear win) shows it again.
 

@@ -28,12 +28,15 @@ USA.
 /* Graphics windows for the 'win32 graphics device (runtime/ntgraph.scm).
 
    Scheme draws into an off-screen bitmap per window, in device
-   coordinates (pixels, y down).  The windows belong to a thread of
-   their own, which copies the bitmaps to the screen, scaled to the
-   window's size, so a window shows its picture when uncovered or
-   resized even while Scheme is busy.  Windows open without taking the
-   keyboard focus from the console, and closing one only hides it (the
-   next clear shows it again).
+   coordinates (pixels, y down), anti-aliased (ntraster.c).  As in the
+   macOS port, a point is the pen's square, its top left at the point,
+   and a line goes from the middle of one end point's square to the
+   other's and half a width beyond, so that it covers both.  The
+   windows belong to a thread of their own, which copies the bitmaps to
+   the screen, scaled to the window's size, so a window shows its
+   picture when uncovered or resized even while Scheme is busy.
+   Windows open without taking the keyboard focus from the console, and
+   closing one only hides it (the next clear shows it again).
 
    Device coordinates are pixels at 96 per inch, whatever the screen:
    a 400 x 400 picture is 400 x 400 to Scheme.  Its bitmap has the
@@ -56,6 +59,7 @@ USA.
 #include "scheme.h"
 #include "prims.h"
 #include "nt.h"
+#include "ntraster.h"
 #include <commdlg.h>
 /* Pictures are saved by the Windows Imaging Component.  Its GUIDs are
    defined here (selectany: any other definition is the same).  */
@@ -67,7 +71,8 @@ USA.
 #define REFRESH_MSEC 30
 /* A window position of DEFAULT_POSITION lets the system choose.  */
 #define DEFAULT_POSITION (-1000000)
-/* Coordinates are clamped to this, which GDI's 32-bit ones can take.  */
+/* Coordinates are clamped to this: in a bitmap's pixels, at any
+   resolution, they are within an int.  */
 #define MAX_COORDINATE 1000000
 #define TITLE_SIZE 256		/* characters, with the null */
 #define MAX_PRESSES 16		/* mouse button presses kept for Scheme */
@@ -93,7 +98,7 @@ struct graphics_window
   int in_use;
   HWND hwnd;
   HDC dc;			/* memory DC with the bitmap selected */
-  HBITMAP bitmap;
+  HBITMAP bitmap;		/* a DIB section: raster's pixels */
   HBITMAP initial_bitmap;
   int width;			/* the picture, in device coordinates */
   int height;
@@ -103,14 +108,11 @@ struct graphics_window
   /* The clip rectangle, in device coordinates, if clipped.  */
   int clipped;
   RECT clip;
-  COLORREF foreground;
-  COLORREF background;
+  /* The bitmap's pixels, its colours, and the drawing mode.  */
+  struct raster raster;
   int line_style;
-  int line_width;
-  int drawing_mode;
-  HPEN pen;
-  HBRUSH brush;
-  HFONT font;
+  int line_width;		/* in device coordinates */
+  HFONT font;			/* at the bitmap's resolution */
   volatile LONG dirty;
   int hidden;			/* closed by the user */
   /* Mouse button presses on the picture, oldest first, waiting for
@@ -143,11 +145,14 @@ typedef BOOL (WINAPI * adjust_rect_for_dpi_t)
      (LPRECT, DWORD, BOOL, DWORD, UINT);
 typedef HRESULT (WINAPI * get_dpi_for_monitor_t)
      (HMONITOR, int, UINT *, UINT *);
+typedef BOOL (WINAPI * system_parameters_for_dpi_t)
+     (UINT, UINT, PVOID, UINT, UINT);
 static set_dpi_context_t set_thread_dpi_awareness_context;
 static get_dpi_for_window_t get_dpi_for_window;
 static get_dpi_for_system_t get_dpi_for_system;
 static adjust_rect_for_dpi_t adjust_window_rect_for_dpi;
 static get_dpi_for_monitor_t get_dpi_for_monitor; /* shcore's */
+static system_parameters_for_dpi_t system_parameters_for_dpi;
 static HANDLE window_thread_ready = 0;
 static const WCHAR window_class [] = L"MITSchemeGraphics";
 static const WCHAR control_class [] = L"MITSchemeGraphicsControl";
@@ -428,10 +433,6 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 	  {
 	    int cw = (client . right);
 	    int ch = (client . bottom);
-	    /* The bitmap in its pixels: a blit's source is transformed
-	       by its DC's scale.  */
-	    int saved = (SaveDC (w -> dc));
-	    ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
 	    if ((cw == (w -> bitmap_width)) && (ch == (w -> bitmap_height)))
 	      BitBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0, SRCCOPY);
 	    else
@@ -441,7 +442,8 @@ graphics_window_procedure (HWND hwnd, UINT message, WPARAM wparam,
 		StretchBlt (dc, 0, 0, cw, ch, (w -> dc), 0, 0,
 			    (w -> bitmap_width), (w -> bitmap_height), SRCCOPY);
 	      }
-	    RestoreDC ((w -> dc), saved);
+	    /* Done with the pixels before Scheme can change them.  */
+	    GdiFlush ();
 	  }
 	else
 	  FillRect (dc, (&client), ((HBRUSH) (GetStockObject (WHITE_BRUSH))));
@@ -794,6 +796,8 @@ initialize_graphics (void)
     get_dpi_for_system = (LOOK_UP (get_dpi_for_system_t, "GetDpiForSystem"));
     adjust_window_rect_for_dpi
       = (LOOK_UP (adjust_rect_for_dpi_t, "AdjustWindowRectExForDpi"));
+    system_parameters_for_dpi
+      = (LOOK_UP (system_parameters_for_dpi_t, "SystemParametersInfoForDpi"));
 #undef LOOK_UP
   }
   {
@@ -839,95 +843,147 @@ arg_coordinate (int n)
   return (clamp_coordinate (arg_integer (n)));
 }
 
-static COLORREF
+/* A colour, #xRRGGBB.  */
+static unsigned int
 arg_color (int n)
 {
-  uintptr_t rgb = (arg_ulong_integer (n));
-  return (RGB (((rgb >> 16) & 0xFF), ((rgb >> 8) & 0xFF), (rgb & 0xFF)));
+  return ((unsigned int) ((arg_ulong_integer (n)) & 0xFFFFFF));
 }
 
-/* Make the pen and brush for the current colours, style and mode.  */
-static void
-update_pen (struct graphics_window * w)
+/* The pen's width in the bitmap's pixels: a point is a square that
+   wide, and a line is that wide.  */
+static int
+pen_width (struct graphics_window * w)
 {
-  static const int styles [] =
-    { PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT, PS_DASH,
-      PS_DASHDOT, PS_DASHDOTDOT };
-  int style = (((w -> line_style) >= 0) && ((w -> line_style) < 8)
-	       ? (styles [w -> line_style])
-	       : PS_SOLID);
-  /* drawing-mode: 0 erase, 1 non-dominant, 2 complement, 3 dominant.  */
-  COLORREF color
-    = (((w -> drawing_mode) == 0) ? (w -> background) : (w -> foreground));
-  static const int rops [] = { R2_COPYPEN, R2_MERGEPEN, R2_NOT, R2_COPYPEN };
-  HPEN pen = (CreatePen (style, (w -> line_width), color));
-  HBRUSH brush = (CreateSolidBrush (color));
-  SelectObject ((w -> dc), pen);
-  SelectObject ((w -> dc), brush);
-  if ((w -> pen) != 0)
-    DeleteObject (w -> pen);
-  if ((w -> brush) != 0)
-    DeleteObject (w -> brush);
-  (w -> pen) = pen;
-  (w -> brush) = brush;
-  SetROP2 ((w -> dc),
-	   ((((w -> drawing_mode) >= 0) && ((w -> drawing_mode) < 4))
-	    ? (rops [w -> drawing_mode])
-	    : R2_COPYPEN));
-  SetTextColor ((w -> dc), color);
+  int width = (at_dpi ((w -> line_width), (w -> dpi)));
+  return ((width < 1) ? 1 : width);
 }
 
-/* Set W's DC to draw in device coordinates, scaled to its bitmap's
-   resolution, within the clip rectangle if there is one.  */
+/* The rasterizer's clip rectangle, in the bitmap's pixels: the clip
+   rectangle's pixels, or the whole picture.  */
 static void
-apply_scale_and_clip (struct graphics_window * w)
+set_clip (struct graphics_window * w)
 {
-  XFORM scale;
-  ZeroMemory ((&scale), (sizeof (scale)));
-  (scale . eM11) = ((w -> dpi) / 96.0f);
-  (scale . eM22) = (scale . eM11);
-  SetWorldTransform ((w -> dc), (&scale));
+  struct raster * r = (&w -> raster);
+  (r -> clip_left) = 0;
+  (r -> clip_top) = 0;
+  (r -> clip_right) = (w -> bitmap_width);
+  (r -> clip_bottom) = (w -> bitmap_height);
   if (w -> clipped)
     {
-      HRGN region
-	= (CreateRectRgn ((at_dpi ((w -> clip . left), (w -> dpi))),
-			  (at_dpi ((w -> clip . top), (w -> dpi))),
-			  (at_dpi (((w -> clip . right) + 1), (w -> dpi))),
-			  (at_dpi (((w -> clip . bottom) + 1), (w -> dpi)))));
-      SelectClipRgn ((w -> dc), region);
-      DeleteObject (region);
+      int left = (at_dpi ((w -> clip . left), (w -> dpi)));
+      int top = (at_dpi ((w -> clip . top), (w -> dpi)));
+      int right = (at_dpi (((w -> clip . right) + 1), (w -> dpi)));
+      int bottom = (at_dpi (((w -> clip . bottom) + 1), (w -> dpi)));
+      if (left > (r -> clip_left)) (r -> clip_left) = left;
+      if (top > (r -> clip_top)) (r -> clip_top) = top;
+      if (right < (r -> clip_right)) (r -> clip_right) = right;
+      if (bottom < (r -> clip_bottom)) (r -> clip_bottom) = bottom;
     }
-  else
-    SelectClipRgn ((w -> dc), 0);
 }
 
+/* Fill W's whole picture with its background colour.  */
 static void
 fill_background (struct graphics_window * w)
 {
-  RECT r = { 0, 0, (w -> bitmap_width), (w -> bitmap_height) };
-  HBRUSH brush = (CreateSolidBrush (w -> background));
-  int saved = (SaveDC (w -> dc));
-  ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
-  SelectClipRgn ((w -> dc), 0);
-  FillRect ((w -> dc), (&r), brush);
-  RestoreDC ((w -> dc), saved);
-  DeleteObject (brush);
+  unsigned int * p = (w -> raster . pixels);
+  unsigned int * end
+    = (p + (((size_t) (w -> bitmap_width)) * (w -> bitmap_height)));
+  unsigned int colour = (w -> raster . background);
+  while (p < end)
+    (*p++) = colour;
 }
 
-/* The font of text: the system's for messages (Segoe UI, 9 points),
-   smoothed in grays.  ClearType's coloured edges would go into saved
-   and copied pictures, and would show when the picture is stretched.  */
+/* The font of text at DPI: the system's for messages (Segoe UI, 9
+   points), smoothed in grays.  ClearType's coloured edges would go into
+   saved and copied pictures, and would show when the picture is
+   stretched.  */
 static HFONT
-make_font (void)
+make_font (int dpi)
 {
   NONCLIENTMETRICSW metrics;
   ZeroMemory ((&metrics), (sizeof (metrics)));
   (metrics . cbSize) = (sizeof (metrics));
-  if (!SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, (sizeof (metrics)),
-			      (&metrics), 0))
+  /* Its size at 96 dpi: SystemParametersInfo gives it at the calling
+     thread's resolution, which the window thread's is not.  (Without
+     the ForDpi version, every thread is DPI-unaware.)  */
+  if (! ((system_parameters_for_dpi != 0)
+	 ? (system_parameters_for_dpi (SPI_GETNONCLIENTMETRICS,
+				       (sizeof (metrics)), (&metrics), 0, 96))
+	 : (SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, (sizeof (metrics)),
+				   (&metrics), 0))))
     return (0);
+  (metrics . lfMessageFont . lfHeight)
+    = (MulDiv ((metrics . lfMessageFont . lfHeight), dpi, 96));
   (metrics . lfMessageFont . lfQuality) = ANTIALIASED_QUALITY;
   return (CreateFontIndirectW (& (metrics . lfMessageFont)));
+}
+
+/* A DIB section of WIDTH x HEIGHT 32-bit pixels, the top row first,
+   and in *PIXELS its pixels; 0 if there is no memory for it.  */
+static HBITMAP
+make_dib (int width, int height, unsigned int ** pixels)
+{
+  BITMAPINFO info;
+  void * bits = 0;
+  HBITMAP bitmap;
+  ZeroMemory ((&info), (sizeof (info)));
+  (info . bmiHeader . biSize) = (sizeof (BITMAPINFOHEADER));
+  (info . bmiHeader . biWidth) = width;
+  (info . bmiHeader . biHeight) = (- height);
+  (info . bmiHeader . biPlanes) = 1;
+  (info . bmiHeader . biBitCount) = 32;
+  (info . bmiHeader . biCompression) = BI_RGB;
+  bitmap = (CreateDIBSection (0, (&info), DIB_RGB_COLORS, (&bits), 0, 0));
+  (*pixels) = bits;
+  return (bitmap);
+}
+
+/* Copy into W's picture what fits of the old one, OLD_WIDTH x
+   OLD_HEIGHT pixels at OLD_DPI, which is at most W's: each old pixel
+   becomes a block of new ones, not a blur.  */
+static void
+carry_over (struct graphics_window * w, const unsigned int * old,
+	    int old_width, int old_height, int old_dpi)
+{
+  int dpi = (w -> dpi);
+  int width = (MulDiv (old_width, dpi, old_dpi));
+  int height = (MulDiv (old_height, dpi, old_dpi));
+  int x, y;
+  if (width > (w -> bitmap_width))
+    width = (w -> bitmap_width);
+  if (height > (w -> bitmap_height))
+    height = (w -> bitmap_height);
+  for (y = 0; (y < height); y += 1)
+    {
+      /* The old pixel under the new one's middle.  */
+      int old_y = ((((2 * y) + 1) * old_dpi) / (2 * dpi));
+      const unsigned int * from
+	= (old + (((size_t) ((old_y < old_height) ? old_y : (old_height - 1)))
+		  * old_width));
+      unsigned int * to
+	= ((w -> raster . pixels) + (((size_t) y) * (w -> bitmap_width)));
+      if (dpi == old_dpi)
+	memcpy (to, from, (width * (sizeof (*to))));
+      else
+	{
+	  /* As for OLD_Y, OLD_X is (2X + 1) OLD_DPI / 2 DPI, which goes
+	     up by at most 1 for each X; REMAINDER is what the division
+	     leaves.  */
+	  int old_x = 0;
+	  int remainder = old_dpi;
+	  for (x = 0; (x < width); x += 1)
+	    {
+	      (to[x]) = (from[(old_x < old_width) ? old_x : (old_width - 1)]);
+	      remainder += (2 * old_dpi);
+	      if (remainder >= (2 * dpi))
+		{
+		  remainder -= (2 * dpi);
+		  old_x += 1;
+		}
+	    }
+	}
+    }
 }
 
 /* Make W's bitmap, for a picture of WIDTH x HEIGHT at DPI, keeping
@@ -939,19 +995,19 @@ make_bitmap (struct graphics_window * w, int width, int height, int dpi)
 {
   int bitmap_width = (at_dpi (width, dpi));
   int bitmap_height = (at_dpi (height, dpi));
-  HDC screen = (GetDC (0));
-  HBITMAP bitmap
-    = (CreateCompatibleBitmap (screen, bitmap_width, bitmap_height));
-  HDC dc = (((w -> dc) == 0) ? (CreateCompatibleDC (screen)) : 0);
-  ReleaseDC (0, screen);
+  unsigned int * pixels;
+  HBITMAP bitmap = (make_dib (bitmap_width, bitmap_height, (&pixels)));
+  int old_dpi = (w -> dpi);
   if (bitmap == 0)
+    return (0);
+  if ((w -> dc) == 0)
     {
-      if (dc != 0)
-	DeleteDC (dc);
-      return (0);
-    }
-  if (dc != 0)
-    {
+      HDC dc = (CreateCompatibleDC (0));
+      if (dc == 0)
+	{
+	  DeleteObject (bitmap);
+	  return (0);
+	}
       (w -> dc) = dc;
       (w -> initial_bitmap) = (SelectObject (dc, bitmap));
       (w -> bitmap) = bitmap;
@@ -960,54 +1016,38 @@ make_bitmap (struct graphics_window * w, int width, int height, int dpi)
       (w -> dpi) = dpi;
       (w -> bitmap_width) = bitmap_width;
       (w -> bitmap_height) = bitmap_height;
-      SetGraphicsMode (dc, GM_ADVANCED);
-      SetBkMode (dc, TRANSPARENT);
-      SetTextAlign (dc, (TA_BASELINE | TA_LEFT | TA_NOUPDATECP));
-      (w -> font) = (make_font ());
-      SelectObject (dc, (((w -> font) != 0)
-			 ? ((HGDIOBJ) (w -> font))
-			 : (GetStockObject (DEFAULT_GUI_FONT))));
+      (w -> raster . pixels) = pixels;
+      (w -> raster . width) = bitmap_width;
+      (w -> raster . height) = bitmap_height;
       fill_background (w);
     }
   else
     {
-      HDC old_dc = (CreateCompatibleDC (w -> dc));
       HBITMAP old = (w -> bitmap);
-      HBITMAP old_dc_bitmap;
-      int old_dpi = (w -> dpi);
-      int old_width = (w -> width);
-      int old_height = (w -> height);
+      const unsigned int * old_pixels = (w -> raster . pixels);
       int old_bitmap_width = (w -> bitmap_width);
       int old_bitmap_height = (w -> bitmap_height);
-      /* A bitmap can be in one DC at a time: take the old one out of
-	 the window's DC before putting it in OLD_DC.  */
       SelectObject ((w -> dc), bitmap);
-      old_dc_bitmap = (SelectObject (old_dc, old));
       (w -> bitmap) = bitmap;
       (w -> width) = width;
       (w -> height) = height;
       (w -> dpi) = dpi;
       (w -> bitmap_width) = bitmap_width;
       (w -> bitmap_height) = bitmap_height;
+      (w -> raster . pixels) = pixels;
+      (w -> raster . width) = bitmap_width;
+      (w -> raster . height) = bitmap_height;
       fill_background (w);
-      ModifyWorldTransform ((w -> dc), 0, MWT_IDENTITY);
-      SelectClipRgn ((w -> dc), 0);
-      if (dpi == old_dpi)
-	BitBlt ((w -> dc), 0, 0, old_bitmap_width, old_bitmap_height,
-		old_dc, 0, 0, SRCCOPY);
-      else
-	{
-	  /* Each old pixel becomes a block of new ones, not a blur.  */
-	  SetStretchBltMode ((w -> dc), COLORONCOLOR);
-	  StretchBlt ((w -> dc), 0, 0, (at_dpi (old_width, dpi)),
-		      (at_dpi (old_height, dpi)), old_dc, 0, 0,
-		      old_bitmap_width, old_bitmap_height, SRCCOPY);
-	}
-      SelectObject (old_dc, old_dc_bitmap);
-      DeleteDC (old_dc);
+      carry_over (w, old_pixels, old_bitmap_width, old_bitmap_height, old_dpi);
       DeleteObject (old);
     }
-  apply_scale_and_clip (w);
+  if (((w -> font) == 0) || (dpi != old_dpi))
+    {
+      if ((w -> font) != 0)
+	DeleteObject (w -> font);
+      (w -> font) = (make_font (dpi));
+    }
+  set_clip (w);
   return (1);
 }
 
@@ -1050,15 +1090,11 @@ release_window (struct graphics_window * w)
   if ((w -> dc) != 0)
     {
       SelectObject ((w -> dc), (w -> initial_bitmap));
-      SelectObject ((w -> dc), (GetStockObject (BLACK_PEN)));
-      SelectObject ((w -> dc), (GetStockObject (WHITE_BRUSH)));
-      SelectObject ((w -> dc), (GetStockObject (SYSTEM_FONT)));
       DeleteDC (w -> dc);
     }
   if ((w -> bitmap) != 0) DeleteObject (w -> bitmap);
-  if ((w -> pen) != 0) DeleteObject (w -> pen);
-  if ((w -> brush) != 0) DeleteObject (w -> brush);
   if ((w -> font) != 0) DeleteObject (w -> font);
+  raster_release (&w -> raster);
   ZeroMemory (w, (sizeof (*w)));
 }
 
@@ -1077,6 +1113,53 @@ window_request (struct graphics_window * w, UINT message, WPARAM wparam)
 {
   if ((w -> hwnd) != 0)
     SendMessageW (control_window, message, wparam, ((LPARAM) (w -> hwnd)));
+}
+
+/* Draw TEXT, LENGTH characters, with its baseline starting at X, Y in
+   W's bitmap.  GDI draws it white on black into a mask of its own,
+   whose grays (its anti-aliasing) are the coverages it is drawn with,
+   as everything is, in the drawing mode and within the clip.  */
+static void
+draw_text (struct graphics_window * w, int x, int y, const WCHAR * text,
+	   int length)
+{
+  HDC dc = (CreateCompatibleDC (w -> dc));
+  HGDIOBJ font;
+  TEXTMETRICW metrics;
+  SIZE size;
+  if (dc == 0)
+    return;
+  font = (SelectObject (dc, (((w -> font) != 0)
+			     ? ((HGDIOBJ) (w -> font))
+			     : (GetStockObject (DEFAULT_GUI_FONT)))));
+  if ((GetTextMetricsW (dc, (&metrics)))
+      && (GetTextExtentPoint32W (dc, text, length, (&size))))
+    {
+      /* Room for parts of letters beyond their advances.  */
+      int margin = (metrics . tmAveCharWidth);
+      int width = ((size . cx) + (2 * margin));
+      int height = (metrics . tmHeight);
+      unsigned int * mask;
+      HBITMAP bitmap = (make_dib (width, height, (&mask)));
+      if (bitmap != 0)
+	{
+	  HGDIOBJ initial = (SelectObject (dc, bitmap));
+	  memset (mask, 0, (((size_t) width) * height * (sizeof (*mask))));
+	  SetTextColor (dc, (RGB (255, 255, 255)));
+	  SetBkMode (dc, TRANSPARENT);
+	  SetTextAlign (dc, (TA_BASELINE | TA_LEFT | TA_NOUPDATECP));
+	  TextOutW (dc, margin, (metrics . tmAscent), text, length);
+	  GdiFlush ();
+	  /* A pixel's green byte is its coverage.  */
+	  raster_mask ((&w -> raster), (((unsigned char *) mask) + 1), 4,
+		       (4 * width), (x - margin), (y - (metrics . tmAscent)),
+		       width, height);
+	  SelectObject (dc, initial);
+	  DeleteObject (bitmap);
+	}
+    }
+  SelectObject (dc, font);
+  DeleteDC (dc);
 }
 
 #define DRAW(w, body) do						\
@@ -1129,19 +1212,17 @@ bytevector).  Return its index, or #F if as many are open as can be.")
 	}
     if (w != 0)
       {
-	(w -> foreground) = (RGB (0, 0, 0));
-	(w -> background) = (RGB (255, 255, 255));
+	(w -> raster . foreground) = 0x000000;
+	(w -> raster . background) = 0xFFFFFF;
+	(w -> raster . mode) = 3;
 	(w -> line_width) = 1;
-	(w -> drawing_mode) = 3;
 	(w -> frame_x) = x;
 	(w -> frame_y) = y;
 	memcpy ((w -> title), title, (sizeof (title)));
 	/* At 96 dpi until its window opens, when it takes the sharpest
 	   monitor's resolution.  */
 	ok = (make_bitmap (w, width, height, 96));
-	if (ok)
-	  update_pen (w);
-	else
+	if (!ok)
 	  release_window (w);
       }
     LeaveCriticalSection (&graphics_lock);
@@ -1202,10 +1283,12 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-LINE", Prim_win32_graphics_draw_line, 5, 
     int x1 = (arg_coordinate (4));
     int y1 = (arg_coordinate (5));
     DRAW (w, {
-	MoveToEx ((w -> dc), x0, y0, 0);
-	LineTo ((w -> dc), x1, y1);
-	/* LineTo leaves out the last point.  */
-	LineTo ((w -> dc), (x1 + 1), y1);
+	int dpi = (w -> dpi);
+	int pen = (pen_width (w));
+	double half = (0.5 * pen);
+	raster_line ((&w -> raster), ((at_dpi (x0, dpi)) + half),
+		     ((at_dpi (y0, dpi)) + half), ((at_dpi (x1, dpi)) + half),
+		     ((at_dpi (y1, dpi)) + half), pen, (w -> line_style));
       });
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1220,8 +1303,10 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-DRAW-POINT", Prim_win32_graphics_draw_point, 3
     int x = (arg_coordinate (2));
     int y = (arg_coordinate (3));
     DRAW (w, {
-	MoveToEx ((w -> dc), x, y, 0);
-	LineTo ((w -> dc), (x + 1), y);
+	int left = (at_dpi (x, (w -> dpi)));
+	int top = (at_dpi (y, (w -> dpi)));
+	int pen = (pen_width (w));
+	raster_rectangle ((&w -> raster), left, top, (left + pen), (top + pen));
       });
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1239,7 +1324,8 @@ starting at X, Y.")
     int length;
     WCHAR * wide = (arg_utf8_text (4, (&length)));
     if (length > 0)
-      DRAW (w, TextOutW ((w -> dc), x, y, wide, length));
+      DRAW (w, draw_text (w, (at_dpi (x, (w -> dpi))),
+			  (at_dpi (y, (w -> dpi))), wide, length));
     OS_free (wide);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1255,22 +1341,22 @@ POINTS: X0 Y0 X1 Y1 ..., in pixels.")
     SCHEME_OBJECT v = (VECTOR_ARG (2));
     uintptr_t n = ((VECTOR_LENGTH (v)) / 2);
     uintptr_t i;
-    POINT * points;
-    if (n < 3)
+    double * corners;
+    if ((n < 3) || (n > INT_MAX))
       error_bad_range_arg (2);
     for (i = 0; (i < (2 * n)); i += 1)
       if (! (FIXNUM_P (VECTOR_REF (v, i))))
 	error_wrong_type_arg (2);
-    points = (OS_malloc (n * (sizeof (POINT))));
-    for (i = 0; (i < n); i += 1)
-      {
-	((points[i]) . x)
-	  = (clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, (2 * i)))));
-	((points[i]) . y)
-	  = (clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, ((2 * i) + 1)))));
-      }
-    DRAW (w, Polygon ((w -> dc), points, ((int) n)));
-    OS_free (points);
+    corners = (OS_malloc (2 * n * (sizeof (double))));
+    DRAW (w, {
+	/* Corners are at the top left of their pixels.  */
+	for (i = 0; (i < (2 * n)); i += 1)
+	  (corners[i])
+	    = (at_dpi ((clamp_coordinate (FIXNUM_TO_LONG (VECTOR_REF (v, i)))),
+		       (w -> dpi)));
+	raster_polygon ((&w -> raster), corners, ((int) n));
+      });
+    OS_free (corners);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
 }
@@ -1281,12 +1367,11 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-COLORS", Prim_win32_graphics_set_colors, 3
   PRIMITIVE_HEADER (3);
   {
     struct graphics_window * w = (arg_window (1));
-    COLORREF fg = (arg_color (2));
-    COLORREF bg = (arg_color (3));
+    unsigned int fg = (arg_color (2));
+    unsigned int bg = (arg_color (3));
     EnterCriticalSection (&graphics_lock);
-    (w -> foreground) = fg;
-    (w -> background) = bg;
-    update_pen (w);
+    (w -> raster . foreground) = fg;
+    (w -> raster . background) = bg;
     LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1294,19 +1379,18 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-COLORS", Prim_win32_graphics_set_colors, 3
 
 DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-LINE", Prim_win32_graphics_set_line, 4, 4,
   "(WINDOW STYLE WIDTH MODE)\nSet the line style (0-7), the line width\n\
-in pixels, and the drawing mode (0-3).")
+in pixels, and the drawing mode (0-15, as X11's).")
 {
   PRIMITIVE_HEADER (4);
   {
     struct graphics_window * w = (arg_window (1));
     int style = ((int) (arg_index_integer (2, 8)));
     int width = ((int) (arg_index_integer (3, 100)));
-    int mode = ((int) (arg_index_integer (4, 4)));
+    int mode = ((int) (arg_index_integer (4, 16)));
     EnterCriticalSection (&graphics_lock);
     (w -> line_style) = style;
     (w -> line_width) = width;
-    (w -> drawing_mode) = mode;
-    update_pen (w);
+    (w -> raster . mode) = mode;
     LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);
@@ -1331,7 +1415,7 @@ DEFINE_PRIMITIVE ("WIN32-GRAPHICS-SET-CLIP", Prim_win32_graphics_set_clip, 5, 5,
     EnterCriticalSection (&graphics_lock);
     (w -> clipped) = clipped;
     (w -> clip) = clip;
-    apply_scale_and_clip (w);
+    set_clip (w);
     LeaveCriticalSection (&graphics_lock);
   }
   PRIMITIVE_RETURN (UNSPECIFIC);

@@ -15,8 +15,9 @@ Mechanics* (Sussman and Wisdom). No Cygwin, no X server, no installation:
   out of memory exits 14, with one line, `file.scm:12: message`; a mistake in
   the command line exits 1; `--debug` before the file goes to the REPL.
 - Native x86-64 compiled code, as on Linux; `cf` compiles your files.
-- scmutils' graphics open ordinary windows, with the mouse, and
-  `show-expression` prints the book's notation.
+- scmutils' graphics open ordinary windows, anti-aliased and sharp at any
+  display scale, with the mouse, and `show-expression` prints the book's
+  notation.
 - Editors: SLIME (`(start-swank)`, then `M-x slime-connect`; `M-.` finds
   definitions in your files and in Scheme's and scmutils' sources),
   xscheme.el (`--emacs`), Geiser, cmuscheme and Neovim's Conjure;
